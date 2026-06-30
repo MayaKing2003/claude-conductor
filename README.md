@@ -122,18 +122,24 @@ Both generate a title for you and use the `CLAUDE_CODE_SESSION_ID` env var to
 identify your session and POST it to the conductor, which forks it. Watch the result
 in the browser tab.
 
-## Command reference
-Slash commands live in `.claude/commands/` (symlink them into `~/.claude/commands/`
-for global use — see above):
-```bash
-/run-conductor [repo]   # launch (or reuse) the app; targets [repo], else the current repo
-/stop-conductor         # stop the running app (server + web UI)
-/conductor-goal [desc]  # create a goal seeded from your terminal session (title auto-generated)
-                        #   e.g. /conductor-goal use what you've explored this session
-/conductor-subtask [desc]  # add a subtask to the open goal, seeded from your session
-/conductor-changes [in-scope]  # write the suggested code changes (optionally folder-only)
-/conductor-stage advance|back [slug]  # move a goal through Plan→Write→Test→Deploy
+## Terminal commands
+Slash commands live in `.claude/commands/` and are symlinked into
+`~/.claude/commands/` by `npm install` (or `npm run setup`) for global use:
 
+| Command | What it does |
+|---|---|
+| `/run-conductor [repo]` | Launch (or reuse) the app — server `:4000` + web UI. Targets `[repo]`, else the current repo; auto-finds the clone (override with `CONDUCTOR_DIR`). |
+| `/stop-conductor` | Stop the running app (server + Vite). |
+| `/conductor-goal [desc]` | Create + open a goal, **seeded from this terminal session** (forks it). Title auto-generated; `[desc]` optional (else inferred from the session). |
+| `/conductor-subtask [desc]` | Add a read-only explorer subtask to the open goal, seeded from this session. Title auto-generated; `[desc]` optional. |
+| `/conductor-changes [in-scope]` | Have the conductor write its suggested code changes (in-scope + out-of-scope). `in-scope` → re-plan confined to the scope folder. |
+| `/conductor-stage advance\|back [slug]` | Move a goal through **Plan → Write → Test → Deploy** (one step; `slug` defaults to the open goal). |
+
+All but `run`/`stop` require the server running and act on the **open** goal;
+`conductor-goal`/`-subtask` pass `$CLAUDE_CODE_SESSION_ID` so the conductor inherits
+your exploration. Each wraps an HTTP call (see below), so they're scriptable too.
+
+```bash
 cd ~/code/claude-conductor
 WORK_DIR=$PWD/scratch npm run dev    # server + web
 npm run dev:server / npm run dev:web # split logs (optional)
