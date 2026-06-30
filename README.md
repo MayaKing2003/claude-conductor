@@ -7,9 +7,11 @@ modifying it. Built on the
 `ANTHROPIC_API_KEY` needed (it reuses your Claude Code login).
 
 ```
-~/code/claude-conductor/
-  server/   Node + Agent SDK (http + ws on :4000)
-  web/      Vite + React UI
+claude-conductor/
+  server/            Node + Agent SDK (http + ws on :4000)
+  web/               Vite + React UI
+  .claude/commands/  slash commands (run-/stop-conductor, conductor-goal/-subtask)
+  scripts/           install-commands.sh — `npm run setup` links the commands globally
 ```
 
 ## What it does
@@ -51,7 +53,9 @@ WORK_DIR=$PWD/scratch npm run dev    # server :4000 + web UI
 ```
 
 Open the URL Vite prints (5173, or 5174 if busy). Point `WORK_DIR` at a real repo
-to research that codebase.
+to research that codebase. `/run-conductor [repo]` targets a repo (or the current
+one) and reuses an already-running instance; stop the app anytime with
+`/stop-conductor`.
 
 ## Using it
 1. **Home → + New goal** → title (unique) + description. Or **Generate from
