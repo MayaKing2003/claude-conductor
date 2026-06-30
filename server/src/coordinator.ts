@@ -1,7 +1,8 @@
 // In-memory coordination state for the terminal-driven flow, where the user's
-// Claude Code session is the conductor. The server doesn't spawn or run sessions
-// here — it just tracks which goal is open, which terminal owns which subtask,
-// and which saved subtasks are waiting for the main session to integrate.
+// Claude Code session is the conductor. The server doesn't run AI — it tracks the
+// open goal, subtask ownership, the integration inbox, and a queue of command
+// requests that a /conductor-watch terminal fulfills. State is serialized via
+// toState()/loadState() so the server can persist it to disk and survive restarts.
 
 export interface SubtaskOwner {
   /** The goal the subtask belongs to. */
@@ -10,79 +11,154 @@ export interface SubtaskOwner {
   subtaskSlug: string;
 }
 
+/** A command the web asked to run; a /conductor-watch terminal claims + fulfills it. */
+export type RequestKind = "goal" | "subtask" | "integrate";
+export interface CommandRequest {
+  id: string;
+  kind: RequestKind;
+  /** Free-form args (e.g. { title } / { description } / {}). */
+  args: Record<string, unknown>;
+  status: "pending" | "running" | "done" | "error";
+  result?: string;
+  error?: string;
+  createdAt: string;
+}
+
+export interface CoordinatorState {
+  openSlug: string | null;
+  owners: [string, SubtaskOwner][];
+  inbox: [string, string[]][];
+  requests: CommandRequest[];
+  reqCounter: number;
+}
+
 export class Coordinator {
   private openSlug: string | null = null;
   /** terminal session id → the subtask that terminal created. */
   private owners = new Map<string, SubtaskOwner>();
   /** goalSlug → subtask slugs saved but not yet integrated by the main session. */
   private inbox = new Map<string, Set<string>>();
+  private requests: CommandRequest[] = [];
+  private reqCounter = 0;
 
+  /** Called after any mutation so the host can persist (set by the server). */
+  constructor(private onChange: () => void = () => {}) {}
+  private changed() {
+    this.onChange();
+  }
+
+  // ---- open goal ----
   getOpen(): string | null {
     return this.openSlug;
   }
-
-  /** Set the open goal. Returns the previous open goal and the subtasks still
-   *  owned on it (parked — their terminals weren't closed). */
   open(slug: string): { previous: string | null; parked: SubtaskOwner[] } {
     const previous = this.openSlug;
     const parked = previous ? this.subtasksForGoal(previous) : [];
     this.openSlug = slug;
+    this.changed();
     return { previous, parked };
   }
-
-  registerSubtask(sessionId: string, goalSlug: string, subtaskSlug: string): void {
-    this.owners.set(sessionId, { goalSlug, subtaskSlug });
+  clearOpen(): { slug: string; parked: SubtaskOwner[] } | null {
+    const slug = this.openSlug;
+    if (!slug) return null;
+    const parked = this.subtasksForGoal(slug);
+    this.openSlug = null;
+    this.changed();
+    return { slug, parked };
   }
 
+  // ---- subtask ownership ----
+  registerSubtask(sessionId: string, goalSlug: string, subtaskSlug: string): void {
+    this.owners.set(sessionId, { goalSlug, subtaskSlug });
+    this.changed();
+  }
   ownerOf(sessionId: string): SubtaskOwner | undefined {
     return this.owners.get(sessionId);
   }
-
-  /** Queue the owner's subtask for integration. Returns it, or undefined if the
-   *  session doesn't own a subtask. */
   markSaved(sessionId: string): SubtaskOwner | undefined {
     const o = this.owners.get(sessionId);
     if (!o) return undefined;
     let set = this.inbox.get(o.goalSlug);
     if (!set) this.inbox.set(o.goalSlug, (set = new Set()));
     set.add(o.subtaskSlug);
+    this.changed();
     return o;
   }
-
-  /** Save + release ownership (the subtask terminal is done). */
   close(sessionId: string): SubtaskOwner | undefined {
     const o = this.markSaved(sessionId);
     if (o) this.owners.delete(sessionId);
+    this.changed();
     return o;
   }
-
-  inboxFor(goalSlug: string): string[] {
-    return [...(this.inbox.get(goalSlug) ?? [])];
-  }
-
-  ackInbox(goalSlug: string, slugs: string[]): void {
-    const set = this.inbox.get(goalSlug);
-    if (set) for (const s of slugs) set.delete(s);
-  }
-
-  /** Subtasks currently owned (still open in some terminal) for a goal. */
   subtasksForGoal(goalSlug: string): SubtaskOwner[] {
     return [...this.owners.values()].filter((o) => o.goalSlug === goalSlug);
   }
-
-  /** Every subtask still open in some terminal, across all goals. */
   allSubtasks(): SubtaskOwner[] {
     return [...this.owners.values()];
   }
 
-  /** Close the open goal: clear it and report the subtasks still open on it.
-   *  Returns null if no goal is open. */
-  clearOpen(): { slug: string; parked: SubtaskOwner[] } | null {
-    const slug = this.openSlug;
-    if (!slug) return null;
-    const parked = this.subtasksForGoal(slug);
-    this.openSlug = null;
-    return { slug, parked };
+  // ---- integration inbox ----
+  inboxFor(goalSlug: string): string[] {
+    return [...(this.inbox.get(goalSlug) ?? [])];
+  }
+  ackInbox(goalSlug: string, slugs: string[]): void {
+    const set = this.inbox.get(goalSlug);
+    if (set) for (const s of slugs) set.delete(s);
+    this.changed();
+  }
+
+  // ---- request queue (web → /conductor-watch) ----
+  enqueue(kind: RequestKind, args: Record<string, unknown>, createdAt: string): CommandRequest {
+    const r: CommandRequest = { id: `req-${++this.reqCounter}`, kind, args, status: "pending", createdAt };
+    this.requests.push(r);
+    this.changed();
+    return r;
+  }
+  pendingRequests(): CommandRequest[] {
+    return this.requests.filter((r) => r.status === "pending");
+  }
+  getRequest(id: string): CommandRequest | undefined {
+    return this.requests.find((r) => r.id === id);
+  }
+  /** Mark a pending request running (returns undefined if missing or already claimed). */
+  claimRequest(id: string): CommandRequest | undefined {
+    const r = this.requests.find((x) => x.id === id);
+    if (!r || r.status !== "pending") return undefined;
+    r.status = "running";
+    this.changed();
+    return r;
+  }
+  setRequestResult(id: string, outcome: { result?: string; error?: string }): CommandRequest | undefined {
+    const r = this.requests.find((x) => x.id === id);
+    if (!r) return undefined;
+    if (outcome.error != null) {
+      r.status = "error";
+      r.error = outcome.error;
+    } else {
+      r.status = "done";
+      r.result = outcome.result ?? "";
+    }
+    this.changed();
+    return r;
+  }
+
+  // ---- persistence ----
+  toState(): CoordinatorState {
+    return {
+      openSlug: this.openSlug,
+      owners: [...this.owners.entries()],
+      inbox: [...this.inbox.entries()].map(([g, set]) => [g, [...set]] as [string, string[]]),
+      requests: this.requests,
+      reqCounter: this.reqCounter,
+    };
+  }
+  loadState(s: Partial<CoordinatorState> | null | undefined): void {
+    if (!s) return;
+    this.openSlug = s.openSlug ?? null;
+    this.owners = new Map(s.owners ?? []);
+    this.inbox = new Map((s.inbox ?? []).map(([g, slugs]) => [g, new Set(slugs)]));
+    this.requests = s.requests ?? [];
+    this.reqCounter = s.reqCounter ?? 0;
   }
 }
 

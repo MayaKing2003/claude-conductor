@@ -1,10 +1,11 @@
 ---
-description: Start the Claude Conductor server (coordination store on :4000)
+description: Launch Claude Conductor — the server (:4000) + the web dashboard (Vite)
 allowed-tools: Bash
 argument-hint: "[work-dir]  (defaults to the current folder)"
 ---
-Start the Claude Conductor **server** for me — a small coordination/state store. The
-conductor itself is THIS Claude Code session.
+Launch Claude Conductor for me — the coordination **server** (:4000) and the **web
+dashboard** (Vite). The conductor itself is THIS Claude Code session; queued web commands
+run in a `/conductor-watch` terminal.
 
 **Resolve CONDUCTOR_DIR (the conductor clone) — no hardcoded paths:**
 - If the `CONDUCTOR_DIR` env var is set, use it.
@@ -26,11 +27,12 @@ Then:
 
 1. **Reuse check** — is the server already up?
    `curl -sf -o /dev/null http://localhost:4000/conductor/goals && echo UP || echo DOWN`
-   - **UP** → tell me it's already running. Note it serves whatever WORK_DIR it was
-     launched with — if that's not my target folder, stop it (`/stop-conductor`) and re-run.
+   - **UP** → tell me it's already running + give the dashboard URL (http://localhost:5173,
+     or :5174). Note it serves whatever WORK_DIR it was launched with — stop it
+     (`/stop-conductor`) and re-run to point at a different folder.
 
 2. **If DOWN, start it in the background** (do not block):
    `cd "$CONDUCTOR_DIR" && WORK_DIR='<resolved-abs-path>' npm run dev`
 
-3. Confirm it's listening on `http://localhost:4000` and tell me which WORK_DIR it's using.
-   Keep the process running.
+3. Wait until Vite prints its local URL (usually http://localhost:5173, or :5174 if busy).
+   Tell me that URL and which WORK_DIR it's using. Keep the process running.

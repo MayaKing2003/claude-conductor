@@ -3,13 +3,9 @@
 The app is **terminal-driven**: your Claude Code session is the conductor; a small Node
 server coordinates state (open goal, stage, git branch, subtask inbox) under
 `<WORK_DIR>/claude-conductor/goal-history/` (file naming is stable — don't change it).
-Only the **Plan** stage is active. Deferred:
-
-## Persist coordination state across restarts
-The open goal, subtask→terminal ownership, and the integration inbox live **in memory**
-in `coordinator.ts`, so stopping the server loses them (the on-disk plan files survive).
-Persist them (e.g. a small `coordinator.json`, or rebuild the inbox by scanning saved
-subtask files) so a restart resumes cleanly.
+A read-only web dashboard (Vite + React) visualizes everything and triggers commands via
+a request queue that `/conductor-watch` fulfills. Coordination state is persisted to
+`goal-history/.conductor-state.json`. Only the **Plan** stage is active. Deferred:
 
 ## Write / Test / Deploy execution
 The stage machine is built (ordered transitions, single goal past Plan, Plan→Write
@@ -27,7 +23,6 @@ abandon a terminal without saving. (True remote control would need server-manage
 sessions, which this model deliberately avoids.)
 
 ## Maybe later
-- A visual UI built on top of the `/conductor/*` HTTP API (the prior web UI was removed
-  in the terminal-driven pivot).
+- Push updates to the dashboard (SSE/WebSocket) instead of ~2s polling.
 - Parallel subtasks writing in isolation via git worktrees — only relevant once Write
   execution exists.

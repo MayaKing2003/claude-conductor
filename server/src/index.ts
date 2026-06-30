@@ -1,19 +1,29 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { History, slugify } from "./history.js";
 import { nextStage, prevStage, isAdvancing } from "./stages.js";
-import { Coordinator, firstUnusedSuggestion } from "./coordinator.js";
+import { Coordinator, firstUnusedSuggestion, type RequestKind } from "./coordinator.js";
 
 // The user's Claude Code session is the conductor; this server is a coordination
-// + state store. It runs no AI — it tracks the open goal, stages, git branch, and
-// the subtask inbox, backed by the on-disk goal history under WORK_DIR.
+// + state store. It runs no AI — it tracks the open goal, stages, git branch, the
+// subtask inbox, and a queue of command requests that a /conductor-watch terminal
+// fulfills. State is persisted so it survives restarts.
 
 const PORT = Number(process.env.PORT ?? 4000);
 const SCOPE_DIR = path.resolve(process.env.WORK_DIR ?? process.cwd());
 const history = new History(SCOPE_DIR);
-const coord = new Coordinator();
 const now = () => new Date().toISOString();
+
+const statePath = () => path.join(history.root, ".conductor-state.json");
+async function saveState() {
+  try {
+    await writeFile(statePath(), JSON.stringify(coord.toState(), null, 2), "utf8");
+  } catch {
+    /* best-effort persistence */
+  }
+}
+const coord = new Coordinator(() => void saveState());
 
 /** The single goal (if any) currently past Plan — holder of the advancing slot. */
 async function findAdvancingGoal(): Promise<{ slug: string; title: string } | null> {
@@ -249,6 +259,72 @@ const httpServer = createServer(async (req, res) => {
       return json(res, 200, { ok: true });
     }
 
+    // Full view of one goal (for the dashboard): doc + subtasks + suggestions + pending.
+    if (req.method === "GET" && url.pathname === "/conductor/goal") {
+      const slug = (url.searchParams.get("slug") ?? "").trim();
+      if (!slug) return json(res, 400, { error: "slug is required" });
+      if (!(await history.exists(slug))) return json(res, 404, { error: "Goal not found." });
+      const meta = await history.readMeta(slug);
+      const read = async (p: string) => {
+        try {
+          return await readFile(p, "utf8");
+        } catch {
+          return "";
+        }
+      };
+      const saved = await history.listSavedSubtasks(slug);
+      const subtasks = [];
+      for (const s of saved) subtasks.push({ slug: s.slug, title: s.title, content: await read(history.subtaskPath(slug, s.slug)) });
+      return json(res, 200, {
+        ok: true,
+        slug,
+        title: meta.title,
+        stage: meta.stage,
+        branch: meta.branch,
+        open: coord.getOpen() === slug,
+        doc: await read(history.goalDocPath(slug)),
+        suggestions: await history.readSuggestions(slug),
+        subtasks,
+        pending: coord.inboxFor(slug),
+      });
+    }
+
+    // ---- Request queue (web buttons → /conductor-watch terminal) ----
+    if (req.method === "POST" && url.pathname === "/conductor/request") {
+      const body = await readJson(req);
+      const kind = body.kind;
+      if (kind !== "goal" && kind !== "subtask" && kind !== "integrate") {
+        return json(res, 400, { error: "kind must be goal | subtask | integrate" });
+      }
+      const args = body.args && typeof body.args === "object" ? (body.args as Record<string, unknown>) : {};
+      const r = coord.enqueue(kind as RequestKind, args, now());
+      return json(res, 200, { ok: true, id: r.id });
+    }
+    if (req.method === "GET" && url.pathname === "/conductor/requests") {
+      return json(res, 200, { ok: true, requests: coord.pendingRequests() });
+    }
+    if (req.method === "GET" && url.pathname === "/conductor/request") {
+      const id = (url.searchParams.get("id") ?? "").trim();
+      const r = coord.getRequest(id);
+      if (!r) return json(res, 404, { error: "request not found" });
+      return json(res, 200, { ok: true, request: r });
+    }
+    if (req.method === "POST" && url.pathname === "/conductor/request/claim") {
+      const body = await readJson(req);
+      const r = coord.claimRequest(String(body.id ?? ""));
+      if (!r) return json(res, 409, { error: "request not pending (missing or already claimed)" });
+      return json(res, 200, { ok: true, request: r });
+    }
+    if (req.method === "POST" && url.pathname === "/conductor/request/result") {
+      const body = await readJson(req);
+      const r = coord.setRequestResult(String(body.id ?? ""), {
+        result: body.result != null ? String(body.result) : undefined,
+        error: body.error != null ? String(body.error) : undefined,
+      });
+      if (!r) return json(res, 404, { error: "request not found" });
+      return json(res, 200, { ok: true, request: r });
+    }
+
     json(res, 404, { error: "not found" });
   } catch (err) {
     json(res, 500, { error: String(err instanceof Error ? err.message : err) });
@@ -257,6 +333,12 @@ const httpServer = createServer(async (req, res) => {
 
 httpServer.listen(PORT, async () => {
   await history.ensure();
+  // Restore persisted coordination state (open goal, ownership, inbox, queue).
+  try {
+    coord.loadState(JSON.parse(await readFile(statePath(), "utf8")));
+  } catch {
+    /* no prior state */
+  }
   console.log(`[server] claude-conductor coordination store on http://localhost:${PORT}`);
   console.log(`[server] WORK_DIR: ${SCOPE_DIR}`);
   console.log(`[server] goal history: ${history.root}`);

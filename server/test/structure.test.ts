@@ -195,6 +195,43 @@ async function main() {
     assert.equal(c.getOpen(), null);
   });
 
+  await test("coordinator: request queue enqueue/claim/result", () => {
+    const c = new Coordinator();
+    const r = c.enqueue("subtask", { description: "x" }, "2026-05-01T00:00:00Z");
+    assert.equal(r.status, "pending");
+    assert.deepEqual(c.pendingRequests().map((x) => x.id), [r.id]);
+    assert.equal(c.claimRequest(r.id)?.status, "running");
+    assert.equal(c.claimRequest(r.id), undefined); // already claimed
+    assert.deepEqual(c.pendingRequests(), []);
+    c.setRequestResult(r.id, { result: "done text" });
+    assert.equal(c.getRequest(r.id)?.status, "done");
+    assert.equal(c.getRequest(r.id)?.result, "done text");
+  });
+
+  await test("coordinator: toState/loadState round-trips (incl. queue counter)", () => {
+    const c = new Coordinator();
+    c.open("alpha");
+    c.registerSubtask("s1", "alpha", "auth-flow");
+    c.markSaved("s1");
+    c.enqueue("goal", { title: "Beta" }, "2026-05-02T00:00:00Z");
+    const snap = JSON.parse(JSON.stringify(c.toState()));
+    const c2 = new Coordinator();
+    c2.loadState(snap);
+    assert.equal(c2.getOpen(), "alpha");
+    assert.equal(c2.ownerOf("s1")?.subtaskSlug, "auth-flow");
+    assert.deepEqual(c2.inboxFor("alpha"), ["auth-flow"]);
+    assert.equal(c2.pendingRequests().length, 1);
+    assert.equal(c2.enqueue("subtask", {}, "2026-05-02T01:00:00Z").id, "req-2"); // counter preserved
+  });
+
+  await test("coordinator: onChange fires on mutation", () => {
+    let n = 0;
+    const c = new Coordinator(() => n++);
+    c.open("alpha");
+    c.enqueue("integrate", {}, "2026-05-03T00:00:00Z");
+    assert.ok(n >= 2);
+  });
+
   await test("firstUnusedSuggestion skips taken slugs", () => {
     const suggs = [
       { title: "Auth Flow", description: "a" },
