@@ -92,6 +92,8 @@ function reducer(state: State, msg: Action): State {
       return { ...state, claudeOk: msg.ok };
     case "goals_list":
       return { ...state, goals: msg.goals };
+    case "goal_stage_changed":
+      return { ...state, goals: state.goals.map((g) => (g.slug === msg.slug ? { ...g, stage: msg.stage } : g)) };
     case "snapshot":
       return {
         ...state,
@@ -313,6 +315,7 @@ export function App() {
         {onGoalPage ? (
           <GoalPage
             title={state.activeGoal!.title}
+            stage={state.goals.find((g) => g.slug === state.activeGoal!.slug)?.stage ?? "Plan"}
             scope={state.scope}
             goalDoc={state.goalDoc}
             changesDoc={state.changesDoc}
@@ -328,6 +331,8 @@ export function App() {
             ready={state.goalReady}
             onBackHome={() => navigate("#/")}
             onCloseGoal={() => send({ type: "close_goal" })}
+            onAdvanceStage={() => send({ type: "advance_stage", slug: state.activeGoal!.slug })}
+            onBackStage={() => send({ type: "back_stage", slug: state.activeGoal!.slug })}
             onParentSend={(text) => send({ type: "parent_message", text })}
             onClearParent={() => dispatch({ type: "ui_clear_parent" })}
             onNewSubtask={(title, description) => send({ type: "create_subtask", title, description })}
@@ -369,6 +374,8 @@ export function App() {
             onOpenGoal={(slug) => send({ type: "open_goal", slug })}
             onCloseGoal={() => send({ type: "close_goal" })}
             onDeleteGoal={(slug) => send({ type: "delete_goal", slug })}
+            onAdvanceStage={(slug) => send({ type: "advance_stage", slug })}
+            onBackStage={(slug) => send({ type: "back_stage", slug })}
             onResume={() => state.activeGoal && navigate(`#/${state.activeGoal.slug}`)}
           />
         )}

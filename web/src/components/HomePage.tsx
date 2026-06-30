@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { GoalMeta } from "../protocol.js";
+import type { GoalMeta, Stage } from "../protocol.js";
 import { NewGoalModal } from "./NewGoalModal.js";
 
 interface Props {
@@ -13,8 +13,12 @@ interface Props {
   onOpenGoal: (slug: string) => void;
   onCloseGoal: () => void;
   onDeleteGoal: (slug: string) => void;
+  onAdvanceStage: (slug: string) => void;
+  onBackStage: (slug: string) => void;
   onResume: () => void;
 }
+
+const STAGE_ORDER: Stage[] = ["Plan", "Write", "Test", "Deploy"];
 
 function when(iso: string): string {
   if (!iso) return "";
@@ -33,26 +37,29 @@ export function HomePage({
   onOpenGoal,
   onCloseGoal,
   onDeleteGoal,
+  onAdvanceStage,
+  onBackStage,
   onResume,
 }: Props) {
   const [modalOpen, setModalOpen] = useState(false);
   const takenTitles = goals.map((g) => g.title.toLowerCase());
+  const advancing = goals.find((g) => g.stage !== "Plan") ?? null;
 
   return (
     <div className="home">
       <div className="home-head">
         <h2>Goals</h2>
-        <button onClick={() => setModalOpen(true)} disabled={!connected || !!activeGoal}>
+        <button onClick={() => setModalOpen(true)} disabled={!connected}>
           + New goal
         </button>
       </div>
 
       {status && <p className="status">{status}</p>}
 
-      {activeGoal && (
+      {advancing && (
         <div className="open-banner">
           <span>
-            Currently open: <strong>{activeGoal.title}</strong> — only one goal runs at a time.
+            <strong>{advancing.title}</strong> holds the {advancing.stage} slot — only one goal can be past Plan at a time.
           </span>
         </div>
       )}
@@ -63,24 +70,49 @@ export function HomePage({
         <ul className="goal-list">
           {goals.map((g) => {
             const isOpen = activeGoal?.slug === g.slug;
-            const otherOpen = !!activeGoal && !isOpen;
+            const idx = STAGE_ORDER.indexOf(g.stage);
+            const prev = idx > 0 ? STAGE_ORDER[idx - 1] : null;
+            const next = idx < STAGE_ORDER.length - 1 ? STAGE_ORDER[idx + 1] : null;
+            // Entering the advancing slot (Plan→Write) is blocked while another goal holds it.
+            const slotTaken = g.stage === "Plan" && !!advancing && advancing.slug !== g.slug;
+            const advanceDisabled = !next || slotTaken;
             return (
-              <li key={g.slug} className={`goal-row ${isOpen ? "active" : ""}`}>
+              <li key={g.slug} className={`goal-row ${isOpen ? "active" : ""} ${g.stage !== "Plan" ? "advancing" : ""}`}>
                 <div className="goal-row-main">
                   <strong>{g.title}</strong>
                   <div className="goal-row-meta">
-                    {isOpen ? "● open · " : ""}
-                    {g.subtaskCount} subtask{g.subtaskCount === 1 ? "" : "s"}
+                    <span className={`stage-badge stage-${g.stage.toLowerCase()}`}>{g.stage}</span>
+                    {isOpen ? " · ● open" : ""}
+                    {` · ${g.subtaskCount} subtask${g.subtaskCount === 1 ? "" : "s"}`}
                     {when(g.createdAt) ? ` · ${when(g.createdAt)}` : ""}
                   </div>
                 </div>
                 <div className="goal-row-actions">
-                  <button
-                    className="small-btn"
-                    onClick={() => (isOpen ? onResume() : onOpenGoal(g.slug))}
-                    disabled={otherOpen}
-                    title={otherOpen ? "Close the open goal first" : ""}
-                  >
+                  <div className="stage-controls">
+                    <button
+                      className="stage-btn"
+                      onClick={() => onBackStage(g.slug)}
+                      disabled={!prev}
+                      title={prev ? `Back to ${prev}` : "Already at Plan"}
+                    >
+                      ◀
+                    </button>
+                    <button
+                      className="stage-btn"
+                      onClick={() => onAdvanceStage(g.slug)}
+                      disabled={advanceDisabled}
+                      title={
+                        !next
+                          ? "Already at Deploy"
+                          : slotTaken
+                            ? `${advancing!.title} is past Plan — move it back first`
+                            : `Advance to ${next}`
+                      }
+                    >
+                      {next ? `${next} ▶` : "▶"}
+                    </button>
+                  </div>
+                  <button className="small-btn" onClick={() => (isOpen ? onResume() : onOpenGoal(g.slug))}>
                     {isOpen ? "Resume →" : "Open"}
                   </button>
                   <button

@@ -24,12 +24,16 @@ export interface Suggestion {
   description: string;
 }
 
+/** The four code-development stages, in order (Plan → Write → Test → Deploy). */
+export type Stage = "Plan" | "Write" | "Test" | "Deploy";
+
 /** A goal in the on-disk history. */
 export interface GoalMeta {
   slug: string;
   title: string;
   createdAt: string;
   subtaskCount: number;
+  stage: Stage;
 }
 
 /** A previously-saved subtask in a goal folder (reloadable). */
@@ -48,7 +52,7 @@ export type ServerMsg =
       goals: GoalMeta[];
       /** Read/write scope: the planner explores `repoRoot`; writes are scoped to `scopeDir` (relative to repoRoot). */
       scope: { repoRoot: string; scopeDir: string };
-      activeGoal: { slug: string; title: string } | null;
+      activeGoal: { slug: string; title: string; stage: Stage } | null;
       goalDoc: string | null;
       changesDoc: string | null;
       parentLog: string;
@@ -63,12 +67,14 @@ export type ServerMsg =
       type: "goal_opened";
       slug: string;
       title: string;
+      stage: Stage;
       savedSubtasks: SavedSubtask[];
       plans: GoalPlans;
       suggestions: Suggestion[];
       ready: boolean;
     }
   | { type: "goal_closed"; slug: string }
+  | { type: "goal_stage_changed"; slug: string; stage: Stage }
   | { type: "goal_ready" }
   | { type: "goal_doc"; text: string }
   | { type: "changes_doc"; text: string }
@@ -102,6 +108,8 @@ export type ClientMsg =
   | { type: "create_goal_auto" }
   | { type: "open_goal"; slug: string }
   | { type: "close_goal" }
+  | { type: "advance_stage"; slug: string }
+  | { type: "back_stage"; slug: string }
   | { type: "parent_message"; text: string }
   | { type: "derive_goal" }
   | { type: "create_subtask"; title: string; description: string }

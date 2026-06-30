@@ -1,5 +1,7 @@
-import { mkdir, readFile, writeFile, readdir, stat, access, rm } from "node:fs/promises";
+import { mkdir, readFile, writeFile, readdir, stat, access, rm, cp } from "node:fs/promises";
 import path from "node:path";
+import type { Stage } from "./protocol.js";
+import { STAGES } from "./stages.js";
 
 // On-disk goal history. Lives in the directory the conductor server was launched
 // in (WORK_DIR), so goals/subtasks persist and reload across sessions.
@@ -15,6 +17,7 @@ export interface GoalMeta {
   title: string;
   createdAt: string;
   subtaskCount: number;
+  stage: Stage;
 }
 
 /** title -> filesystem-safe slug, capped to 50 chars. */
@@ -72,6 +75,13 @@ export class History {
   }
   suggestionsPath(goalSlug: string): string {
     return path.join(this.root, goalSlug, "suggestions.json");
+  }
+  /** Frozen copy of the plan, captured when a goal advances Plan→Write. */
+  writeInputDir(goalSlug: string): string {
+    return path.join(this.root, goalSlug, "write-input");
+  }
+  changesDocPath(goalSlug: string): string {
+    return path.join(this.root, goalSlug, `${goalSlug}-changes.md`);
   }
 
   /** Read the conductor's structured suggested subtasks (defensive parse). */
@@ -144,18 +154,56 @@ export class History {
       throw new Error(`A goal titled "${title}" already exists.`);
     }
     await mkdir(this.goalDir(slug), { recursive: true });
-    await writeFile(this.metaPath(slug), JSON.stringify({ title, createdAt }, null, 2), "utf8");
+    await writeFile(this.metaPath(slug), JSON.stringify({ title, createdAt, stage: "Plan" }, null, 2), "utf8");
     return { slug };
   }
 
-  async readMeta(slug: string): Promise<{ title: string; createdAt: string }> {
+  async readMeta(slug: string): Promise<{ title: string; createdAt: string; stage: Stage }> {
     try {
       const raw = await readFile(this.metaPath(slug), "utf8");
       const m = JSON.parse(raw);
-      return { title: m.title ?? slug, createdAt: m.createdAt ?? "" };
+      // Back-compat: goals written before stages default to "Plan".
+      const stage: Stage = STAGES.includes(m.stage) ? m.stage : "Plan";
+      return { title: m.title ?? slug, createdAt: m.createdAt ?? "", stage };
     } catch {
-      return { title: slug, createdAt: "" };
+      return { title: slug, createdAt: "", stage: "Plan" };
     }
+  }
+
+  /** Persist a goal's stage, preserving the rest of meta.json. */
+  async setStage(slug: string, stage: Stage): Promise<void> {
+    const meta = await this.readMeta(slug);
+    await writeFile(this.metaPath(slug), JSON.stringify({ ...meta, stage }, null, 2), "utf8");
+  }
+
+  /**
+   * Freeze the current plan artifacts as the Write stage's input, so later
+   * planning doesn't change what Write acts on. Copies the goal doc, goal plan,
+   * changes doc, and subtask plans into `write-input/` (overwriting any prior
+   * snapshot). Returns the timestamp captured.
+   */
+  async snapshotPlanForWrite(slug: string, takenAt: string): Promise<void> {
+    const dir = this.writeInputDir(slug);
+    await rm(dir, { recursive: true, force: true });
+    await mkdir(dir, { recursive: true });
+    const copies: Array<[string, string]> = [
+      [this.goalDocPath(slug), path.join(dir, `${slug}.md`)],
+      [this.goalPlanPath(slug), path.join(dir, `${slug}-plan.md`)],
+      [this.changesDocPath(slug), path.join(dir, `${slug}-changes.md`)],
+    ];
+    for (const [src, dest] of copies) {
+      try {
+        await cp(src, dest);
+      } catch {
+        /* artifact not written yet — skip */
+      }
+    }
+    try {
+      await cp(this.planDir(slug), path.join(dir, "plan"), { recursive: true });
+    } catch {
+      /* no subtask plans */
+    }
+    await writeFile(path.join(dir, "snapshot.json"), JSON.stringify({ takenAt }, null, 2), "utf8");
   }
 
   /** Delete an entire goal folder. */
@@ -181,7 +229,7 @@ export class History {
     } catch {
       return [];
     }
-    const exclude = new Set([`${slug}.md`, `${slug}-plan.md`]);
+    const exclude = new Set([`${slug}.md`, `${slug}-plan.md`, `${slug}-changes.md`]);
     return entries
       .filter((f) => f.endsWith(".md") && !exclude.has(f))
       .map((f) => {
@@ -208,7 +256,7 @@ export class History {
       }
       const meta = await this.readMeta(name);
       const subs = await this.listSavedSubtasks(name);
-      goals.push({ slug: name, title: meta.title, createdAt: meta.createdAt, subtaskCount: subs.length });
+      goals.push({ slug: name, title: meta.title, createdAt: meta.createdAt, subtaskCount: subs.length, stage: meta.stage });
     }
     goals.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
     return goals;

@@ -1,12 +1,15 @@
 import { useState } from "react";
-import type { SavedSubtask, GoalPlans, Suggestion } from "../protocol.js";
+import type { SavedSubtask, GoalPlans, Suggestion, Stage } from "../protocol.js";
 import type { UiSubtask, ActivityEntry } from "../App.js";
 import { ParentPanel } from "./ParentPanel.js";
 import { RunningSubtasks } from "./RunningSubtasks.js";
 import { NewSubtaskModal } from "./NewSubtaskModal.js";
 
+const STAGE_ORDER: Stage[] = ["Plan", "Write", "Test", "Deploy"];
+
 interface Props {
   title: string;
+  stage: Stage;
   scope: { repoRoot: string; scopeDir: string } | null;
   goalDoc: string | null;
   changesDoc: string | null;
@@ -22,6 +25,8 @@ interface Props {
   ready: boolean;
   onBackHome: () => void;
   onCloseGoal: () => void;
+  onAdvanceStage: () => void;
+  onBackStage: () => void;
   onParentSend: (text: string) => void;
   onClearParent: () => void;
   onNewSubtask: (title: string, description: string) => void;
@@ -44,6 +49,9 @@ export function GoalPage(p: Props) {
   const [modalOpen, setModalOpen] = useState(false);
 
   const planSlugs = new Set(p.plans.subtaskPlans.map((x) => x.slug));
+  const stageIdx = STAGE_ORDER.indexOf(p.stage);
+  const prevStageLabel = stageIdx > 0 ? STAGE_ORDER[stageIdx - 1] : null;
+  const nextStageLabel = stageIdx < STAGE_ORDER.length - 1 ? STAGE_ORDER[stageIdx + 1] : null;
 
   return (
     <div className="goal-page">
@@ -52,6 +60,25 @@ export function GoalPage(p: Props) {
           ← Home
         </button>
         <h2 className="goal-bar-title">🎯 {p.title}</h2>
+        <span className={`stage-badge stage-${p.stage.toLowerCase()}`}>{p.stage}</span>
+        <div className="stage-controls">
+          <button
+            className="stage-btn"
+            onClick={p.onBackStage}
+            disabled={STAGE_ORDER.indexOf(p.stage) === 0}
+            title={prevStageLabel ? `Back to ${prevStageLabel}` : "Already at Plan"}
+          >
+            ◀
+          </button>
+          <button
+            className="stage-btn"
+            onClick={p.onAdvanceStage}
+            disabled={!nextStageLabel}
+            title={nextStageLabel ? `Advance to ${nextStageLabel}` : "Already at Deploy"}
+          >
+            {nextStageLabel ? `${nextStageLabel} ▶` : "▶"}
+          </button>
+        </div>
         <button className="close small-btn" onClick={p.onCloseGoal}>
           Close goal
         </button>

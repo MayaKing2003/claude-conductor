@@ -85,9 +85,17 @@ one) and reuses an already-running instance; stop the app anytime with
 5. **Close goal** → final summary written, back to home. **Open** any past goal to
    resume from its saved docs.
 
-In the new-goal modal you can also **✨ Generate from current exploration** (no
-title): the conductor explores your project, proposes the whole goal, and seeds
-itself with a fork of that exploration so it isn't redone.
+**Stages.** Every goal has a stage — **Plan → Write → Test → Deploy** — shown as a
+badge on the home list and goal bar, with **◀ / ▶** controls to step back/advance one
+stage at a time. Any goal can be opened in **Plan** anytime (opening one just switches
+the live workspace), but **only one goal may be past Plan** at a time. Advancing
+**Plan→Write** snapshots the plan into `write-input/` so the (future) Write stage
+works off that frozen copy even if you keep planning. *Write/Test/Deploy execution
+isn't built yet — see `LATER.md`.*
+
+In the new-goal modal you can also **Generate from current exploration** (no title):
+the conductor explores your project, proposes the whole goal, and seeds itself with a
+fork of that exploration so it isn't redone.
 
 ## Drive it from a terminal Claude session
 If you're already running Claude Code in your repo and have explored it there, you
@@ -124,6 +132,7 @@ for global use — see above):
                         #   e.g. /conductor-goal use what you've explored this session
 /conductor-subtask [desc]  # add a subtask to the open goal, seeded from your session
 /conductor-changes [in-scope]  # write the suggested code changes (optionally folder-only)
+/conductor-stage advance|back [slug]  # move a goal through Plan→Write→Test→Deploy
 
 cd ~/code/claude-conductor
 WORK_DIR=$PWD/scratch npm run dev    # server + web
@@ -141,6 +150,8 @@ curl -X POST localhost:4000/subtasks -H 'content-type: application/json' \
      -d '{"title":"Trace add","description":"…","seedSessionId":"<optional>"}'      # add to open goal
 curl -X POST localhost:4000/changes -H 'content-type: application/json' \
      -d '{"inScopeOnly":false}'                                  # write suggested code changes
+curl -X POST localhost:4000/stage -H 'content-type: application/json' \
+     -d '{"slug":"explore-auth","dir":"advance"}'                # advance/back a goal's stage
 curl -X POST "localhost:4000/goals/file?title=Explore%20Auth&name=spec.md" --data-binary @spec.md
 ```
 `seedSessionId` (optional) is a Claude session id the conductor forks so the goal /

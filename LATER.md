@@ -25,11 +25,13 @@ core is solid.
 - **"New terminal in VSCode" button** → needs the VSCode-extension path above.
 
 ## The four stages: Plan → Write → Test → Deploy
-The long-term shape is a four-stage code-development flow. **Plan** is built: the
-conductor explores the whole repo read-only, drafts plans, and proposes concrete
-code changes classified **in scope** (inside the launch folder) vs **out of scope**
-(elsewhere in the repo, shown for the plan but never applied), with a "try again —
-in-scope only" re-plan. **Write**, **Test**, and **Deploy** are not built yet.
+The long-term shape is a four-stage code-development flow. The **stage machine** is
+built: every goal has a stage, advances one step at a time (and can step back), at
+most **one goal may be past Plan** at a time (the "advancing slot"), and **Plan→Write
+snapshots** the plan into `write-input/` so the Write stage works off a frozen copy
+even as planning continues. **Plan** itself is built (whole-repo read, in/out-of-scope
+change proposals, "try again — in-scope only"). What's deferred is the **execution**
+of Write / Test / Deploy:
 
 ## Write/execution phase
 - **Folder-scoped writing (the core of Write).** The planner already tracks the

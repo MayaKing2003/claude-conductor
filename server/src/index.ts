@@ -8,8 +8,9 @@ import { startChild, type Child, type ChildOpts } from "./child.js";
 import { detectLdTools } from "./ldtools.js";
 import { detectRepoRoot } from "./scope.js";
 import { History, slugify } from "./history.js";
+import { nextStage, prevStage, isAdvancing } from "./stages.js";
 import { newGoalCommand, openGoalCommand, closeGoalCommand } from "./instructions.js";
-import type { ClientMsg, ServerMsg, SubtaskMeta, SavedSubtask, GoalPlans, Suggestion } from "./protocol.js";
+import type { ClientMsg, ServerMsg, SubtaskMeta, SavedSubtask, GoalPlans, Suggestion, Stage } from "./protocol.js";
 
 const PORT = Number(process.env.PORT ?? 4000);
 // The folder the conductor was launched in is the SCOPE folder — the boundary for
@@ -27,7 +28,7 @@ const now = () => new Date().toISOString();
 
 // ---- Singleton server state (one active goal at a time — req #10) ----
 const clients = new Set<WebSocket>();
-let activeGoal: { slug: string; title: string; dir: string } | null = null;
+let activeGoal: { slug: string; title: string; dir: string; stage: Stage } | null = null;
 let parent: Parent | null = null;
 let parentLog = "";
 let goalDoc: string | null = null;
@@ -170,13 +171,55 @@ function resetGoalState() {
   changesDoc = null;
 }
 
+/** Detach the live workspace from the current goal WITHOUT the close-summary
+ *  ceremony — used when switching to/opening another goal. The detached goal's
+ *  stage + docs persist on disk; a goal in the advancing slot keeps its stage
+ *  (its Write input is the snapshot, not the live session). */
+function detachActiveGoal() {
+  resetGoalState();
+  parent = null;
+  activeGoal = null;
+}
+
+/** The single goal (if any) currently past Plan — holder of the advancing slot. */
+async function findAdvancingGoal(): Promise<{ slug: string; title: string } | null> {
+  const goals = await history.listGoals();
+  const g = goals.find((x) => isAdvancing(x.stage));
+  return g ? { slug: g.slug, title: g.title } : null;
+}
+
+/** Advance to the next stage or step back to the previous one. Operates on disk
+ *  by slug, so it works whether or not the goal is the live one. Plan→Write
+ *  enforces the single-advancing-slot invariant and snapshots the plan. */
+async function changeStage(slug: string, dir: "advance" | "back"): Promise<{ ok: boolean; error?: string }> {
+  if (!(await history.exists(slug))) return { ok: false, error: "Goal not found." };
+  const { title, stage } = await history.readMeta(slug);
+  const target = dir === "advance" ? nextStage(stage) : prevStage(stage);
+  if (!target) {
+    return { ok: false, error: dir === "advance" ? "Already at the final stage (Deploy)." : "Already at the first stage (Plan)." };
+  }
+  // Entering the advancing slot (Plan→Write): only one goal may be past Plan.
+  if (stage === "Plan" && target === "Write") {
+    const advancing = await findAdvancingGoal();
+    if (advancing && advancing.slug !== slug) {
+      return { ok: false, error: `"${advancing.title}" is in Write/Test/Deploy — move it back to Plan first.` };
+    }
+    await history.snapshotPlanForWrite(slug, now());
+  }
+  await history.setStage(slug, target);
+  if (activeGoal && activeGoal.slug === slug) activeGoal.stage = target;
+  broadcast({ type: "goal_stage_changed", slug, stage: target });
+  await broadcastGoals();
+  broadcast({ type: "status", text: `"${title}" moved to ${target}.` });
+  return { ok: true };
+}
+
 // ---- Goal lifecycle ----
 
 async function createGoal(
   title: string,
   opts: { description?: string; contextFile?: string; seedSessionId?: string | null },
 ): Promise<{ ok: boolean; error?: string; slug?: string }> {
-  if (activeGoal) return { ok: false, error: "Close the current goal before starting another." };
   const clean = title.trim().slice(0, 50);
   if (!clean) return { ok: false, error: "Goal title is required." };
 
@@ -188,12 +231,14 @@ async function createGoal(
     return { ok: false, error: String(e instanceof Error ? e.message : e) }; // unique-title (req #5)
   }
 
-  resetGoalState();
-  activeGoal = { slug, title: clean, dir: history.goalDir(slug) };
+  // Switching the live workspace to the new goal — detach the previous one (its
+  // stage + docs persist; a Write/Test/Deploy goal keeps its slot via snapshot).
+  detachActiveGoal();
+  activeGoal = { slug, title: clean, dir: history.goalDir(slug), stage: "Plan" };
   // When seeded (auto-generated goal), the conductor forks the intake
   // exploration instead of starting cold.
   startParentFor(activeGoal.dir, opts.seedSessionId ?? null);
-  broadcast({ type: "goal_opened", slug, title: clean, savedSubtasks: [], plans, suggestions: [], ready: false });
+  broadcast({ type: "goal_opened", slug, title: clean, stage: "Plan", savedSubtasks: [], plans, suggestions: [], ready: false });
   await broadcastGoals();
   broadcast({ type: "status", text: `Conductor drafting "${clean}"…` });
 
@@ -225,7 +270,6 @@ async function createGoalAuto(
   seedSessionId: string | null = null,
   focus: string | null = null,
 ): Promise<{ ok: boolean; error?: string; slug?: string }> {
-  if (activeGoal) return { ok: false, error: "Close the current goal before starting another." };
   await history.ensure();
   broadcast({
     type: "status",
@@ -263,12 +307,13 @@ async function createGoalAuto(
 
 async function openGoal(slug: string): Promise<{ ok: boolean; error?: string }> {
   if (activeGoal && activeGoal.slug === slug) return { ok: true };
-  if (activeGoal) return { ok: false, error: "Close the current goal before opening another." };
   if (!(await history.exists(slug))) return { ok: false, error: "Goal not found." };
 
   const meta = await history.readMeta(slug);
-  resetGoalState();
-  activeGoal = { slug, title: meta.title, dir: history.goalDir(slug) };
+  // Any goal can be opened anytime — switch the live workspace, detaching the
+  // previous goal (no close-summary; its stage + docs persist).
+  detachActiveGoal();
+  activeGoal = { slug, title: meta.title, dir: history.goalDir(slug), stage: meta.stage };
   savedSubtasks = await history.listSavedSubtasks(slug);
   await refreshPlans();
   await refreshSuggestions();
@@ -276,7 +321,7 @@ async function openGoal(slug: string): Promise<{ ok: boolean; error?: string }> 
   startParentFor(activeGoal.dir);
   await refreshGoalDoc();
   await refreshChangesDoc();
-  broadcast({ type: "goal_opened", slug, title: meta.title, savedSubtasks, plans, suggestions, ready: true });
+  broadcast({ type: "goal_opened", slug, title: meta.title, stage: meta.stage, savedSubtasks, plans, suggestions, ready: true });
   broadcast({ type: "status", text: `Resuming "${meta.title}"…` });
 
   void parent!.send(openGoalCommand({ title: meta.title, goalDoc: relGoalDoc(slug) })).then(refreshGoalDoc);
@@ -653,13 +698,21 @@ const httpServer = createServer(async (req, res) => {
       const r = await suggestChanges(inScopeOnly);
       return json(res, r.ok ? 200 : 409, r.ok ? { ok: true, changes: changesDoc ?? "" } : { error: r.error });
     }
+    // Advance a goal to the next stage or step it back to the previous one.
+    if (req.method === "POST" && url.pathname === "/stage") {
+      const body = JSON.parse((await readBody(req)).toString() || "{}");
+      const slug = String(body.slug ?? "").trim();
+      const dir = body.dir === "back" ? "back" : "advance";
+      if (!slug) return json(res, 400, { error: "slug is required" });
+      const r = await changeStage(slug, dir);
+      return json(res, r.ok ? 200 : 409, r.ok ? { ok: true } : { error: r.error });
+    }
     if (req.method === "POST" && url.pathname === "/goals/file") {
       const title = (url.searchParams.get("title") ?? "").trim();
       const name = sanitizeFilename(url.searchParams.get("name") ?? "upload");
       if (!title) return json(res, 400, { error: "title is required" });
       const bytes = await readBody(req);
       if (bytes.length === 0) return json(res, 400, { error: "empty file" });
-      if (activeGoal) return json(res, 409, { error: "Close the current goal before starting another." });
       // Create the goal folder first, then drop the context file inside it.
       await history.ensure();
       let slug: string;
@@ -671,10 +724,10 @@ const httpServer = createServer(async (req, res) => {
       await mkdir(path.join(history.goalDir(slug), "_context"), { recursive: true });
       await writeFile(path.join(history.goalDir(slug), "_context", name), bytes);
       // Reuse createGoal's wiring by opening the freshly-made folder manually.
-      resetGoalState();
-      activeGoal = { slug, title: title.slice(0, 50), dir: history.goalDir(slug) };
+      detachActiveGoal();
+      activeGoal = { slug, title: title.slice(0, 50), dir: history.goalDir(slug), stage: "Plan" };
       startParentFor(activeGoal.dir);
-      broadcast({ type: "goal_opened", slug, title: activeGoal.title, savedSubtasks: [], plans, suggestions: [], ready: false });
+      broadcast({ type: "goal_opened", slug, title: activeGoal.title, stage: "Plan", savedSubtasks: [], plans, suggestions: [], ready: false });
       await broadcastGoals();
       void parent!
         .send(
@@ -710,7 +763,7 @@ wss.on("connection", async (ws) => {
     type: "snapshot",
     goals: await history.listGoals(),
     scope: { repoRoot: REPO_ROOT, scopeDir: SCOPE_REL },
-    activeGoal: activeGoal ? { slug: activeGoal.slug, title: activeGoal.title } : null,
+    activeGoal: activeGoal ? { slug: activeGoal.slug, title: activeGoal.title, stage: activeGoal.stage } : null,
     goalDoc,
     changesDoc,
     parentLog,
@@ -754,6 +807,16 @@ wss.on("connection", async (ws) => {
         }
         case "close_goal": {
           const r = await closeGoal();
+          if (!r.ok) fail(r.error);
+          break;
+        }
+        case "advance_stage": {
+          const r = await changeStage(msg.slug, "advance");
+          if (!r.ok) fail(r.error);
+          break;
+        }
+        case "back_stage": {
+          const r = await changeStage(msg.slug, "back");
           if (!r.ok) fail(r.error);
           break;
         }

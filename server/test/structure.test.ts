@@ -8,6 +8,7 @@ import path from "node:path";
 import { History, slugify } from "../src/history.js";
 import { isReadOnlyLdTool } from "../src/ldtools.js";
 import { detectRepoRoot } from "../src/scope.js";
+import { STAGES, nextStage, prevStage, isAdvancing } from "../src/stages.js";
 
 const TMP = path.join(process.cwd(), ".test-tmp");
 let passed = 0;
@@ -138,6 +139,44 @@ async function main() {
     } finally {
       await rm(base, { recursive: true, force: true });
     }
+  });
+
+  await test("stage ordering helpers", () => {
+    assert.deepEqual([...STAGES], ["Plan", "Write", "Test", "Deploy"]);
+    assert.equal(nextStage("Plan"), "Write");
+    assert.equal(nextStage("Deploy"), undefined);
+    assert.equal(prevStage("Write"), "Plan");
+    assert.equal(prevStage("Plan"), undefined);
+    assert.equal(isAdvancing("Plan"), false);
+    assert.equal(isAdvancing("Write"), true);
+  });
+
+  await test("meta carries stage; defaults to Plan; setStage persists + lists", async () => {
+    const { slug } = await h.createGoal("Stage Goal", "2026-02-01T00:00:00Z");
+    assert.equal((await h.readMeta(slug)).stage, "Plan");
+    // legacy meta without a stage field → defaults to Plan
+    await writeFile(h.metaPath(slug), JSON.stringify({ title: "Stage Goal", createdAt: "2026-02-01T00:00:00Z" }));
+    assert.equal((await h.readMeta(slug)).stage, "Plan");
+    await h.setStage(slug, "Write");
+    assert.equal((await h.readMeta(slug)).stage, "Write");
+    const g = (await h.listGoals()).find((x) => x.slug === slug);
+    assert.equal(g!.stage, "Write");
+  });
+
+  await test("snapshotPlanForWrite freezes plan artifacts into write-input/", async () => {
+    const { slug } = await h.createGoal("Snap Goal", "2026-03-01T00:00:00Z");
+    await writeFile(h.goalDocPath(slug), "# doc");
+    await writeFile(h.goalPlanPath(slug), "# plan");
+    await writeFile(h.changesDocPath(slug), "# changes");
+    await mkdir(h.planDir(slug), { recursive: true });
+    await writeFile(h.subtaskPlanPath(slug, "alpha"), "# alpha plan");
+    await h.snapshotPlanForWrite(slug, "2026-03-01T01:00:00Z");
+    const dir = h.writeInputDir(slug);
+    await access(path.join(dir, `${slug}.md`));
+    await access(path.join(dir, `${slug}-plan.md`));
+    await access(path.join(dir, `${slug}-changes.md`));
+    await access(path.join(dir, "plan", "alpha-plan.md"));
+    await access(path.join(dir, "snapshot.json"));
   });
 
   await rm(TMP, { recursive: true, force: true });
