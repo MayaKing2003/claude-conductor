@@ -1,7 +1,6 @@
 import { mkdir, readFile, writeFile, readdir, stat, access, rm, cp } from "node:fs/promises";
 import path from "node:path";
-import type { Stage } from "./protocol.js";
-import { STAGES } from "./stages.js";
+import { STAGES, type Stage } from "./stages.js";
 
 // On-disk goal history. Lives in the directory the conductor server was launched
 // in (WORK_DIR), so goals/subtasks persist and reload across sessions.

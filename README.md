@@ -15,7 +15,6 @@ claude-conductor/
   server/            Node coordination + state store (http on :4000)
   .claude/commands/  the slash commands (the whole control surface)
   scripts/           install-commands.sh — `npm run setup` links the commands globally
-  web/               Vite + React UI — SHELVED for now (left in the tree, dormant)
 ```
 
 ## Setup
@@ -36,7 +35,7 @@ somewhere unusual.
 Each slash command is an instruction to whatever Claude Code session runs it, plus a
 small HTTP call to the server. The **server never plans** — it tracks:
 
-- the single **open goal** (one at a time; switch freely),
+- the single **open goal** (one at a time — close it before opening another),
 - each goal's **stage** and the **git branch** it was created on,
 - which **terminal owns which subtask** (by `CLAUDE_CODE_SESSION_ID`), and
 - a per-goal **integration inbox** of subtasks waiting to be folded into the plan.
@@ -71,9 +70,8 @@ claude                      # open Claude Code — THIS session is the conductor
 |---|---|
 | `/run-conductor [repo]` | Start (or reuse) the **server**. Targets `[repo]`, else the current folder. |
 | `/stop-conductor` | Stop the **server** (the whole app). |
-| `/conductor-goal <desc>` | Create + open a goal; **this session** explores/plans and writes the goal doc. Records the current git branch. |
+| `/conductor-goal <arg>` | Open a goal in **this session** (one open at a time — close the current first). If `<arg>` names an existing goal it **reopens** it (checks out its git branch); otherwise it **creates** a new goal — explores/plans and writes the goal doc, recording the current branch. |
 | `/conductor-goals` | List goals — stage, git branch, and which is open. |
-| `/conductor-open <slug\|title>` | Switch the open goal: saves the current plan first, then checks out the goal's git branch (only if the tree is clean). |
 | `/conductor-stage advance\|back` | Move the open goal one step through **Plan → Write → Test → Deploy**. |
 | `/conductor-integrate` | Main session: fold saved subtask plans into the open goal's plan. |
 | `/conductor-subtasks` | List every subtask still open in a terminal and the goal each is attached to. |
@@ -95,20 +93,20 @@ folder, so a future Write stage works off a frozen copy even as you keep plannin
 **Only the Plan stage is active today** — Write/Test/Deploy are stage labels; their
 execution is deferred (see `LATER.md`).
 
-## Subtasks, switching, and ownership
+## Goals, subtasks, and ownership
 
+- **One goal open at a time.** To work on another goal, `/conductor-close` the current
+  one first, then `/conductor-goal <its title>` to reopen it (or a new description to
+  create one). Reopening checks out the goal's recorded git branch (when the tree is clean).
 - A subtask is **attached to the goal that's open when `/conductor-subtask` runs**, and
   stays attached for life (its file lives in that goal's folder).
 - The terminal that created a subtask **owns** it — `save` / `close` / `sync` act on it
   with no slug needed.
-- **Switching the open goal** (`/conductor-open`) saves the *main* session's plan, then
-  reports any subtasks still open on the goal you left (it can't reach into those
-  terminals to stop them — they keep running and still save to their own goal). Saved
-  subtasks queue in their goal's inbox, so reopening that goal surfaces them for
-  `/conductor-integrate`.
 - **Closing:** `/conductor-close` closes the current session — a subtask terminal closes
   its subtask (save + queue for integration); the main terminal closes the open goal
-  (finalize its plan, release the slot). `/stop-conductor` stops the whole server.
+  (finalize its plan, release the slot). Saved subtasks queue in their goal's inbox, so
+  reopening that goal surfaces them for `/conductor-integrate`. `/stop-conductor` stops
+  the whole server.
 - **Known limit:** the open-goal/ownership/inbox state is in-memory, so stopping the
   server loses it (the on-disk plan files survive). Tracked in `LATER.md`.
 
@@ -130,22 +128,20 @@ Everything persists under `WORK_DIR` (the folder the server was launched in):
 
 ```bash
 cd ~/code/claude-conductor
-WORK_DIR=$PWD/scratch npm run dev:server   # just the coordination server (what the terminal flow needs)
-npm run dev                                # server + the (dormant) web UI
-( cd server && npx tsc --noEmit )          # typecheck
-( cd server && npm test )                  # deterministic structure + coordinator tests
+WORK_DIR=$PWD/scratch npm run dev   # start the coordination server
+( cd server && npx tsc --noEmit )   # typecheck
+( cd server && npm test )           # deterministic structure + coordinator tests
 
 # HTTP — the terminal commands wrap these:
-curl localhost:4000/conductor/goals                                           # list goals (+ open flag)
-curl -X POST localhost:4000/conductor/goal    -d '{"title":"…","branch":"main"}'   # create + open
-curl -X POST localhost:4000/conductor/open    -d '{"slug":"…"}'                    # switch open goal
-curl -X POST localhost:4000/conductor/stage   -d '{"dir":"advance"}'               # advance/back open goal
-curl -X POST localhost:4000/conductor/subtask -d '{"sessionId":"…"}'               # register subtask (default: first suggestion)
-curl -X POST localhost:4000/conductor/subtask/save  -d '{"sessionId":"…"}'         # queue for integration
-curl -X POST localhost:4000/conductor/close   -d '{"sessionId":"…"}'               # close this terminal's subtask, else the open goal
-curl -X POST localhost:4000/conductor/sync    -d '{"sessionId":"…"}'               # refresh subtask context
-curl localhost:4000/conductor/inbox                                           # saved subtasks awaiting integration
-curl localhost:4000/conductor/subtasks                                        # all open subtasks
+curl localhost:4000/conductor/goals                                            # list goals (+ open flag)
+curl -X POST localhost:4000/conductor/goal    -d '{"title":"…","branch":"main"}'    # reopen if exists, else create
+curl -X POST localhost:4000/conductor/stage   -d '{"dir":"advance"}'                # advance/back open goal
+curl -X POST localhost:4000/conductor/subtask -d '{"sessionId":"…"}'                # register subtask (default: first suggestion)
+curl -X POST localhost:4000/conductor/subtask/save  -d '{"sessionId":"…"}'          # queue for integration
+curl -X POST localhost:4000/conductor/close   -d '{"sessionId":"…"}'                # close this terminal's subtask, else the open goal
+curl -X POST localhost:4000/conductor/sync    -d '{"sessionId":"…"}'                # refresh subtask context
+curl localhost:4000/conductor/inbox                                            # saved subtasks awaiting integration
+curl localhost:4000/conductor/subtasks                                         # all open subtasks
 ```
 
 ### Server source (`server/src/`)
@@ -153,11 +149,7 @@ curl localhost:4000/conductor/subtasks                                        # 
 - `coordinator.ts` — in-memory open goal / subtask ownership / integration inbox
 - `history.ts` — on-disk goal history (meta, docs, suggestions, snapshots)
 - `stages.ts` — the stage order + transitions
-- `scope.ts` — git repo-root detection
-- `conductor.ts` / `child.ts` / `ldtools.ts` / `protocol.ts` + `web/` — **dormant** (the
-  prior server-spawned-sessions + web model; kept for reference)
 
 ## More
-- **LATER.md** — deferred work: Write/Test/Deploy execution, persisting the
-  inbox/ownership, a graceful close-goal, and the future of the web UI.
-- **DEMO.md** — older guided walkthrough (predates the terminal-driven pivot).
+- **LATER.md** — deferred work: Write/Test/Deploy execution, and persisting the
+  open-goal / ownership / inbox state across server restarts.

@@ -2,19 +2,13 @@
   "name": "claude-conductor",
   "private": true,
   "version": "0.1.0",
-  "description": "Claude Conductor — basic multi-agent conductor with a React approval UI, built on the Claude Agent SDK.",
+  "description": "Claude Conductor — a terminal-driven planning conductor. Your Claude Code session is the conductor; a small Node server coordinates state.",
   "workspaces": [
-    "server",
-    "web"
+    "server"
   ],
   "scripts": {
     "postinstall": "npm run setup || true",
     "setup": "bash scripts/install-commands.sh",
-    "dev": "concurrently -n server,web -c blue,magenta \"npm:dev:server\" \"npm:dev:web\"",
-    "dev:server": "npm --workspace server run dev",
-    "dev:web": "npm --workspace web run dev"
-  },
-  "devDependencies": {
-    "concurrently": "^9.1.0"
+    "dev": "npm --workspace server run dev"
   }
 }

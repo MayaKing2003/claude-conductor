@@ -1,8 +1,8 @@
-import type { Stage } from "./protocol.js";
-
 // The four code-development stages, in order. A goal advances one step at a time
 // (Plan→Write→Test→Deploy) and can step back to the previous stage.
 export const STAGES = ["Plan", "Write", "Test", "Deploy"] as const;
+
+export type Stage = (typeof STAGES)[number];
 
 export function nextStage(stage: Stage): Stage | undefined {
   const i = STAGES.indexOf(stage);

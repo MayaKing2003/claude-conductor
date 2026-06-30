@@ -1,13 +1,9 @@
 // Deterministic tests for Claude Conductor's on-disk structure + parsing logic.
 // No LLM, no network. Run with:  npx tsx test/structure.test.ts   (from server/)
 import assert from "node:assert/strict";
-import { rm, mkdir, writeFile, access, mkdtemp } from "node:fs/promises";
-import { realpath } from "node:fs/promises";
-import os from "node:os";
+import { rm, mkdir, writeFile, access } from "node:fs/promises";
 import path from "node:path";
 import { History, slugify } from "../src/history.js";
-import { isReadOnlyLdTool } from "../src/ldtools.js";
-import { detectRepoRoot } from "../src/scope.js";
 import { STAGES, nextStage, prevStage, isAdvancing } from "../src/stages.js";
 import { Coordinator, firstUnusedSuggestion } from "../src/coordinator.js";
 
@@ -110,36 +106,6 @@ async function main() {
     // missing file → []
     await rm(h.suggestionsPath("my-goal"), { force: true });
     assert.deepEqual(await h.readSuggestions("my-goal"), []);
-  });
-
-  await test("ld-tool read-only filter allows reads, blocks mutations", () => {
-    for (const n of ["ld_research", "ld_slack_search", "ld_who", "ld_jira_comments"])
-      assert.equal(isReadOnlyLdTool("mcp__ld-tools__" + n), true, n + " should be allowed");
-    for (const n of ["ld_slack_send", "ld_jira_create", "ld_jira_comment", "ld_execute", "ld_flag_toggle"])
-      assert.equal(isReadOnlyLdTool("mcp__ld-tools__" + n), false, n + " should be blocked");
-    assert.equal(isReadOnlyLdTool("Read"), false); // non-ld tool
-  });
-
-  await test("detectRepoRoot walks up to .git, falls back to the dir", async () => {
-    // Isolated under the OS temp dir (no .git ancestor — unlike anything under
-    // this repo, which now has its own .git).
-    const base = await realpath(await mkdtemp(path.join(os.tmpdir(), "cc-scope-")));
-    try {
-      const repo = path.join(base, "repo");
-      const nested = path.join(repo, "a", "b");
-      await mkdir(path.join(repo, ".git"), { recursive: true });
-      await mkdir(nested, { recursive: true });
-      // From a nested folder, the nearest .git ancestor (the repo root) is found.
-      assert.equal(detectRepoRoot(nested), repo);
-      // At the repo root itself.
-      assert.equal(detectRepoRoot(repo), repo);
-      // No .git anywhere above → falls back to the (resolved) input dir.
-      const lone = path.join(base, "lone");
-      await mkdir(lone, { recursive: true });
-      assert.equal(detectRepoRoot(lone), lone);
-    } finally {
-      await rm(base, { recursive: true, force: true });
-    }
   });
 
   await test("stage ordering helpers", () => {

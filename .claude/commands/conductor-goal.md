@@ -1,38 +1,40 @@
 ---
-description: Create + open a Claude Conductor goal and plan it in THIS Claude Code session
-argument-hint: "<goal description>"
+description: Open a Claude Conductor goal in THIS session — reopen it if it exists, else create + plan it
+argument-hint: "<goal title to reopen | description of a new goal>"
 allowed-tools: Read, Grep, Glob, Write, Edit, Bash(git:*), Bash(node:*), Bash(curl:*)
 ---
-You are the **conductor** for a new goal. The Conductor server (`http://localhost:4000`)
-is just a coordination + state store — *you* do the exploring, thinking, and planning here.
+Open a goal as the conductor in THIS Claude Code session. **One goal is open at a time** —
+if a goal is already open the server refuses; I must `/conductor-close` it first.
 
-Goal description: $ARGUMENTS
+Argument: $ARGUMENTS
 
-1. **Pick a concise title** (≤ 50 chars) from the description.
-
-2. **Detect the git branch** (empty if this folder isn't a git repo):
-   `git rev-parse --abbrev-ref HEAD 2>/dev/null || true`
-
-3. **Create + open the goal** on the server (records the branch, makes the goal folder):
+1. **Reopen or create?** Fetch the goal list and check whether my argument names an existing goal:
    ```
-   CONDUCTOR_TITLE='<title>' CONDUCTOR_BRANCH='<branch or empty>' node -e 'fetch("http://localhost:4000/conductor/goal",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({title:process.env.CONDUCTOR_TITLE,branch:(process.env.CONDUCTOR_BRANCH||"").trim()||null})}).then(async r=>{const t=await r.text();console.log((r.ok?"OK ":"ERR ")+t)}).catch(e=>console.log("UNREACHABLE "+e.message))'
+   node -e 'fetch("http://localhost:4000/conductor/goals").then(async r=>{const j=await r.json();console.log(JSON.stringify((j.goals||[]).map(g=>({slug:g.slug,title:g.title}))))}).catch(e=>console.log("UNREACHABLE "+e.message))'
    ```
-   - `UNREACHABLE` → server not running; tell me to `/run-conductor`. Stop.
-   - `ERR` → relay it (e.g. duplicate title — pick another). Stop.
-   - `OK {...}` → note `slug`, `goalDocPath`, `suggestionsPath` from the JSON.
+   - `UNREACHABLE` → tell me to `/run-conductor`. Stop.
+   - If my argument matches an existing goal's **title** (case-insensitive) or slug → this is a
+     **reopen** (use that goal's title). Otherwise it's a **new** goal and my argument is its description.
 
-4. **Explore & think about what accomplishing the goal needs.** Prioritize what actually
-   matters for THIS task — you are **not** limited to the current repo, and you don't need
-   to exhaustively map the filetree (e.g. for a brand-new project, skip deep exploration of
-   the folder you're in). Use Read/Grep/Glob and your own knowledge as useful.
+2. **Detect the git branch** (empty if not a repo): `git rev-parse --abbrev-ref HEAD 2>/dev/null || true`
 
-5. **Write the goal doc** to `goalDocPath` (the `<slug>.md`) with exactly these sections:
-   - `## Summary` — a short outline of the plan.
-   - `## Step-by-step plan` — ordered, concrete steps to accomplish the goal.
-   - `## Suggested subtasks` — the pieces that need deeper thinking/planning, plus the
-     major sections of the work (each a short title + one line).
-   Also write `suggestionsPath` (`suggestions.json`) as STRICT JSON: an array of
-   `{"title","description"}` mirroring the suggested subtasks (no prose, no code fences).
+3. **Call the server** — it reopens if the slug exists, else creates; either way it refuses while a
+   goal is open. For a new goal, generate a concise title (≤ 50 chars) from the description.
+   ```
+   CONDUCTOR_TITLE='<existing title to reopen, or your generated title>' CONDUCTOR_BRANCH='<branch or empty>' node -e 'fetch("http://localhost:4000/conductor/goal",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({title:process.env.CONDUCTOR_TITLE,branch:(process.env.CONDUCTOR_BRANCH||"").trim()||null})}).then(async r=>{const t=await r.text();console.log((r.ok?"OK ":"ERR ")+t)}).catch(e=>console.log("UNREACHABLE "+e.message))'
+   ```
+   - `ERR "Close the current goal first…"` → relay it and stop.
+   - `OK {...}` → note `kind`, `slug`, `goalDocPath`, `suggestionsPath`, `branch`, `stage`, `pending`.
 
-6. **Print** the Summary, Step-by-step plan, and Suggested subtasks for me. After that I'll
-   refine the plan by talking to you normally — just keep `<slug>.md` updated as we go.
+4. **If `kind: "reopened"`:**
+   - Check out its branch if safe: if `branch` is set, `git rev-parse --verify "$branch"` succeeds,
+     and `git status --porcelain` is empty (clean) → `git checkout "$branch"`; otherwise warn + skip.
+   - Read `goalDocPath` and print the existing plan. If `pending` is non-empty, tell me to
+     `/conductor-integrate`.
+
+5. **If `kind: "created"`:** explore/think about what accomplishing the goal needs — prioritize what
+   matters for THIS task (you're not limited to the current repo; skip deep filetree mapping for
+   greenfield work). Then write the goal doc to `goalDocPath` with these sections:
+   `## Summary` / `## Step-by-step plan` / `## Suggested subtasks`, and write `suggestionsPath` as
+   STRICT JSON `[{"title","description"}]` mirroring the suggested subtasks. Print the plan; refine
+   afterward by talking to me (edit `<slug>.md`).

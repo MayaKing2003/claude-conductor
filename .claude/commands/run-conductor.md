@@ -1,9 +1,10 @@
 ---
-description: Launch the Claude Conductor app (server :4000 + web UI), targeting a repo
+description: Start the Claude Conductor server (coordination store on :4000)
 allowed-tools: Bash
-argument-hint: "[repo-path]  (defaults to the current repo)"
+argument-hint: "[work-dir]  (defaults to the current folder)"
 ---
-Launch Claude Conductor for me, pointed at the right repo.
+Start the Claude Conductor **server** for me — a small coordination/state store. The
+conductor itself is THIS Claude Code session.
 
 **Resolve CONDUCTOR_DIR (the conductor clone) — no hardcoded paths:**
 - If the `CONDUCTOR_DIR` env var is set, use it.
@@ -13,36 +14,23 @@ Launch Claude Conductor for me, pointed at the right repo.
     && CONDUCTOR_DIR=$(cd "$(dirname "$LINK")/../.." && pwd)
   ```
 - If that doesn't yield a directory containing `package.json`, tell me to run
-  `npm run setup` from the conductor clone (or to set `CONDUCTOR_DIR`) and stop.
+  `npm run setup` from the conductor clone (or set `CONDUCTOR_DIR`) and stop.
 
-**Capture the directory I invoked this from** — run `pwd` and save it as
-INVOKE_DIR *before* you `cd` anywhere else.
+**Capture the directory I invoked this from** — run `pwd` as INVOKE_DIR *before* any `cd`.
 
-**Resolve WORK_DIR:**
-- If `$ARGUMENTS` is non-empty, that's the target repo. Expand a leading `~` and
-  resolve it to an absolute path. Confirm the path exists (error out clearly if not).
-- Otherwise, use INVOKE_DIR (the repo I'm currently in) as WORK_DIR.
-
-The conductor researches WORK_DIR read-only and writes history under
-`<WORK_DIR>/claude-conductor/goal-history/`. Pointing it at the same repo I'm
-working in is what lets `/conductor-goal`'s session fork line up.
+**Resolve WORK_DIR:** if `$ARGUMENTS` is non-empty, that's the target folder (expand a
+leading `~`, make it absolute, confirm it exists); otherwise use INVOKE_DIR. Goal history
+lives under `<WORK_DIR>/claude-conductor/goal-history/`.
 
 Then:
 
-1. **Reuse check** — is a server already up on :4000?
-   `curl -sf -o /dev/null http://localhost:4000/goals && echo UP || echo DOWN`
-   - If **UP**: do **not** start a second instance. Tell me it's already running and
-     give me the web URL (http://localhost:5173, or :5174). Note that it's serving
-     whatever WORK_DIR it was originally launched with — if that isn't my target
-     repo, I'll need to stop it first (`/stop-conductor`, or `lsof -i :4000` to find
-     the PID) and re-run this command.
+1. **Reuse check** — is the server already up?
+   `curl -sf -o /dev/null http://localhost:4000/conductor/goals && echo UP || echo DOWN`
+   - **UP** → tell me it's already running. Note it serves whatever WORK_DIR it was
+     launched with — if that's not my target folder, stop it (`/stop-conductor`) and re-run.
 
-2. **If DOWN, start it in the background** from the conductor clone (CONDUCTOR_DIR
-   resolved above), passing the resolved WORK_DIR (do not block waiting on it):
+2. **If DOWN, start it in the background** (do not block):
    `cd "$CONDUCTOR_DIR" && WORK_DIR='<resolved-abs-path>' npm run dev`
 
-3. Wait until Vite prints its local URL (usually http://localhost:5173, or :5174 if
-   5173 is busy).
-
-4. Tell me the exact URL to open **and** which WORK_DIR it's exploring. Keep the
-   process running.
+3. Confirm it's listening on `http://localhost:4000` and tell me which WORK_DIR it's using.
+   Keep the process running.

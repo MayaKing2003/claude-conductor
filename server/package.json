@@ -8,13 +8,9 @@
     "start": "tsx src/index.ts",
     "test": "tsx test/structure.test.ts"
   },
-  "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "^0.3.193",
-    "ws": "^8.18.0"
-  },
+  "dependencies": {},
   "devDependencies": {
     "@types/node": "^22.10.0",
-    "@types/ws": "^8.5.13",
     "tsx": "^4.19.2",
     "typescript": "^5.7.0"
   }
