@@ -854,6 +854,36 @@ const httpServer = createServer(async (req, res) => {
       if (!o) return json(res, 409, { error: "This terminal doesn't own a subtask — run /conductor-subtask first." });
       return json(res, 200, { ok: true, subtaskSlug: o.subtaskSlug, goalSlug: o.goalSlug, closed: closing, openSlug: coord.getOpen() });
     }
+    // Context-aware close: this terminal's subtask if it owns one, else the open goal.
+    if (req.method === "POST" && url.pathname === "/conductor/close") {
+      const body = JSON.parse((await readBody(req)).toString() || "{}");
+      const sessionId = String(body.sessionId ?? "").trim();
+      if (!sessionId) return json(res, 400, { error: "sessionId is required" });
+      const owned = coord.ownerOf(sessionId);
+      if (owned) {
+        coord.close(sessionId); // save + queue for integration + release ownership
+        return json(res, 200, {
+          ok: true,
+          kind: "subtask",
+          subtaskSlug: owned.subtaskSlug,
+          goalSlug: owned.goalSlug,
+          subtaskPath: history.subtaskPath(owned.goalSlug, owned.subtaskSlug),
+        });
+      }
+      const closed = coord.clearOpen();
+      if (!closed) {
+        return json(res, 409, { error: "Nothing to close — this terminal doesn't own a subtask and no goal is open." });
+      }
+      const meta = await history.readMeta(closed.slug);
+      return json(res, 200, {
+        ok: true,
+        kind: "goal",
+        slug: closed.slug,
+        title: meta.title,
+        goalDocPath: history.goalDocPath(closed.slug),
+        parked: closed.parked.map((p) => p.subtaskSlug),
+      });
+    }
     if (req.method === "POST" && url.pathname === "/conductor/sync") {
       const body = JSON.parse((await readBody(req)).toString() || "{}");
       const sessionId = String(body.sessionId ?? "").trim();

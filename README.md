@@ -69,8 +69,8 @@ claude                      # open Claude Code — THIS session is the conductor
 
 | Command | What it does |
 |---|---|
-| `/run-conductor [repo]` | Start (or reuse) the server. Targets `[repo]`, else the current folder. |
-| `/stop-conductor` | Stop the server. |
+| `/run-conductor [repo]` | Start (or reuse) the **server**. Targets `[repo]`, else the current folder. |
+| `/stop-conductor` | Stop the **server** (the whole app). |
 | `/conductor-goal <desc>` | Create + open a goal; **this session** explores/plans and writes the goal doc. Records the current git branch. |
 | `/conductor-goals` | List goals — stage, git branch, and which is open. |
 | `/conductor-open <slug\|title>` | Switch the open goal: saves the current plan first, then checks out the goal's git branch (only if the tree is clean). |
@@ -79,7 +79,7 @@ claude                      # open Claude Code — THIS session is the conductor
 | `/conductor-subtasks` | List every subtask still open in a terminal and the goal each is attached to. |
 | `/conductor-subtask [desc]` | In another terminal (same folder): plan a subtask. No `[desc]` → take the first suggested subtask. This terminal **owns** it. |
 | `/conductor-subtask-save` | Save this terminal's subtask + queue it for the main session to integrate (keep working). |
-| `/conductor-subtask-close` | Save + close this terminal's subtask (finish it). |
+| `/conductor-close` | Close this terminal's **session**: its subtask if it owns one (save + queue), otherwise the **open goal** (finalize its plan, release the slot). |
 | `/conductor-sync` | Refresh this subtask terminal with the parent goal's latest plan (subtasks fork a snapshot, so they don't get live updates). |
 
 Every command wraps a `/conductor/*` HTTP endpoint (see [Dev](#dev)), so it's scriptable
@@ -106,9 +106,11 @@ execution is deferred (see `LATER.md`).
   terminals to stop them — they keep running and still save to their own goal). Saved
   subtasks queue in their goal's inbox, so reopening that goal surfaces them for
   `/conductor-integrate`.
-- **Known limits:** the open-goal/ownership/inbox state is in-memory, so stopping the
-  server loses it (the on-disk plan files survive). There's no graceful "close goal"
-  command yet. Both are tracked in `LATER.md`.
+- **Closing:** `/conductor-close` closes the current session — a subtask terminal closes
+  its subtask (save + queue for integration); the main terminal closes the open goal
+  (finalize its plan, release the slot). `/stop-conductor` stops the whole server.
+- **Known limit:** the open-goal/ownership/inbox state is in-memory, so stopping the
+  server loses it (the on-disk plan files survive). Tracked in `LATER.md`.
 
 ## On-disk layout
 
@@ -140,7 +142,7 @@ curl -X POST localhost:4000/conductor/open    -d '{"slug":"…"}'               
 curl -X POST localhost:4000/conductor/stage   -d '{"dir":"advance"}'               # advance/back open goal
 curl -X POST localhost:4000/conductor/subtask -d '{"sessionId":"…"}'               # register subtask (default: first suggestion)
 curl -X POST localhost:4000/conductor/subtask/save  -d '{"sessionId":"…"}'         # queue for integration
-curl -X POST localhost:4000/conductor/subtask/close -d '{"sessionId":"…"}'         # save + close
+curl -X POST localhost:4000/conductor/close   -d '{"sessionId":"…"}'               # close this terminal's subtask, else the open goal
 curl -X POST localhost:4000/conductor/sync    -d '{"sessionId":"…"}'               # refresh subtask context
 curl localhost:4000/conductor/inbox                                           # saved subtasks awaiting integration
 curl localhost:4000/conductor/subtasks                                        # all open subtasks

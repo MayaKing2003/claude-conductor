@@ -74,6 +74,16 @@ export class Coordinator {
   allSubtasks(): SubtaskOwner[] {
     return [...this.owners.values()];
   }
+
+  /** Close the open goal: clear it and report the subtasks still open on it.
+   *  Returns null if no goal is open. */
+  clearOpen(): { slug: string; parked: SubtaskOwner[] } | null {
+    const slug = this.openSlug;
+    if (!slug) return null;
+    const parked = this.subtasksForGoal(slug);
+    this.openSlug = null;
+    return { slug, parked };
+  }
 }
 
 /** First suggested subtask whose slug isn't already taken. Used when

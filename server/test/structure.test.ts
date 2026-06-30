@@ -218,6 +218,17 @@ async function main() {
     assert.deepEqual(c.inboxFor("alpha"), []);
   });
 
+  await test("coordinator: clearOpen reports parked subtasks + nulls open goal", () => {
+    const c = new Coordinator();
+    assert.equal(c.clearOpen(), null); // nothing open
+    c.open("alpha");
+    c.registerSubtask("sess-1", "alpha", "auth-flow");
+    const closed = c.clearOpen();
+    assert.equal(closed?.slug, "alpha");
+    assert.deepEqual(closed?.parked.map((p) => p.subtaskSlug), ["auth-flow"]);
+    assert.equal(c.getOpen(), null);
+  });
+
   await test("firstUnusedSuggestion skips taken slugs", () => {
     const suggs = [
       { title: "Auth Flow", description: "a" },
