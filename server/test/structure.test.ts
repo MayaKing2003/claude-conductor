@@ -9,6 +9,7 @@ import { History, slugify } from "../src/history.js";
 import { isReadOnlyLdTool } from "../src/ldtools.js";
 import { detectRepoRoot } from "../src/scope.js";
 import { STAGES, nextStage, prevStage, isAdvancing } from "../src/stages.js";
+import { Coordinator, firstUnusedSuggestion } from "../src/coordinator.js";
 
 const TMP = path.join(process.cwd(), ".test-tmp");
 let passed = 0;
@@ -177,6 +178,53 @@ async function main() {
     await access(path.join(dir, `${slug}-changes.md`));
     await access(path.join(dir, "plan", "alpha-plan.md"));
     await access(path.join(dir, "snapshot.json"));
+  });
+
+  await test("history meta round-trips git branch (defaults to null)", async () => {
+    const { slug } = await h.createGoal("Branchy Goal", "2026-04-01T00:00:00Z", "feature/x");
+    assert.equal((await h.readMeta(slug)).branch, "feature/x");
+    const g = (await h.listGoals()).find((x) => x.slug === slug);
+    assert.equal(g!.branch, "feature/x");
+    const { slug: s2 } = await h.createGoal("Branchless Goal", "2026-04-02T00:00:00Z");
+    assert.equal((await h.readMeta(s2)).branch, null);
+  });
+
+  await test("coordinator: open/switch reports previous + parked subtasks", () => {
+    const c = new Coordinator();
+    assert.equal(c.getOpen(), null);
+    assert.deepEqual(c.open("alpha"), { previous: null, parked: [] });
+    c.registerSubtask("sess-1", "alpha", "auth-flow");
+    const r = c.open("beta");
+    assert.equal(r.previous, "alpha");
+    assert.deepEqual(r.parked.map((p) => p.subtaskSlug), ["auth-flow"]);
+    assert.equal(c.getOpen(), "beta");
+  });
+
+  await test("coordinator: subtask ownership, save→inbox, close, ack", () => {
+    const c = new Coordinator();
+    c.open("alpha");
+    c.registerSubtask("sess-1", "alpha", "auth-flow");
+    assert.equal(c.ownerOf("sess-1")?.subtaskSlug, "auth-flow");
+    assert.equal(c.markSaved("missing"), undefined);
+    assert.equal(c.markSaved("sess-1")?.subtaskSlug, "auth-flow");
+    assert.deepEqual(c.inboxFor("alpha"), ["auth-flow"]);
+    // close releases ownership but keeps it in the inbox until ack
+    assert.equal(c.close("sess-1")?.subtaskSlug, "auth-flow");
+    assert.equal(c.ownerOf("sess-1"), undefined);
+    assert.deepEqual(c.inboxFor("alpha"), ["auth-flow"]);
+    c.ackInbox("alpha", ["auth-flow"]);
+    assert.deepEqual(c.inboxFor("alpha"), []);
+  });
+
+  await test("firstUnusedSuggestion skips taken slugs", () => {
+    const suggs = [
+      { title: "Auth Flow", description: "a" },
+      { title: "Token Refresh", description: "b" },
+    ];
+    const taken = new Set(["auth-flow"]);
+    const pick = firstUnusedSuggestion(suggs, taken, slugify);
+    assert.equal(pick?.title, "Token Refresh");
+    assert.equal(firstUnusedSuggestion(suggs, new Set(["auth-flow", "token-refresh"]), slugify), null);
   });
 
   await rm(TMP, { recursive: true, force: true });

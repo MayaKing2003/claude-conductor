@@ -9,6 +9,7 @@ import { detectLdTools } from "./ldtools.js";
 import { detectRepoRoot } from "./scope.js";
 import { History, slugify } from "./history.js";
 import { nextStage, prevStage, isAdvancing } from "./stages.js";
+import { Coordinator, firstUnusedSuggestion } from "./coordinator.js";
 import { newGoalCommand, openGoalCommand, closeGoalCommand } from "./instructions.js";
 import type { ClientMsg, ServerMsg, SubtaskMeta, SavedSubtask, GoalPlans, Suggestion, Stage } from "./protocol.js";
 
@@ -21,6 +22,9 @@ const REPO_ROOT = detectRepoRoot(SCOPE_DIR);
 const SCOPE_REL = path.relative(REPO_ROOT, SCOPE_DIR) || ".";
 const LD_TOOLS = detectLdTools(SCOPE_DIR);
 const history = new History(SCOPE_DIR);
+// Coordination state for the terminal-driven flow (the user's Claude Code session
+// is the conductor; the server just tracks open goal / subtask ownership / inbox).
+const coord = new Coordinator();
 
 let counter = 0;
 const nextId = () => `st-${++counter}`;
@@ -745,6 +749,128 @@ const httpServer = createServer(async (req, res) => {
           broadcast({ type: "goal_ready" });
         });
       return json(res, 200, { ok: true, slug });
+    }
+    // ---- Terminal-driven conductor (the Claude Code session is the conductor) ----
+    // The server coordinates; the agent writes the goal/subtask markdown directly.
+    if (req.method === "GET" && url.pathname === "/conductor/goals") {
+      const goals = await history.listGoals();
+      const open = coord.getOpen();
+      return json(res, 200, { ok: true, openSlug: open, goals: goals.map((g) => ({ ...g, open: g.slug === open })) });
+    }
+    if (req.method === "POST" && url.pathname === "/conductor/goal") {
+      const body = JSON.parse((await readBody(req)).toString() || "{}");
+      const title = String(body.title ?? "").trim().slice(0, 50);
+      if (!title) return json(res, 400, { error: "title is required" });
+      const branch = body.branch ? String(body.branch).trim() : null;
+      await history.ensure();
+      let slug: string;
+      try {
+        ({ slug } = await history.createGoal(title, now(), branch));
+      } catch (e) {
+        return json(res, 409, { error: String(e instanceof Error ? e.message : e) });
+      }
+      coord.open(slug);
+      return json(res, 200, {
+        ok: true,
+        slug,
+        dir: history.goalDir(slug),
+        goalDocPath: history.goalDocPath(slug),
+        suggestionsPath: history.suggestionsPath(slug),
+        branch,
+      });
+    }
+    if (req.method === "POST" && url.pathname === "/conductor/open") {
+      const body = JSON.parse((await readBody(req)).toString() || "{}");
+      const slug = String(body.slug ?? "").trim();
+      if (!slug) return json(res, 400, { error: "slug is required" });
+      if (!(await history.exists(slug))) return json(res, 404, { error: "Goal not found." });
+      const { parked } = coord.open(slug);
+      const meta = await history.readMeta(slug);
+      return json(res, 200, {
+        ok: true,
+        slug,
+        title: meta.title,
+        stage: meta.stage,
+        branch: meta.branch,
+        dir: history.goalDir(slug),
+        goalDocPath: history.goalDocPath(slug),
+        pending: coord.inboxFor(slug),
+        parked: parked.map((p) => p.subtaskSlug),
+      });
+    }
+    if (req.method === "POST" && url.pathname === "/conductor/stage") {
+      const body = JSON.parse((await readBody(req)).toString() || "{}");
+      const slug = String(body.slug ?? coord.getOpen() ?? "").trim();
+      const dir = body.dir === "back" ? "back" : "advance";
+      if (!slug) return json(res, 400, { error: "no open goal / slug" });
+      const r = await changeStage(slug, dir);
+      return json(res, r.ok ? 200 : 409, r.ok ? { ok: true } : { error: r.error });
+    }
+    if (req.method === "POST" && url.pathname === "/conductor/subtask") {
+      const body = JSON.parse((await readBody(req)).toString() || "{}");
+      const sessionId = String(body.sessionId ?? "").trim();
+      if (!sessionId) return json(res, 400, { error: "sessionId is required" });
+      const goalSlug = coord.getOpen();
+      if (!goalSlug) return json(res, 409, { error: "Open a goal first." });
+      let title = body.title ? String(body.title).trim().slice(0, 50) : "";
+      let description = body.description ? String(body.description).trim() : "";
+      if (!title && !description) {
+        const suggs = await history.readSuggestions(goalSlug);
+        const taken = new Set((await history.listSavedSubtasks(goalSlug)).map((s) => s.slug));
+        for (const o of coord.subtasksForGoal(goalSlug)) taken.add(o.subtaskSlug);
+        const pick = firstUnusedSuggestion(suggs, taken, slugify);
+        if (!pick) return json(res, 409, { error: "No suggested subtasks left — pass a description." });
+        title = pick.title;
+        description = pick.description;
+      }
+      if (!title) title = description.split("\n")[0].slice(0, 50);
+      const subSlug = slugify(title);
+      coord.registerSubtask(sessionId, goalSlug, subSlug);
+      return json(res, 200, {
+        ok: true,
+        slug: subSlug,
+        goalSlug,
+        title,
+        description,
+        dir: history.goalDir(goalSlug),
+        subtaskPath: history.subtaskPath(goalSlug, subSlug),
+        parentDocPath: history.goalDocPath(goalSlug),
+      });
+    }
+    if (req.method === "POST" && (url.pathname === "/conductor/subtask/save" || url.pathname === "/conductor/subtask/close")) {
+      const body = JSON.parse((await readBody(req)).toString() || "{}");
+      const sessionId = String(body.sessionId ?? "").trim();
+      if (!sessionId) return json(res, 400, { error: "sessionId is required" });
+      const closing = url.pathname.endsWith("/close");
+      const o = closing ? coord.close(sessionId) : coord.markSaved(sessionId);
+      if (!o) return json(res, 409, { error: "This terminal doesn't own a subtask — run /conductor-subtask first." });
+      return json(res, 200, { ok: true, subtaskSlug: o.subtaskSlug, goalSlug: o.goalSlug, closed: closing });
+    }
+    if (req.method === "POST" && url.pathname === "/conductor/sync") {
+      const body = JSON.parse((await readBody(req)).toString() || "{}");
+      const sessionId = String(body.sessionId ?? "").trim();
+      const o = coord.ownerOf(sessionId);
+      if (!o) return json(res, 409, { error: "This terminal doesn't own a subtask." });
+      let doc = "";
+      try {
+        doc = await readFile(history.goalDocPath(o.goalSlug), "utf8");
+      } catch {
+        /* parent doc not written yet */
+      }
+      return json(res, 200, { ok: true, goalSlug: o.goalSlug, doc });
+    }
+    if (req.method === "GET" && url.pathname === "/conductor/inbox") {
+      const goalSlug = coord.getOpen();
+      if (!goalSlug) return json(res, 409, { error: "Open a goal first." });
+      const items = coord.inboxFor(goalSlug).map((s) => ({ slug: s, path: history.subtaskPath(goalSlug, s) }));
+      return json(res, 200, { ok: true, goalSlug, items });
+    }
+    if (req.method === "POST" && url.pathname === "/conductor/inbox/ack") {
+      const body = JSON.parse((await readBody(req)).toString() || "{}");
+      const goalSlug = coord.getOpen();
+      if (!goalSlug) return json(res, 409, { error: "Open a goal first." });
+      coord.ackInbox(goalSlug, Array.isArray(body.slugs) ? body.slugs.map(String) : []);
+      return json(res, 200, { ok: true });
     }
     json(res, 404, { error: "not found" });
   } catch (err) {

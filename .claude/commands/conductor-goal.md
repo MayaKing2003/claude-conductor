@@ -1,37 +1,38 @@
 ---
-description: Create a new Claude Conductor goal from THIS terminal session, with a Claude-generated title
-argument-hint: "[goal-description]  (optional — omit to use this session)"
-allowed-tools: Bash
+description: Create + open a Claude Conductor goal and plan it in THIS Claude Code session
+argument-hint: "<goal description>"
+allowed-tools: Read, Grep, Glob, Write, Edit, Bash(git:*), Bash(node:*), Bash(curl:*)
 ---
-Create a new goal in the running Claude Conductor (`http://localhost:4000`) from
-**this terminal session**. Seed it with this session so the goal forks everything
-I've explored here — it's automatically focused on this session, no re-exploration.
+You are the **conductor** for a new goal. The Conductor server (`http://localhost:4000`)
+is just a coordination + state store — *you* do the exploring, thinking, and planning here.
 
-Optional goal description: $ARGUMENTS
+Goal description: $ARGUMENTS
 
-1. **Decide the title and description yourself** — do not ask me:
-   - **Description:** if the goal description above is non-empty, use it verbatim.
-     Otherwise synthesize a one- or two-sentence description from everything I've
-     explored in THIS session (the repo, files, and context).
-   - **Title:** a concise, unique label — **≤ 50 characters**, no trailing period.
-     Derive it from the description if one was given, otherwise from this session's
-     focus. E.g. "Trace auth token flow".
+1. **Pick a concise title** (≤ 50 chars) from the description.
 
-2. Create the goal, seeding it with this session id:
+2. **Detect the git branch** (empty if this folder isn't a git repo):
+   `git rev-parse --abbrev-ref HEAD 2>/dev/null || true`
 
-   ```bash
-   curl -sS -X POST http://localhost:4000/goals \
-     -H 'content-type: application/json' \
-     -d "$(jq -nc --arg t "TITLE_HERE" --arg d "DESCRIPTION_HERE" \
-              --arg s "$CLAUDE_CODE_SESSION_ID" \
-              '{title:$t, description:$d, seedSessionId:$s}')"
+3. **Create + open the goal** on the server (records the branch, makes the goal folder):
    ```
+   CONDUCTOR_TITLE='<title>' CONDUCTOR_BRANCH='<branch or empty>' node -e 'fetch("http://localhost:4000/conductor/goal",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({title:process.env.CONDUCTOR_TITLE,branch:(process.env.CONDUCTOR_BRANCH||"").trim()||null})}).then(async r=>{const t=await r.text();console.log((r.ok?"OK ":"ERR ")+t)}).catch(e=>console.log("UNREACHABLE "+e.message))'
+   ```
+   - `UNREACHABLE` → server not running; tell me to `/run-conductor`. Stop.
+   - `ERR` → relay it (e.g. duplicate title — pick another). Stop.
+   - `OK {...}` → note `slug`, `goalDocPath`, `suggestionsPath` from the JSON.
 
-3. Report the server's response:
-   - `{"ok":true,"slug":"…"}` → tell me the **title** you chose and the goal slug;
-     it's now open and the conductor is drafting a plan (seeded from this session).
-     I can watch it in the conductor web UI.
-   - `{"error":"… already exists"}` → the title is taken; pick a different one and retry.
-   - `{"error":"Close the current goal …"}` → a goal is already open; I must close it
-     first (only one goal runs at a time).
-   - connection refused → the server isn't running; tell me to run `/run-conductor`.
+4. **Explore & think about what accomplishing the goal needs.** Prioritize what actually
+   matters for THIS task — you are **not** limited to the current repo, and you don't need
+   to exhaustively map the filetree (e.g. for a brand-new project, skip deep exploration of
+   the folder you're in). Use Read/Grep/Glob and your own knowledge as useful.
+
+5. **Write the goal doc** to `goalDocPath` (the `<slug>.md`) with exactly these sections:
+   - `## Summary` — a short outline of the plan.
+   - `## Step-by-step plan` — ordered, concrete steps to accomplish the goal.
+   - `## Suggested subtasks` — the pieces that need deeper thinking/planning, plus the
+     major sections of the work (each a short title + one line).
+   Also write `suggestionsPath` (`suggestions.json`) as STRICT JSON: an array of
+   `{"title","description"}` mirroring the suggested subtasks (no prose, no code fences).
+
+6. **Print** the Summary, Step-by-step plan, and Suggested subtasks for me. After that I'll
+   refine the plan by talking to you normally — just keep `<slug>.md` updated as we go.

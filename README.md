@@ -97,47 +97,46 @@ In the new-goal modal you can also **Generate from current exploration** (no tit
 the conductor explores your project, proposes the whole goal, and seeds itself with a
 fork of that exploration so it isn't redone.
 
-## Drive it from a terminal Claude session
-If you're already running Claude Code in your repo and have explored it there, you
-can hand that exploration straight to the conductor — it **forks your terminal
-session**, so the goal/subtask inherits everything you've explored (no re-running).
+## How it works (terminal-driven)
+**Your Claude Code session is the conductor.** The slash commands tell it to
+explore / think / plan and post results to the server (`http://localhost:4000`), which
+is a shared **coordination + state store** (open goal, stage, git branch, subtask
+inbox) — it does not run the planning itself. Commands live in `.claude/commands/` and
+`npm install` symlinks them into your global `~/.claude/commands/` (via `postinstall` →
+`npm run setup`), so they work from any folder; `git pull` keeps them current.
+(`run-conductor` finds this clone automatically; override with `CONDUCTOR_DIR`.)
 
-The slash commands live in this repo under `.claude/commands/`, so they're
-available automatically in any Claude session working **inside this repo**. To use
-them from **anywhere** (e.g. a session in the repo you're exploring), `npm install`
-already linked them into your global `~/.claude/commands/` (via a `postinstall` that
-runs `npm run setup`), pointing back at this clone — no hardcoded paths, so it's
-identical wherever you cloned to, and `git pull` keeps the commands current. Re-run
-`npm run setup` manually only if you move the clone or a new command is added.
-
-(`run-conductor` then finds this clone automatically via that symlink; override with
-the `CONDUCTOR_DIR` env var if needed.) Start the conductor with `WORK_DIR` pointing
-at the repo you're exploring (so the session fork lines up), then from your terminal
-Claude session in that repo:
+Typical flow:
 ```
-/conductor-goal trace how auth tokens flow     # open a new goal, seeded with this session (description optional)
-/conductor-subtask where is the token refresh path?   # add a subtask to the open goal, seeded too (description optional)
+cd <your project>           # on the git branch you want this goal on
+claude                      # open Claude Code — THIS session is the conductor
+/run-conductor              # start the server (state store) for this folder
+/conductor-goal add OAuth login    # this session explores + writes & prints the plan
+#   …refine by talking to Claude Code normally (it edits the goal doc)…
+#   in ANOTHER terminal, same folder:
+/conductor-subtask          # take the first suggested subtask and plan it
+/conductor-subtask-save     # send it back → main: /conductor-integrate folds it in
 ```
-Both generate a title for you and use the `CLAUDE_CODE_SESSION_ID` env var to
-identify your session and POST it to the conductor, which forks it. Watch the result
-in the browser tab.
 
 ## Terminal commands
-Slash commands live in `.claude/commands/` and are symlinked into
-`~/.claude/commands/` by `npm install` (or `npm run setup`) for global use:
-
 | Command | What it does |
 |---|---|
-| `/run-conductor [repo]` | Launch (or reuse) the app — server `:4000` + web UI. Targets `[repo]`, else the current repo; auto-finds the clone (override with `CONDUCTOR_DIR`). |
-| `/stop-conductor` | Stop the running app (server + Vite). |
-| `/conductor-goal [desc]` | Create + open a goal, **seeded from this terminal session** (forks it). Title auto-generated; `[desc]` optional (else inferred from the session). |
-| `/conductor-subtask [desc]` | Add a read-only explorer subtask to the open goal, seeded from this session. Title auto-generated; `[desc]` optional. |
-| `/conductor-changes [in-scope]` | Have the conductor write its suggested code changes (in-scope + out-of-scope). `in-scope` → re-plan confined to the scope folder. |
-| `/conductor-stage advance\|back [slug]` | Move a goal through **Plan → Write → Test → Deploy** (one step; `slug` defaults to the open goal). |
+| `/run-conductor [repo]` | Start (or reuse) the server. Targets `[repo]`, else the current folder. |
+| `/stop-conductor` | Stop the server. |
+| `/conductor-goal <desc>` | Create + open a goal; **this session** explores/plans and writes the goal doc (`## Summary` / `## Step-by-step plan` / `## Suggested subtasks`). Records the current git branch. |
+| `/conductor-goals` | List goals — stage, git branch, and which is open. |
+| `/conductor-open <slug\|title>` | Switch the open goal: saves the current plan first, then checks out the goal's git branch (only if the tree is clean). |
+| `/conductor-stage advance\|back` | Move the open goal one step through **Plan → Write → Test → Deploy** (one goal past Plan at a time). |
+| `/conductor-integrate` | Main session: fold saved subtask plans into the open goal's plan. |
+| `/conductor-subtask [desc]` | In another terminal (same folder): plan a subtask. No `[desc]` → takes the first suggested subtask. This terminal **owns** it. |
+| `/conductor-subtask-save` | Save this terminal's subtask + queue it for the main session to integrate (keep working). |
+| `/conductor-subtask-close` | Save + close this terminal's subtask (finish it). |
+| `/conductor-sync` | Refresh this subtask terminal with the parent goal's latest plan (subtasks fork a snapshot). |
 
-All but `run`/`stop` require the server running and act on the **open** goal;
-`conductor-goal`/`-subtask` pass `$CLAUDE_CODE_SESSION_ID` so the conductor inherits
-your exploration. Each wraps an HTTP call (see below), so they're scriptable too.
+> The **web UI is shelved** for now — this terminal flow is the supported path. Each
+> command wraps a `/conductor/*` HTTP endpoint, so it's scriptable too. (Only the Plan
+> stage is active; Write/Test/Deploy are stage labels — execution is deferred, see
+> `LATER.md`. The older `/conductor-changes` command targets the shelved web model.)
 
 ```bash
 cd ~/code/claude-conductor

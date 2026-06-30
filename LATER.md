@@ -1,11 +1,22 @@
 # Claude Conductor — deferred features
 
-The focused core is the **read-only data pipeline**: a goal's parent session +
-per-subtask explorer sessions (spawned via the Claude Agent SDK), one goal open
-at a time per directory, with everything persisted under
-`<WORK_DIR>/claude-conductor/goal-history/` (file saving/naming is stable — don't
-change it). Everything below is intentionally **not built yet**; revisit when the
-core is solid.
+**Current direction (terminal-driven):** the active flow makes **your Claude Code
+session the conductor** — slash commands drive a server that is a coordination + state
+store (open goal, stage, git branch, subtask inbox under
+`<WORK_DIR>/claude-conductor/goal-history/`; file naming is stable — don't change it).
+The **web UI is shelved**, and the server no longer spawns its own conductor/explorer
+Agent-SDK sessions for this flow (the `conductor.ts`/`child.ts` + WebSocket/web code
+remains in the tree but is dormant). Deferred here:
+- **Re-home or retire the web UI** on top of the `/conductor/*` coordination model (or
+  delete it).
+- **Force-save *other* terminals on goal switch.** The server can't reach into other
+  Claude Code terminals, so switching only saves the main session's plan and *parks*
+  the previous goal's subtasks (warns you to save/close them). True remote stop would
+  need server-managed sessions.
+- **Write/Test/Deploy execution** (only the Plan stage is active today): apply a goal's
+  snapshotted in-scope changes, run tests, gate deploy.
+
+Everything below predates the pivot; revisit in that light.
 
 ## Terminal / session orchestration (mostly infeasible as first described)
 - **"Grandparent" terminal session + visible terminals per goal/subtask.** Today

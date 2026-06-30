@@ -18,6 +18,8 @@ export interface GoalMeta {
   createdAt: string;
   subtaskCount: number;
   stage: Stage;
+  /** Git branch the goal was created on (null if not in a git repo). */
+  branch: string | null;
 }
 
 /** title -> filesystem-safe slug, capped to 50 chars. */
@@ -148,25 +150,26 @@ export class History {
   }
 
   /** Create a goal folder + meta.json. Throws if the title is taken (req #5). */
-  async createGoal(title: string, createdAt: string): Promise<{ slug: string }> {
+  async createGoal(title: string, createdAt: string, branch: string | null = null): Promise<{ slug: string }> {
     const slug = slugify(title);
     if (await this.exists(slug)) {
       throw new Error(`A goal titled "${title}" already exists.`);
     }
     await mkdir(this.goalDir(slug), { recursive: true });
-    await writeFile(this.metaPath(slug), JSON.stringify({ title, createdAt, stage: "Plan" }, null, 2), "utf8");
+    await writeFile(this.metaPath(slug), JSON.stringify({ title, createdAt, stage: "Plan", branch }, null, 2), "utf8");
     return { slug };
   }
 
-  async readMeta(slug: string): Promise<{ title: string; createdAt: string; stage: Stage }> {
+  async readMeta(slug: string): Promise<{ title: string; createdAt: string; stage: Stage; branch: string | null }> {
     try {
       const raw = await readFile(this.metaPath(slug), "utf8");
       const m = JSON.parse(raw);
       // Back-compat: goals written before stages default to "Plan".
       const stage: Stage = STAGES.includes(m.stage) ? m.stage : "Plan";
-      return { title: m.title ?? slug, createdAt: m.createdAt ?? "", stage };
+      const branch: string | null = typeof m.branch === "string" ? m.branch : null;
+      return { title: m.title ?? slug, createdAt: m.createdAt ?? "", stage, branch };
     } catch {
-      return { title: slug, createdAt: "", stage: "Plan" };
+      return { title: slug, createdAt: "", stage: "Plan", branch: null };
     }
   }
 
@@ -256,7 +259,7 @@ export class History {
       }
       const meta = await this.readMeta(name);
       const subs = await this.listSavedSubtasks(name);
-      goals.push({ slug: name, title: meta.title, createdAt: meta.createdAt, subtaskCount: subs.length, stage: meta.stage });
+      goals.push({ slug: name, title: meta.title, createdAt: meta.createdAt, subtaskCount: subs.length, stage: meta.stage, branch: meta.branch });
     }
     goals.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
     return goals;
