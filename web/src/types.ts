@@ -44,3 +44,15 @@ export interface CommandRequest {
   result?: string;
   error?: string;
 }
+
+/** A queued command the dashboard is currently waiting on. */
+export interface Job {
+  id: string;
+  label: string;
+}
+/** The outcome of a finished job, shown until dismissed. */
+export interface JobResult {
+  label: string;
+  status: string;
+  text: string;
+}
