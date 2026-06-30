@@ -32,7 +32,9 @@ export interface GoalDetail {
 
 export interface OpenSubtask {
   goalSlug: string;
+  goalTitle: string;
   subtaskSlug: string;
+  title: string;
   open: boolean;
 }
 

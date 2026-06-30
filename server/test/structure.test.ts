@@ -159,19 +159,19 @@ async function main() {
     const c = new Coordinator();
     assert.equal(c.getOpen(), null);
     assert.deepEqual(c.open("alpha"), { previous: null, parked: [] });
-    c.registerSubtask("sess-1", "alpha", "auth-flow");
+    c.registerSubtask("sess-1", "alpha", "auth-flow", "Auth Flow");
     const r = c.open("beta");
     assert.equal(r.previous, "alpha");
     assert.deepEqual(r.parked.map((p) => p.subtaskSlug), ["auth-flow"]);
     assert.equal(c.getOpen(), "beta");
     // The subtask stays attached to alpha even though beta is now open.
-    assert.deepEqual(c.allSubtasks(), [{ goalSlug: "alpha", subtaskSlug: "auth-flow" }]);
+    assert.deepEqual(c.allSubtasks(), [{ goalSlug: "alpha", subtaskSlug: "auth-flow", title: "Auth Flow" }]);
   });
 
   await test("coordinator: subtask ownership, save→inbox, close, ack", () => {
     const c = new Coordinator();
     c.open("alpha");
-    c.registerSubtask("sess-1", "alpha", "auth-flow");
+    c.registerSubtask("sess-1", "alpha", "auth-flow", "Auth Flow");
     assert.equal(c.ownerOf("sess-1")?.subtaskSlug, "auth-flow");
     assert.equal(c.markSaved("missing"), undefined);
     assert.equal(c.markSaved("sess-1")?.subtaskSlug, "auth-flow");
@@ -188,7 +188,7 @@ async function main() {
     const c = new Coordinator();
     assert.equal(c.clearOpen(), null); // nothing open
     c.open("alpha");
-    c.registerSubtask("sess-1", "alpha", "auth-flow");
+    c.registerSubtask("sess-1", "alpha", "auth-flow", "Auth Flow");
     const closed = c.clearOpen();
     assert.equal(closed?.slug, "alpha");
     assert.deepEqual(closed?.parked.map((p) => p.subtaskSlug), ["auth-flow"]);
@@ -211,7 +211,7 @@ async function main() {
   await test("coordinator: toState/loadState round-trips (incl. queue counter)", () => {
     const c = new Coordinator();
     c.open("alpha");
-    c.registerSubtask("s1", "alpha", "auth-flow");
+    c.registerSubtask("s1", "alpha", "auth-flow", "Auth Flow");
     c.markSaved("s1");
     c.enqueue("goal", { title: "Beta" }, "2026-05-02T00:00:00Z");
     const snap = JSON.parse(JSON.stringify(c.toState()));
@@ -230,6 +230,17 @@ async function main() {
     c.open("alpha");
     c.enqueue("integrate", {}, "2026-05-03T00:00:00Z");
     assert.ok(n >= 2);
+  });
+
+  await test("coordinator: main session set on open, cleared on close, round-trips", () => {
+    const c = new Coordinator();
+    c.open("alpha", "main-sess");
+    assert.equal(c.mainSession(), "main-sess");
+    const c2 = new Coordinator();
+    c2.loadState(JSON.parse(JSON.stringify(c.toState())));
+    assert.equal(c2.mainSession(), "main-sess");
+    c2.clearOpen();
+    assert.equal(c2.mainSession(), null);
   });
 
   await test("firstUnusedSuggestion skips taken slugs", () => {

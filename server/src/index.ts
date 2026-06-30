@@ -90,12 +90,18 @@ const httpServer = createServer(async (req, res) => {
       return json(res, 200, { ok: true, openSlug: open, goals: goals.map((g) => ({ ...g, open: g.slug === open })) });
     }
 
-    // Every subtask still open in some terminal, across goals.
+    // Every subtask still open in some terminal, across goals (with titles).
     if (req.method === "GET" && url.pathname === "/conductor/subtasks") {
       const open = coord.getOpen();
-      const subtasks = coord
-        .allSubtasks()
-        .map((o) => ({ goalSlug: o.goalSlug, subtaskSlug: o.subtaskSlug, open: o.goalSlug === open }));
+      const titleCache = new Map<string, string>();
+      const goalTitle = async (slug: string) => {
+        if (!titleCache.has(slug)) titleCache.set(slug, (await history.readMeta(slug)).title);
+        return titleCache.get(slug)!;
+      };
+      const subtasks = [];
+      for (const o of coord.allSubtasks()) {
+        subtasks.push({ goalSlug: o.goalSlug, goalTitle: await goalTitle(o.goalSlug), subtaskSlug: o.subtaskSlug, title: o.title, open: o.goalSlug === open });
+      }
       return json(res, 200, { ok: true, openSlug: open, subtasks });
     }
 
@@ -108,10 +114,11 @@ const httpServer = createServer(async (req, res) => {
       if (coord.getOpen()) {
         return json(res, 409, { error: "Close the current goal first (/conductor-close)." });
       }
+      const mainSessionId = body.sessionId ? String(body.sessionId) : null;
       await history.ensure();
       const slug = slugify(title);
       if (await history.exists(slug)) {
-        coord.open(slug);
+        coord.open(slug, mainSessionId);
         const meta = await history.readMeta(slug);
         return json(res, 200, {
           ok: true,
@@ -131,7 +138,7 @@ const httpServer = createServer(async (req, res) => {
       } catch (e) {
         return json(res, 409, { error: String(e instanceof Error ? e.message : e) });
       }
-      coord.open(slug);
+      coord.open(slug, mainSessionId);
       return json(res, 200, {
         ok: true,
         kind: "created",
@@ -161,26 +168,45 @@ const httpServer = createServer(async (req, res) => {
       if (!sessionId) return json(res, 400, { error: "sessionId is required" });
       const goalSlug = coord.getOpen();
       if (!goalSlug) return json(res, 409, { error: "Open a goal first." });
-      let title = body.title ? String(body.title).trim().slice(0, 50) : "";
-      let description = body.description ? String(body.description).trim() : "";
-      if (!title && !description) {
-        const suggs = await history.readSuggestions(goalSlug);
+      // Don't let the main conductor terminal plan subtasks itself (the watcher
+      // sets viaWatch so web-queued subtasks aren't blocked).
+      if (!body.viaWatch && sessionId === coord.mainSession()) {
+        return json(res, 409, { error: "Run /conductor-subtask in a separate terminal (not the main conductor session)." });
+      }
+      const arg = String(body.arg ?? "").trim();
+      let title = "";
+      let description = "";
+      let reopen = false;
+      if (!arg) {
+        // No arg → the next unclaimed suggested subtask.
         const taken = new Set((await history.listSavedSubtasks(goalSlug)).map((s) => s.slug));
         for (const o of coord.subtasksForGoal(goalSlug)) taken.add(o.subtaskSlug);
-        const pick = firstUnusedSuggestion(suggs, taken, slugify);
+        const pick = firstUnusedSuggestion(await history.readSuggestions(goalSlug), taken, slugify);
         if (!pick) return json(res, 409, { error: "No suggested subtasks left — pass a description." });
         title = pick.title;
         description = pick.description;
+      } else {
+        const argSlug = slugify(arg);
+        const saved = (await history.listSavedSubtasks(goalSlug)).find((s) => s.slug === argSlug);
+        const sugg = (await history.readSuggestions(goalSlug)).find((s) => slugify(s.title) === argSlug);
+        if (saved) {
+          reopen = true; // existing subtask → reopen it
+          title = saved.title;
+        } else if (sugg) {
+          title = sugg.title; // matches a suggested subtask → plan from it
+          description = sugg.description;
+        } else {
+          title = arg.slice(0, 50); // new subtask described by the arg
+          description = arg;
+        }
       }
-      if (!title) title = description.split("\n")[0].slice(0, 50);
       const subSlug = slugify(title);
-      coord.registerSubtask(sessionId, goalSlug, subSlug);
+      coord.registerSubtask(sessionId, goalSlug, subSlug, title);
       return json(res, 200, {
         ok: true,
-        slug: subSlug,
-        goalSlug,
         title,
         description,
+        reopen,
         dir: history.goalDir(goalSlug),
         subtaskPath: history.subtaskPath(goalSlug, subSlug),
         parentDocPath: history.goalDocPath(goalSlug),

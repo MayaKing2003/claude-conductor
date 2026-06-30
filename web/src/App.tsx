@@ -3,7 +3,7 @@ import { api } from "./api";
 import type { GoalMeta, GoalDetail as GoalDetailData, OpenSubtask, Job, JobResult } from "./types";
 import { GoalList } from "./components/GoalList";
 import { GoalDetail } from "./components/GoalDetail";
-import { OpenSubtasks } from "./components/OpenSubtasks";
+import { Subtasks } from "./components/Subtasks";
 import { Toolbar } from "./components/Toolbar";
 import { JobBanner } from "./components/JobBanner";
 
@@ -76,8 +76,14 @@ export function App() {
   };
   const planSubtask = async () => {
     const desc = window.prompt("Describe the subtask:");
-    if (desc && desc.trim()) await enqueue("subtask", { description: desc.trim() }, "Plan subtask");
+    if (desc && desc.trim()) await enqueue("subtask", { arg: desc.trim() }, "Plan subtask");
   };
+
+  // Titles already planned (saved or open) for the selected goal — to mark suggestions done.
+  const plannedTitles = new Set<string>([
+    ...(detail?.subtasks ?? []).map((s) => s.title.toLowerCase()),
+    ...openSubtasks.filter((o) => detail && o.goalSlug === detail.slug).map((o) => o.title.toLowerCase()),
+  ]);
 
   const stage = async (dir: "advance" | "back") => {
     await api.stage(dir);
@@ -108,8 +114,6 @@ export function App() {
         openSlug={openSlug}
         pendingCount={detail?.pending.length ?? 0}
         onNewGoal={newGoal}
-        onPlanNext={() => enqueue("subtask", {}, "Plan next suggested subtask")}
-        onPlanSubtask={planSubtask}
         onIntegrate={() => enqueue("integrate", {}, "Integrate pending subtasks")}
       />
 
@@ -120,7 +124,13 @@ export function App() {
         <GoalDetail detail={detail} onStage={stage} />
       </div>
 
-      <OpenSubtasks subtasks={openSubtasks} />
+      <Subtasks
+        suggestions={detail?.suggestions ?? []}
+        plannedTitles={plannedTitles}
+        openSubtasks={openSubtasks}
+        onPlanSuggestion={(title) => enqueue("subtask", { arg: title }, "Plan: " + title)}
+        onPlanSubtask={planSubtask}
+      />
     </div>
   );
 }

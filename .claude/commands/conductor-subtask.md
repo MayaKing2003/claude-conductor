@@ -1,31 +1,35 @@
 ---
-description: Plan a subtask of the open Conductor goal in THIS Claude Code session
-argument-hint: "[subtask description]  (omit to take the first suggested subtask)"
+description: Plan a subtask of the open goal in THIS terminal — reopen / from a suggestion / new
+argument-hint: "[subtask title to reopen | suggested-subtask title | new description]"
 allowed-tools: Read, Grep, Glob, Write, Edit, Bash(node:*), Bash(curl:*)
 ---
-You are planning a **subtask** of the currently-open Conductor goal, in your own terminal.
-This terminal **owns** the subtask — `/conductor-subtask-save`, `-close`, and
-`/conductor-sync` act on it automatically (no slug needed).
+Plan a **subtask** of the currently-open goal, in your own terminal — **not** the main
+conductor session (the server rejects that). This terminal **owns** the subtask:
+`/conductor-subtask-save`, `/conductor-close`, and `/conductor-sync` act on it.
 
-Optional description: $ARGUMENTS
+Optional argument: $ARGUMENTS
 
-1. **Register the subtask.** Pass this session id so the server can tie the subtask to this
-   terminal. If you have a description, also generate a concise title and pass it. With no
-   description, the server assigns the **first unused suggested subtask** from the goal.
+1. **Register** the subtask. The server resolves the argument: an **existing saved subtask**
+   title → reopen it; a **suggested-subtask** title → plan from that suggestion; otherwise a
+   **new** subtask described by the argument; empty → the first unused suggestion.
    ```
-   CONDUCTOR_DESC='<description or empty>' CONDUCTOR_TITLE='<title or empty>' node -e 'fetch("http://localhost:4000/conductor/subtask",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({sessionId:process.env.CLAUDE_CODE_SESSION_ID,description:(process.env.CONDUCTOR_DESC||"").trim()||undefined,title:(process.env.CONDUCTOR_TITLE||"").trim()||undefined})}).then(async r=>{const t=await r.text();console.log((r.ok?"OK ":"ERR ")+t)}).catch(e=>console.log("UNREACHABLE "+e.message))'
+   CONDUCTOR_ARG='<argument or empty>' node -e 'fetch("http://localhost:4000/conductor/subtask",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({sessionId:process.env.CLAUDE_CODE_SESSION_ID,arg:(process.env.CONDUCTOR_ARG||"").trim()||undefined})}).then(async r=>{const t=await r.text();console.log((r.ok?"OK ":"ERR ")+t)}).catch(e=>console.log("UNREACHABLE "+e.message))'
    ```
-   - `UNREACHABLE` → `/run-conductor`. `ERR` → relay (e.g. no goal open; no suggestions
-     left — pass a description). Stop.
-   - `OK {...}` → note `slug`, `title`, `description`, `subtaskPath`, `parentDocPath`.
+   - `ERR "Run /conductor-subtask in a separate terminal…"` → you ran it in the main session;
+     relay and stop.
+   - `ERR` (no goal open / no suggestions left) → relay. `UNREACHABLE` → `/run-conductor`. Stop.
+   - `OK {...}` → note `title`, `description`, `reopen`, `subtaskPath`, `parentDocPath`.
 
-2. **Read the parent goal doc** (`parentDocPath`) for context. It's a snapshot — it won't
-   update on its own; run `/conductor-sync` later to pull the parent's latest plan.
+2. **Label this terminal:** `printf '\033]0;🎼 Conductor (subtask) — <title>\007'`
 
-3. **Think & plan this subtask.** Write a step-by-step plan to `subtaskPath` (`<slug>.md`)
-   that includes **code-level change ideas** — which files/functions are involved, what to
-   add or modify, and the approach — but NOT every exact line. Print it for me, then refine
-   by talking to me (keep `<slug>.md` updated).
+3. **Read the parent goal doc** (`parentDocPath`) for context (a snapshot; `/conductor-sync`
+   later to refresh).
 
-4. When ready: **`/conductor-subtask-save`** (send it back, keep working) or
-   **`/conductor-subtask-close`** (save + finish this subtask).
+4. **Plan:**
+   - if `reopen` is true → read the existing `subtaskPath` (`<title>.md`) and continue refining it.
+   - otherwise → write a step-by-step plan with **code-level change ideas** (files/functions,
+     what to add/modify, the approach — not every exact line) to `subtaskPath`.
+   Print it (by title, no slug); refine by talking to me.
+
+5. When ready: **`/conductor-subtask-save`** (send it back, keep working) or **`/conductor-close`**
+   (save + finish this subtask).

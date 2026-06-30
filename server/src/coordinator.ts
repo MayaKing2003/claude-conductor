@@ -9,6 +9,8 @@ export interface SubtaskOwner {
   goalSlug: string;
   /** The subtask's slug (its `<slug>.md` file under the goal folder). */
   subtaskSlug: string;
+  /** Display title (so callers/UI need not show the slug). */
+  title: string;
 }
 
 /** A command the web asked to run; a /conductor-watch terminal claims + fulfills it. */
@@ -26,6 +28,7 @@ export interface CommandRequest {
 
 export interface CoordinatorState {
   openSlug: string | null;
+  mainSession: string | null;
   owners: [string, SubtaskOwner][];
   inbox: [string, string[]][];
   requests: CommandRequest[];
@@ -34,6 +37,8 @@ export interface CoordinatorState {
 
 export class Coordinator {
   private openSlug: string | null = null;
+  /** Session id that opened the current goal (the "main" conductor terminal). */
+  private mainSessionId: string | null = null;
   /** terminal session id → the subtask that terminal created. */
   private owners = new Map<string, SubtaskOwner>();
   /** goalSlug → subtask slugs saved but not yet integrated by the main session. */
@@ -51,10 +56,15 @@ export class Coordinator {
   getOpen(): string | null {
     return this.openSlug;
   }
-  open(slug: string): { previous: string | null; parked: SubtaskOwner[] } {
+  /** The session that opened the current goal (the main conductor terminal). */
+  mainSession(): string | null {
+    return this.mainSessionId;
+  }
+  open(slug: string, mainSessionId: string | null = null): { previous: string | null; parked: SubtaskOwner[] } {
     const previous = this.openSlug;
     const parked = previous ? this.subtasksForGoal(previous) : [];
     this.openSlug = slug;
+    this.mainSessionId = mainSessionId;
     this.changed();
     return { previous, parked };
   }
@@ -63,13 +73,14 @@ export class Coordinator {
     if (!slug) return null;
     const parked = this.subtasksForGoal(slug);
     this.openSlug = null;
+    this.mainSessionId = null;
     this.changed();
     return { slug, parked };
   }
 
   // ---- subtask ownership ----
-  registerSubtask(sessionId: string, goalSlug: string, subtaskSlug: string): void {
-    this.owners.set(sessionId, { goalSlug, subtaskSlug });
+  registerSubtask(sessionId: string, goalSlug: string, subtaskSlug: string, title: string): void {
+    this.owners.set(sessionId, { goalSlug, subtaskSlug, title });
     this.changed();
   }
   ownerOf(sessionId: string): SubtaskOwner | undefined {
@@ -146,6 +157,7 @@ export class Coordinator {
   toState(): CoordinatorState {
     return {
       openSlug: this.openSlug,
+      mainSession: this.mainSessionId,
       owners: [...this.owners.entries()],
       inbox: [...this.inbox.entries()].map(([g, set]) => [g, [...set]] as [string, string[]]),
       requests: this.requests,
@@ -155,6 +167,7 @@ export class Coordinator {
   loadState(s: Partial<CoordinatorState> | null | undefined): void {
     if (!s) return;
     this.openSlug = s.openSlug ?? null;
+    this.mainSessionId = s.mainSession ?? null;
     this.owners = new Map(s.owners ?? []);
     this.inbox = new Map((s.inbox ?? []).map(([g, slugs]) => [g, new Set(slugs)]));
     this.requests = s.requests ?? [];

@@ -77,12 +77,12 @@ claude                      # open Claude Code — THIS session is the conductor
 |---|---|
 | `/run-conductor [repo]` | Start (or reuse) the **server**. Targets `[repo]`, else the current folder. |
 | `/stop-conductor` | Stop the **server** (the whole app). |
-| `/conductor-goal <arg>` | Open a goal in **this session** (one open at a time — close the current first). If `<arg>` names an existing goal it **reopens** it (checks out its git branch); otherwise it **creates** a new goal — explores/plans and writes the goal doc, recording the current branch. |
+| `/conductor-goal <arg>` | Open a goal in **this session** (becomes the **main** terminal; its title is labeled; one open at a time — close the current first). If `<arg>` names an existing goal it **reopens** it (checks out its git branch); otherwise it **creates** a new goal — writes the goal doc with **Current state / Desired state / Step-by-step plan** + suggested subtasks, recording the current branch. |
 | `/conductor-goals` | List goals — stage, git branch, and which is open. |
 | `/conductor-stage advance\|back` | Move the open goal one step through **Plan → Write → Test → Deploy**. |
 | `/conductor-integrate` | Main session: fold saved subtask plans into the open goal's plan. |
 | `/conductor-subtasks` | List every subtask still open in a terminal and the goal each is attached to. |
-| `/conductor-subtask [desc]` | In another terminal (same folder): plan a subtask. No `[desc]` → take the first suggested subtask. This terminal **owns** it. |
+| `/conductor-subtask [arg]` | In a terminal **other than the main one** (same folder): plan a subtask. `[arg]` = an existing subtask title (**reopen** it), a suggested-subtask title (**plan from it**), or a new description; empty → the first unused suggestion. This terminal **owns** it. |
 | `/conductor-subtask-save` | Save this terminal's subtask + queue it for the main session to integrate (keep working). |
 | `/conductor-close` | Close this terminal's **session**: its subtask if it owns one (save + queue), otherwise the **open goal** (finalize its plan, release the slot). |
 | `/conductor-sync` | Refresh this subtask terminal with the parent goal's latest plan (subtasks fork a snapshot, so they don't get live updates). |
@@ -95,17 +95,18 @@ without the slash command too.
 
 `npm run dev` (or `/run-conductor`) serves a read-only dashboard at the Vite URL
 (usually http://localhost:5173). It **polls the server (~2s)** and shows: the goals list
-(stage badge, branch, which is open), the selected goal's plan + its subtask docs, the
-open-subtasks panel, and a pending-integration count. **No chat.**
+(stage badge, branch, which is open), the selected goal's plan + its subtask docs, and a
+bottom **Subtasks** panel — **suggested subtasks** (each with a **Plan** button; planned
+ones marked) above the **open subtasks** (header has a **Plan subtask…** button). **No chat.**
 
 Buttons:
 - **Instant** (hit the server directly): stage ◀/▶, **Open** (reopen an existing goal),
   **Close goal**.
 - **Queued** (need thinking → a `/conductor-watch` terminal): **New goal & plan**,
-  **Plan next suggested subtask** / **Plan subtask…**, **Integrate pending**. The button
-  queues a request and shows a **thinking animation** until the watcher posts the result.
-  If nothing is watching, the request just waits (the UI says so) — start
-  `/conductor-watch` (or `/loop 15s /conductor-watch`) in a terminal.
+  **Integrate pending** (toolbar), and **Plan** per suggested subtask / **Plan subtask…**
+  (Subtasks panel). The button queues a request and shows a **thinking animation** until
+  the watcher posts the result. If nothing is watching, the request just waits (the UI says
+  so) — start `/conductor-watch` (or `/loop 15s /conductor-watch`) in a terminal.
 
 ## Stages
 
@@ -122,6 +123,9 @@ execution is deferred (see `LATER.md`).
 - **One goal open at a time.** To work on another goal, `/conductor-close` the current
   one first, then `/conductor-goal <its title>` to reopen it (or a new description to
   create one). Reopening checks out the goal's recorded git branch (when the tree is clean).
+- Run `/conductor-subtask` in a terminal **other than the main one** (the server rejects
+  it in the main conductor session). The main terminal's window title is labeled
+  `🎼 Conductor (main) — <goal>`; subtask terminals title themselves too.
 - A subtask is **attached to the goal that's open when `/conductor-subtask` runs**, and
   stays attached for life (its file lives in that goal's folder).
 - The terminal that created a subtask **owns** it — `save` / `close` / `sync` act on it
@@ -141,7 +145,7 @@ Everything persists under `WORK_DIR` (the folder the server was launched in):
 ```
 <WORK_DIR>/claude-conductor/goal-history/<goal-slug>/
   meta.json            { title, createdAt, stage, branch }
-  <goal-slug>.md       the goal plan — ## Summary / ## Step-by-step plan / ## Suggested subtasks
+  <goal-slug>.md       the goal plan — ## Current state / ## Desired state / ## Step-by-step plan
   suggestions.json     suggested subtasks as JSON (drives /conductor-subtask defaults)
   <subtask-slug>.md    a subtask's step-by-step plan (with code-level change ideas)
   write-input/         frozen copy of the plan, captured when the goal advances Plan→Write
