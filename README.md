@@ -78,25 +78,36 @@ If you're already running Claude Code in your repo and have explored it there, y
 can hand that exploration straight to the conductor — it **forks your terminal
 session**, so the goal/subtask inherits everything you've explored (no re-running).
 
-**One-time setup** — copy the two command templates into the repo you'll explore:
+The slash commands live in this repo under `.claude/commands/`, so they're
+available automatically in any Claude session working **inside this repo**. To use
+them from **anywhere** (e.g. a session in the repo you're exploring), symlink them
+into your global commands once:
 ```bash
-mkdir -p <your-repo>/.claude/commands
-cp ~/code/claude-conductor/terminal-commands/conductor-*.md <your-repo>/.claude/commands/
+for c in run-conductor stop-conductor conductor-goal conductor-subtask; do
+  ln -sf "$PWD/.claude/commands/$c.md" ~/.claude/commands/$c.md
+done
 ```
-Start the conductor with `WORK_DIR` pointing at **that same repo** (so the session
-fork lines up), then from your terminal Claude session in the repo:
+(`run-conductor` finds this clone via `${CONDUCTOR_DIR:-$HOME/code/claude-conductor}`
+— set `CONDUCTOR_DIR` if your clone lives elsewhere.) Start the conductor with
+`WORK_DIR` pointing at the repo you're exploring (so the session fork lines up), then
+from your terminal Claude session in that repo:
 ```
-/conductor-goal trace how auth tokens flow     # open a new goal (focus optional), seeded with this session
-/conductor-subtask token refresh: where is the refresh path?   # add a subtask to the open goal, seeded too
+/conductor-goal trace how auth tokens flow     # open a new goal, seeded with this session (description optional)
+/conductor-subtask where is the token refresh path?   # add a subtask to the open goal, seeded too (description optional)
 ```
-Both use the `CLAUDE_CODE_SESSION_ID` env var to identify your session and POST it
-to the conductor, which forks it. Watch the result in the browser tab.
+Both generate a title for you and use the `CLAUDE_CODE_SESSION_ID` env var to
+identify your session and POST it to the conductor, which forks it. Watch the result
+in the browser tab.
 
 ## Command reference
+Slash commands live in `.claude/commands/` (symlink them into `~/.claude/commands/`
+for global use — see above):
 ```bash
-/run-conductor          # launch + report URL (from any session)
-/conductor-goal ...     # create a goal from your terminal session
+/run-conductor [repo]   # launch (or reuse) the app; targets [repo], else the current repo
+/stop-conductor         # stop the running app (server + web UI)
+/conductor-goal [desc]  # create a goal seeded from your terminal session (title auto-generated)
                         #   e.g. /conductor-goal use what you've explored this session
+/conductor-subtask [desc]  # add a subtask to the open goal, seeded from your session
 
 cd ~/code/claude-conductor
 WORK_DIR=$PWD/scratch npm run dev    # server + web
@@ -119,6 +130,7 @@ explorer inherits its exploration. The slash commands pass `$CLAUDE_CODE_SESSION
 
 ## Layout
 ```
+.claude/commands/ # slash commands: run-/stop-conductor, conductor-goal/-subtask
 server/src/
   index.ts        # http+ws server; goal + plan lifecycle, single-goal state
   history.ts      # on-disk history under claude-conductor/goal-history
