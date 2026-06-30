@@ -14,6 +14,8 @@ interface Props {
   onSaveGoalPlan: () => void;
   onEditGoalPlan: (instruction: string) => void;
   onSuggestChanges: () => void;
+  onSuggestChangesInScope: () => void;
+  scopeDir: string | null;
   onCancelCommand: (id: string) => void;
 }
 
@@ -29,6 +31,8 @@ export function ParentPanel({
   onSaveGoalPlan,
   onEditGoalPlan,
   onSuggestChanges,
+  onSuggestChangesInScope,
+  scopeDir,
   onCancelCommand,
 }: Props) {
   const [draft, setDraft] = useState("");
@@ -59,9 +63,17 @@ export function ParentPanel({
             className="ghost small-btn"
             onClick={onSuggestChanges}
             disabled={!idle}
-            title="Have the conductor write concrete suggested code changes from everything it's learned"
+            title="Have the conductor write concrete suggested code changes (in-scope + out-of-scope) from everything it's learned"
           >
             Suggest code changes
+          </button>
+          <button
+            className="ghost small-btn"
+            onClick={onSuggestChangesInScope}
+            disabled={!idle}
+            title={`Re-plan the changes so they stay within ${scopeDir && scopeDir !== "." ? scopeDir : "the scope folder"}; anything needing edits elsewhere is listed as a blocker`}
+          >
+            Try again — in-scope only
           </button>
           <button className="ghost small-btn" onClick={onClear} disabled={!log}>
             Clear

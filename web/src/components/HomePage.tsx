@@ -117,10 +117,6 @@ export function HomePage({
             onCreateGoal(title, description);
             setModalOpen(false);
           }}
-          onGenerate={(title) => {
-            onCreateGoal(title, "");
-            setModalOpen(false);
-          }}
           onAutoGenerate={() => {
             onAutoGoal();
             setModalOpen(false);

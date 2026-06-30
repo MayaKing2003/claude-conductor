@@ -7,6 +7,7 @@ import { NewSubtaskModal } from "./NewSubtaskModal.js";
 
 interface Props {
   title: string;
+  scope: { repoRoot: string; scopeDir: string } | null;
   goalDoc: string | null;
   changesDoc: string | null;
   status: string;
@@ -27,6 +28,7 @@ interface Props {
   onCloseSubtask: (id: string) => void;
   onIngestSubtask: (id: string) => void;
   onSuggestChanges: () => void;
+  onSuggestChangesInScope: () => void;
   onReopenSubtask: (slug: string) => void;
   onDeleteSubtask: (slug: string) => void;
   onSubtaskMessage: (id: string, text: string) => void;
@@ -55,6 +57,15 @@ export function GoalPage(p: Props) {
         </button>
       </div>
 
+      {p.scope && (
+        <p className="scope-banner" title="The planner explores the whole repo (read-only); proposed code changes are scoped to this folder.">
+          <span className="scope-label">Scope</span>
+          <code>{p.scope.scopeDir === "." ? "repo root" : p.scope.scopeDir}</code>
+          <span className="scope-sep">·</span>
+          exploring <code>{p.scope.repoRoot}</code> <span className="scope-ro">(read-only)</span>
+        </p>
+      )}
+
       {p.status && <p className="status">{p.status}</p>}
       {p.goalDoc && (
         <details className="goal-doc" open>
@@ -82,6 +93,8 @@ export function GoalPage(p: Props) {
           onSaveGoalPlan={p.onSaveGoalPlan}
           onEditGoalPlan={p.onEditGoalPlan}
           onSuggestChanges={p.onSuggestChanges}
+          onSuggestChangesInScope={p.onSuggestChangesInScope}
+          scopeDir={p.scope?.scopeDir ?? null}
           onCancelCommand={p.onCancelCommand}
         />
         <RunningSubtasks

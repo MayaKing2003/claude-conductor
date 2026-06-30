@@ -25,10 +25,22 @@ claude-conductor/
 - One goal is open at a time. **Close** writes the goal's final summary; **reopen**
   later to resume.
 
-Nothing here writes your code. The conductor writes only inside the active goal's
-history folder; explorers write only their own brief. When launched **inside a
-`launchdarkly` folder**, the conductor automatically uses the read-only `ld-tools`
-research MCP (Slack/Jira/Confluence/GitHub/people) — no setup needed.
+Nothing here writes your code (yet). The conductor writes only inside the active
+goal's history folder; explorers write only their own brief.
+
+**Scope.** Launch the conductor in a folder inside a repo: the planner **explores
+the whole repo** (read-only — the repo root is auto-detected via `.git`) but treats
+that **launch folder as the write scope**. When it proposes code changes (**Suggest
+code changes** / `/conductor-changes`), they're split into **in scope** (inside the
+folder — applicable here) and **out of scope** (elsewhere in the repo — shown for
+the plan, never applied by the conductor). **Try again — in-scope only**
+(`/conductor-changes in-scope`) re-plans an approach confined to the folder. Actually
+*applying* in-scope changes is the future Write stage (see `LATER.md`) — today it's
+still read-only.
+
+When launched **inside a `launchdarkly` folder**, the conductor automatically uses
+the read-only `ld-tools` research MCP (Slack/Jira/Confluence/GitHub/people) — no
+setup needed.
 
 ## On-disk history (in WORK_DIR)
 ```
@@ -111,6 +123,7 @@ for global use — see above):
 /conductor-goal [desc]  # create a goal seeded from your terminal session (title auto-generated)
                         #   e.g. /conductor-goal use what you've explored this session
 /conductor-subtask [desc]  # add a subtask to the open goal, seeded from your session
+/conductor-changes [in-scope]  # write the suggested code changes (optionally folder-only)
 
 cd ~/code/claude-conductor
 WORK_DIR=$PWD/scratch npm run dev    # server + web
@@ -126,6 +139,8 @@ curl -X POST localhost:4000/goals/auto -H 'content-type: application/json' \
      -d '{"seedSessionId":"<optional>","focus":"<optional>"}'  # conductor proposes the goal
 curl -X POST localhost:4000/subtasks -H 'content-type: application/json' \
      -d '{"title":"Trace add","description":"…","seedSessionId":"<optional>"}'      # add to open goal
+curl -X POST localhost:4000/changes -H 'content-type: application/json' \
+     -d '{"inScopeOnly":false}'                                  # write suggested code changes
 curl -X POST "localhost:4000/goals/file?title=Explore%20Auth&name=spec.md" --data-binary @spec.md
 ```
 `seedSessionId` (optional) is a Claude session id the conductor forks so the goal /
@@ -133,11 +148,12 @@ explorer inherits its exploration. The slash commands pass `$CLAUDE_CODE_SESSION
 
 ## Layout
 ```
-.claude/commands/ # slash commands: run-/stop-conductor, conductor-goal/-subtask
+.claude/commands/ # slash commands: run-/stop-conductor, conductor-goal/-subtask/-changes
 server/src/
   index.ts        # http+ws server; goal + plan lifecycle, single-goal state
   history.ts      # on-disk history under claude-conductor/goal-history
-  instructions.ts # overarching read-only conductor instructions
+  instructions.ts # overarching read-only conductor instructions (+ scope note)
+  scope.ts        # detectRepoRoot — explore the whole repo, scope writes to the launch folder
   conductor.ts    # parent session (writes only in the goal folder)
   child.ts        # read-only explorer (multi-turn: explore + save)
   ldtools.ts      # LaunchDarkly research MCP (read-only, auto under launchdarkly)

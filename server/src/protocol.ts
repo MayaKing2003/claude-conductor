@@ -46,6 +46,8 @@ export type ServerMsg =
   | {
       type: "snapshot";
       goals: GoalMeta[];
+      /** Read/write scope: the planner explores `repoRoot`; writes are scoped to `scopeDir` (relative to repoRoot). */
+      scope: { repoRoot: string; scopeDir: string };
       activeGoal: { slug: string; title: string } | null;
       goalDoc: string | null;
       changesDoc: string | null;
@@ -104,7 +106,7 @@ export type ClientMsg =
   | { type: "derive_goal" }
   | { type: "create_subtask"; title: string; description: string }
   | { type: "ingest_subtask"; id: string }
-  | { type: "suggest_changes" }
+  | { type: "suggest_changes"; inScopeOnly?: boolean }
   | { type: "save_subtask"; id: string }
   | { type: "close_subtask"; id: string }
   | { type: "reopen_subtask"; slug: string }

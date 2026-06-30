@@ -13,7 +13,7 @@ SRC="$REPO_ROOT/.claude/commands"
 DEST="${CLAUDE_COMMANDS_DIR:-$HOME/.claude/commands}"
 
 mkdir -p "$DEST"
-for c in run-conductor stop-conductor conductor-goal conductor-subtask; do
+for c in run-conductor stop-conductor conductor-goal conductor-subtask conductor-changes; do
   ln -sf "$SRC/$c.md" "$DEST/$c.md"
   echo "linked  $DEST/$c.md  ->  $SRC/$c.md"
 done

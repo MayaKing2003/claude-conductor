@@ -22,6 +22,7 @@ export interface ActivityEntry {
 
 interface State {
   goals: GoalMeta[];
+  scope: { repoRoot: string; scopeDir: string } | null;
   activeGoal: { slug: string; title: string } | null;
   goalDoc: string | null;
   changesDoc: string | null;
@@ -42,6 +43,7 @@ const noPlans: GoalPlans = { goalPlan: null, subtaskPlans: [] };
 
 const initialState: State = {
   goals: [],
+  scope: null,
   activeGoal: null,
   goalDoc: null,
   changesDoc: null,
@@ -94,6 +96,7 @@ function reducer(state: State, msg: Action): State {
       return {
         ...state,
         goals: msg.goals,
+        scope: msg.scope,
         activeGoal: msg.activeGoal,
         goalDoc: msg.goalDoc,
         changesDoc: msg.changesDoc,
@@ -271,24 +274,22 @@ export function App() {
       <header>
         <div className="header-inner">
           <span className="brand-icon" aria-hidden="true">
-            {/* conductor hub wiring out to subtasks */}
+            {/* conductor's baton with motion arcs */}
             <svg width="26" height="26" viewBox="0 0 24 24">
-              <line x1="12" y1="12" x2="4" y2="5" />
-              <line x1="12" y1="12" x2="20" y2="5" />
-              <line x1="12" y1="12" x2="12" y2="21" />
-              <circle cx="12" cy="12" r="3.2" className="hub" />
-              <circle cx="4" cy="5" r="2" />
-              <circle cx="20" cy="5" r="2" />
-              <circle cx="12" cy="21" r="2" />
+              <circle cx="6.5" cy="17.5" r="2.1" className="baton-knob" />
+              <line x1="7.9" y1="16.1" x2="16.5" y2="7.5" />
+              <path d="M18 6.4 q2.3 0.6 2.4 3" />
+              <path d="M16.8 4.6 q3.8 0.7 3.9 4.6" />
             </svg>
           </span>
           <h1>Claude Conductor</h1>
+          <ConnectionSymbol connected={connected} claudeOk={state.claudeOk} />
+          <div className="header-spacer" />
           {onGoalPage && (
             <button className="ghost small-btn" onClick={() => navigate("#/")}>
               ← Home
             </button>
           )}
-          <ConnectionSymbol connected={connected} claudeOk={state.claudeOk} />
           <label className="theme-select">
             Theme
             <select value={theme} onChange={(e) => setTheme(e.target.value as Theme)}>
@@ -312,6 +313,7 @@ export function App() {
         {onGoalPage ? (
           <GoalPage
             title={state.activeGoal!.title}
+            scope={state.scope}
             goalDoc={state.goalDoc}
             changesDoc={state.changesDoc}
             status={state.status}
@@ -332,6 +334,7 @@ export function App() {
             onCloseSubtask={(id) => send({ type: "close_subtask", id })}
             onIngestSubtask={(id) => send({ type: "ingest_subtask", id })}
             onSuggestChanges={() => send({ type: "suggest_changes" })}
+            onSuggestChangesInScope={() => send({ type: "suggest_changes", inScopeOnly: true })}
             onReopenSubtask={(slug) => send({ type: "reopen_subtask", slug })}
             onDeleteSubtask={(slug) => send({ type: "delete_subtask", slug })}
             onSubtaskMessage={(id, text) => send({ type: "subtask_message", id, text })}

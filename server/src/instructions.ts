@@ -10,6 +10,21 @@ HARD CONSTRAINTS (always):
 
 Be concrete — cite real files, paths, and symbols. Do not ask the user questions; make reasonable assumptions and note them.`;
 
+/**
+ * Appended to the conductor's system prompt to describe the two-tier scope:
+ * read the WHOLE repo, but proposed code changes are scoped to the launch folder.
+ * `scopeRel` is the launch folder relative to the repo root (".", or e.g. "web").
+ */
+export function scopeNote(scopeRel: string): string {
+  const where = scopeRel === "." ? "the repository root" : `\`${scopeRel}\``;
+  return `
+
+SCOPE:
+- You may READ and EXPLORE the ENTIRE repository (read-only) to understand the goal — not just the launch folder.
+- The user opened the conductor in ${where}. Treat that folder as the WRITE SCOPE for any code changes you PROPOSE: changes inside it are applicable here; changes anywhere else in the repo must be listed SEPARATELY and clearly marked as NOT applied by the conductor (recorded for the plan / manual follow-up).
+- Code-writing is not enabled yet: you still only WRITE files inside this goal's history folder (the goal doc, plans, briefs, suggestions). Proposing changes means describing them in those docs, never editing source.`;
+}
+
 /** Command to seed a brand-new goal. `goalDoc` is the relative path to write. */
 export function newGoalCommand(opts: {
   title: string;

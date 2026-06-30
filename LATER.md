@@ -24,12 +24,28 @@ core is solid.
   WORK_DIR=<project> npm run dev`). Could become `/conductor-here`.
 - **"New terminal in VSCode" button** → needs the VSCode-extension path above.
 
+## The four stages: Plan → Write → Test → Deploy
+The long-term shape is a four-stage code-development flow. **Plan** is built: the
+conductor explores the whole repo read-only, drafts plans, and proposes concrete
+code changes classified **in scope** (inside the launch folder) vs **out of scope**
+(elsewhere in the repo, shown for the plan but never applied), with a "try again —
+in-scope only" re-plan. **Write**, **Test**, and **Deploy** are not built yet.
+
 ## Write/execution phase
-- Generate real step-by-step plans + code-change proposals (structured diffs).
-- A review/diff UI with accept/reject, and an explicit **apply** step (the only
-  place the app would ever write code — opt-in, isolated).
+- **Folder-scoped writing (the core of Write).** The planner already tracks the
+  launch folder as the **write scope** (`SCOPE_DIR`) distinct from the explored
+  repo (`REPO_ROOT`). What's deferred is *acting* on it: extend the conductor's
+  `canUseTool` (and the explorer's) to actually permit `Write`/`Edit`/`MultiEdit`
+  **inside `SCOPE_DIR`** (today writes are still limited to the goal-history
+  folder). In-scope changes get applied; **out-of-scope changes are never applied**
+  — they stay listed in the changes doc for manual follow-up.
+- A review/diff UI with accept/reject per change, and an explicit **apply** step
+  (the only place the app would ever write code — opt-in, isolated). Parse the
+  changes doc's `In scope` section into structured items to drive it.
 - "Promote to writer": hand a finished brief/plan to a code-writing agent
   (single-writer, behind worktrees) so two things never write at once.
+- **Test** and **Deploy** stages: run the project's tests against applied in-scope
+  changes; gate deploy on green. (Both unspecified for now.)
 
 ## Smaller polish
 - Persist the live conductor/explorer chat across goal reopen (today only the

@@ -6,12 +6,11 @@ interface Props {
   takenTitles: string[];
   onCancel: () => void;
   onCreate: (title: string, description: string) => void;
-  onGenerate: (title: string) => void;
   onAutoGenerate: () => void;
   onUpload: (title: string, file: File) => void;
 }
 
-export function NewGoalModal({ takenTitles, onCancel, onCreate, onGenerate, onAutoGenerate, onUpload }: Props) {
+export function NewGoalModal({ takenTitles, onCancel, onCreate, onAutoGenerate, onUpload }: Props) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
 
@@ -26,7 +25,7 @@ export function NewGoalModal({ takenTitles, onCancel, onCreate, onGenerate, onAu
 
         <div className="auto-goal">
           <button className="approve" onClick={onAutoGenerate}>
-            ✨ Generate from current exploration
+            Generate from current exploration
           </button>
           <span className="muted small">
             No title needed — the conductor explores your project now and proposes the whole goal, then opens it.
@@ -60,14 +59,6 @@ export function NewGoalModal({ takenTitles, onCancel, onCreate, onGenerate, onAu
         </label>
 
         <div className="modal-alt">
-          <button
-            className="ghost"
-            disabled={!titleOk}
-            title={!titleOk ? "Enter a unique title first" : ""}
-            onClick={() => onGenerate(trimmed)}
-          >
-            ⟳ Generate goal from exploration
-          </button>
           <label className={`file-upload ${!titleOk ? "disabled" : ""}`}>
             ⬆ Upload a file as context
             <input
@@ -82,8 +73,8 @@ export function NewGoalModal({ takenTitles, onCancel, onCreate, onGenerate, onAu
           </label>
         </div>
         <p className="muted small">
-          Generate / upload don’t need a description — both still create the goal and open it. Uploads can be any file
-          the conductor can read (text, md, code, PDF, images).
+          Upload doesn’t need a description — it still creates the goal and opens it. Uploads can be any file the
+          conductor can read (text, md, code, PDF, images).
         </p>
 
         <div className="actions">

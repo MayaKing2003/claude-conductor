@@ -75,12 +75,12 @@ export interface ChildOpts {
 
 /**
  * @param subtaskSlug name of this subtask's md inside the goal folder
- * @param workDir     repo to explore (cwd, read-only)
+ * @param repoRoot    repo to explore (cwd, read-only) — the whole repo
  * @param goalDir     the goal's history folder (holds the goal doc + this brief)
  */
 export function startChild(
   subtaskSlug: string,
-  workDir: string,
+  repoRoot: string,
   goalDir: string,
   onOutput: (text: string) => void,
   onIdle: () => void,
@@ -88,6 +88,7 @@ export function startChild(
   ld: LdTools | null = null,
   opts: ChildOpts = {},
 ): Child {
+  const workDir = repoRoot;
   const goalSlug = path.basename(goalDir);
   const specFile = path.resolve(goalDir, `${subtaskSlug}.md`);
   const relGoalDir = path.relative(workDir, path.resolve(goalDir)) || ".";

@@ -6,14 +6,20 @@ import { forkSession } from "@anthropic-ai/claude-agent-sdk";
 import { startParent, checkClaude, exploreAndPropose, type Parent, type CommandSink } from "./conductor.js";
 import { startChild, type Child, type ChildOpts } from "./child.js";
 import { detectLdTools } from "./ldtools.js";
+import { detectRepoRoot } from "./scope.js";
 import { History, slugify } from "./history.js";
 import { newGoalCommand, openGoalCommand, closeGoalCommand } from "./instructions.js";
 import type { ClientMsg, ServerMsg, SubtaskMeta, SavedSubtask, GoalPlans, Suggestion } from "./protocol.js";
 
 const PORT = Number(process.env.PORT ?? 4000);
-const WORK_DIR = process.env.WORK_DIR ?? process.cwd();
-const LD_TOOLS = detectLdTools(WORK_DIR);
-const history = new History(WORK_DIR);
+// The folder the conductor was launched in is the SCOPE folder — the boundary for
+// any code changes it eventually applies, and where goal history lives. The planner
+// explores the whole REPO around it (read-only); REPO_ROOT is the cwd for sessions.
+const SCOPE_DIR = path.resolve(process.env.WORK_DIR ?? process.cwd());
+const REPO_ROOT = detectRepoRoot(SCOPE_DIR);
+const SCOPE_REL = path.relative(REPO_ROOT, SCOPE_DIR) || ".";
+const LD_TOOLS = detectLdTools(SCOPE_DIR);
+const history = new History(SCOPE_DIR);
 
 let counter = 0;
 const nextId = () => `st-${++counter}`;
@@ -66,8 +72,8 @@ function makeSink(owner: string): CommandSink {
   };
 }
 
-/** Path of a goal's folder/doc relative to WORK_DIR (the conductor's cwd). */
-const relGoalDir = (slug: string) => path.relative(WORK_DIR, history.goalDir(slug)) || ".";
+/** Path of a goal's folder/doc relative to REPO_ROOT (the conductor's cwd). */
+const relGoalDir = (slug: string) => path.relative(REPO_ROOT, history.goalDir(slug)) || ".";
 const relGoalDoc = (slug: string) => path.join(relGoalDir(slug), `${slug}.md`);
 
 async function refreshGoalDoc() {
@@ -124,8 +130,9 @@ function setMeta(id: string, patch: Partial<SubtaskMeta> & Pick<SubtaskMeta, "id
 function startParentFor(dir: string, seedSessionId: string | null = null) {
   parentLog = "";
   parent = startParent(
-    WORK_DIR,
+    REPO_ROOT,
     dir,
+    SCOPE_DIR,
     (text) => {
       parentLog += text;
       broadcast({ type: "parent_output", text });
@@ -143,7 +150,7 @@ function startParentFor(dir: string, seedSessionId: string | null = null) {
 async function forkSeed(raw: unknown): Promise<string | null> {
   if (!raw) return null;
   try {
-    const { sessionId } = await forkSession(String(raw), { dir: WORK_DIR });
+    const { sessionId } = await forkSession(String(raw), { dir: REPO_ROOT });
     return sessionId;
   } catch {
     return null;
@@ -227,7 +234,7 @@ async function createGoalAuto(
       : "Exploring your project to propose a goal…",
   });
 
-  const proposal = await exploreAndPropose(WORK_DIR, LD_TOOLS, seedSessionId, focus);
+  const proposal = await exploreAndPropose(REPO_ROOT, LD_TOOLS, seedSessionId, focus);
   if (!proposal.title) {
     broadcast({ type: "error", text: "Couldn't propose a goal from the current project — try creating one manually." });
     return { ok: false, error: "no proposal" };
@@ -244,7 +251,7 @@ async function createGoalAuto(
   let goalSeed: string | null = null;
   if (proposal.sessionId) {
     try {
-      ({ sessionId: goalSeed } = await forkSession(proposal.sessionId, { dir: WORK_DIR }));
+      ({ sessionId: goalSeed } = await forkSession(proposal.sessionId, { dir: REPO_ROOT }));
     } catch {
       goalSeed = null;
     }
@@ -319,7 +326,7 @@ async function createSubtask(title: string, description: string, opts: { seedSes
   let source = "conductor";
   if (opts.seedSessionId) {
     try {
-      ({ sessionId: forkSid } = await forkSession(opts.seedSessionId, { dir: WORK_DIR }));
+      ({ sessionId: forkSid } = await forkSession(opts.seedSessionId, { dir: REPO_ROOT }));
       source = "terminal session";
     } catch {
       forkSid = null;
@@ -335,7 +342,7 @@ function spawnChild(id: string, title: string, slug: string, opts: ChildOpts) {
   if (!activeGoal) return;
   const child = startChild(
     slug,
-    WORK_DIR,
+    REPO_ROOT,
     activeGoal.dir,
     (text) => broadcast({ type: "subtask_output", id, text }),
     () => {
@@ -438,16 +445,27 @@ async function ingestSubtask(id: string) {
   broadcast({ type: "status", text: `Conductor integrated "${entry.title}" into the overall goal plan.` });
 }
 
-/** Have the conductor write concrete suggested code changes to <goal>-changes.md. */
-async function suggestChanges() {
+/** Have the conductor write concrete suggested code changes to <goal>-changes.md.
+ *  `inScopeOnly` re-plans an approach confined to the scope folder. */
+async function suggestChanges(inScopeOnly = false): Promise<{ ok: boolean; error?: string }> {
   if (!parent || !activeGoal) {
     broadcast({ type: "error", text: "Open a goal first." });
-    return;
+    return { ok: false, error: "Open a goal first." };
   }
-  broadcast({ type: "status", text: "Conductor drafting suggested code changes…" });
-  await parent.suggestChanges();
+  if (!draftReady) {
+    broadcast({ type: "error", text: "Wait for the conductor to finish its initial exploration." });
+    return { ok: false, error: "Wait for the conductor to finish its initial exploration." };
+  }
+  broadcast({
+    type: "status",
+    text: inScopeOnly
+      ? `Conductor re-planning changes within \`${SCOPE_REL}\`…`
+      : "Conductor drafting suggested code changes…",
+  });
+  await parent.suggestChanges(inScopeOnly);
   await refreshChangesDoc();
   broadcast({ type: "status", text: "Suggested code changes written to the goal folder." });
+  return { ok: true };
 }
 
 /** Delete a subtask entirely: cancel if running, then remove its files. */
@@ -627,6 +645,14 @@ const httpServer = createServer(async (req, res) => {
       await createSubtask(title, description, { seedSessionId: seed });
       return json(res, 200, { ok: true, slug: slugify(title.slice(0, 50)) });
     }
+    // Have the conductor (re)write its suggested code changes for the open goal.
+    // `inScopeOnly` re-plans an approach confined to the scope folder.
+    if (req.method === "POST" && url.pathname === "/changes") {
+      const body = JSON.parse((await readBody(req)).toString() || "{}");
+      const inScopeOnly = Boolean(body.inScopeOnly);
+      const r = await suggestChanges(inScopeOnly);
+      return json(res, r.ok ? 200 : 409, r.ok ? { ok: true, changes: changesDoc ?? "" } : { error: r.error });
+    }
     if (req.method === "POST" && url.pathname === "/goals/file") {
       const title = (url.searchParams.get("title") ?? "").trim();
       const name = sanitizeFilename(url.searchParams.get("name") ?? "upload");
@@ -683,6 +709,7 @@ wss.on("connection", async (ws) => {
   const snapshot: ServerMsg = {
     type: "snapshot",
     goals: await history.listGoals(),
+    scope: { repoRoot: REPO_ROOT, scopeDir: SCOPE_REL },
     activeGoal: activeGoal ? { slug: activeGoal.slug, title: activeGoal.title } : null,
     goalDoc,
     changesDoc,
@@ -750,7 +777,7 @@ wss.on("connection", async (ws) => {
           await ingestSubtask(msg.id);
           break;
         case "suggest_changes":
-          await suggestChanges();
+          await suggestChanges(msg.inScopeOnly ?? false);
           break;
         case "reopen_subtask":
           await reopenSubtask(msg.slug);
@@ -796,16 +823,18 @@ wss.on("connection", async (ws) => {
 
 httpServer.listen(PORT, async () => {
   await history.ensure();
-  console.log(`[server] http+ws listening on http://localhost:${PORT}  (WORK_DIR=${WORK_DIR})`);
+  console.log(`[server] http+ws listening on http://localhost:${PORT}`);
+  console.log(`[server] scope folder (write boundary): ${SCOPE_DIR}`);
+  console.log(`[server] repo root (read/explore):      ${REPO_ROOT}${REPO_ROOT === SCOPE_DIR ? "  (no .git above scope)" : ""}`);
   console.log(`[server] goal history: ${history.root}`);
   console.log(
     LD_TOOLS
       ? `[server] LaunchDarkly research tools ENABLED (read-only) via ${LD_TOOLS.command}`
-      : `[server] LaunchDarkly research tools disabled (no research/ld found above WORK_DIR)`,
+      : `[server] LaunchDarkly research tools disabled (no research/ld found above the scope folder)`,
   );
   // Health check: confirm Claude is actually reachable, then tell connected clients.
   console.log("[server] checking Claude availability…");
-  void checkClaude(WORK_DIR).then((ok) => {
+  void checkClaude(REPO_ROOT).then((ok) => {
     claudeOk = ok;
     console.log(`[server] Claude ${ok ? "available ✓" : "UNAVAILABLE — log in to Claude Code"}`);
     broadcast({ type: "claude_status", ok });

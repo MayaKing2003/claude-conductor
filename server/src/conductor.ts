@@ -7,7 +7,7 @@ import {
   LD_TOOLS_NOTE,
   type LdTools,
 } from "./ldtools.js";
-import { GOAL_INSTRUCTIONS } from "./instructions.js";
+import { GOAL_INSTRUCTIONS, scopeNote } from "./instructions.js";
 
 const READ_TOOLS = ["Read", "Grep", "Glob"];
 const WRITE_TOOLS = ["Write", "Edit", "MultiEdit"];
@@ -173,9 +173,11 @@ export interface Parent {
   /**
    * Using everything explored + all ingested explorer findings, propose CONCRETE
    * code changes for the goal and write them to <goal>-changes.md. Read-only:
-   * it writes only that suggestions file, never source.
+   * it writes only that suggestions file, never source. When `inScopeOnly` is
+   * true, it must find an approach confined to the scope folder (out-of-scope
+   * needs become listed blockers, not proposed edits).
    */
-  suggestChanges(): Promise<void>;
+  suggestChanges(inScopeOnly: boolean): Promise<void>;
   /**
    * Fork the conductor's current session into a new independent branch so an
    * explorer can inherit all of its explored context. Returns the fork's session
@@ -185,19 +187,23 @@ export interface Parent {
 }
 
 /**
- * @param workDir  the repo to explore (cwd, read-only)
+ * @param repoRoot the repo to explore (cwd, read-only) — the whole repo
  * @param goalDir  the goal's history folder — the ONLY place writes are allowed
+ * @param scopeDir the launch folder — the WRITE SCOPE for proposed code changes
  */
 export function startParent(
-  workDir: string,
+  repoRoot: string,
   goalDir: string,
+  scopeDir: string,
   onOutput: (text: string) => void,
   onIdle: () => void,
   sink: CommandSink,
   ld: LdTools | null = null,
   seedSessionId: string | null = null,
 ): Parent {
+  const workDir = repoRoot;
   const goalDirResolved = path.resolve(goalDir);
+  const scopeRel = path.relative(repoRoot, path.resolve(scopeDir)) || ".";
   // When seeded from an intake fork, the parent's first turn resumes that
   // branch and thus inherits the exploration done while proposing the goal.
   let sessionId: string | null = seedSessionId;
@@ -235,7 +241,7 @@ export function startParent(
       prompt: text,
       options: {
         cwd: workDir,
-        systemPrompt: GOAL_INSTRUCTIONS + (ld ? LD_TOOLS_NOTE : ""),
+        systemPrompt: GOAL_INSTRUCTIONS + scopeNote(scopeRel) + (ld ? LD_TOOLS_NOTE : ""),
         allowedTools: READ_TOOLS,
         disallowedTools: ["Bash", "NotebookEdit"],
         canUseTool,
@@ -311,13 +317,24 @@ export function startParent(
         `An explorer has done an in-depth investigation of the subtask "${title}" and saved its findings to \`${relGoalDir}/${subtaskSlug}.md\`. READ that file now, then INTEGRATE what it learned into the overall goal plan \`${relGoalDir}/${goalSlug}-plan.md\` (create it if it doesn't exist yet): fold the new findings into the objective, the ordered steps, the key files/areas, the risks, and the open questions so the plan reflects this deeper exploration. Keep it self-contained and concrete. Write ONLY \`${goalSlug}-plan.md\`.`,
         "integrate subtask",
       ),
-    suggestChanges: () =>
-      enqueue(
-        `Using EVERYTHING you've explored and ALL the explorer findings you've ingested, propose the CONCRETE code changes needed to accomplish this goal. Write them to \`${relGoalDir}/${goalSlug}-changes.md\` (create/overwrite it).\n\n` +
-          `For each proposed change include: the target file path, a one-line rationale, and the specific edit shown as a unified diff or a clear before/after snippet. Order them so they could be applied in sequence. Call out anything you're unsure about as an open question. Keep edits minimal and faithful to the existing code style.\n\n` +
-          `IMPORTANT: do NOT modify any source files — you are only WRITING the single suggestions file \`${goalSlug}-changes.md\`. Another agent will apply changes later.`,
-        "suggest changes",
-      ),
+    suggestChanges: (inScopeOnly: boolean) => {
+      const changesFile = `${relGoalDir}/${goalSlug}-changes.md`;
+      const where = scopeRel === "." ? "the repository root" : `\`${scopeRel}\``;
+      const detail =
+        `For each proposed change include: the target file path, a one-line rationale, and the specific edit shown as a unified diff or a clear before/after snippet. Order them so they could be applied in sequence. Keep edits minimal and faithful to the existing code style.`;
+      const prompt = inScopeOnly
+        ? `Re-plan the CONCRETE code changes for this goal, but CONSTRAINED to the write-scope folder ${where}. Find an approach that can be accomplished ENTIRELY within ${where}. Write it to \`${changesFile}\` (create/overwrite it) with these sections:\n\n` +
+          `## In scope (${scopeRel})\nEvery change here MUST target a file inside ${where}. ${detail}\n\n` +
+          `## Blockers (require changes outside ${where})\nIf — and only if — the goal genuinely cannot be done without edits outside ${where}, do NOT propose those edits; instead briefly list each external prerequisite and why it's needed. Write "None." if there are none.\n\n` +
+          `IMPORTANT: do NOT modify any source files — you are only WRITING the single file \`${goalSlug}-changes.md\`.`
+        : `Using EVERYTHING you've explored and ALL the explorer findings you've ingested, propose the CONCRETE code changes needed to accomplish this goal. Write them to \`${changesFile}\` (create/overwrite it).\n\n` +
+          `Your WRITE SCOPE is ${where}. Organize the file into exactly two sections:\n\n` +
+          `## In scope (${scopeRel})\nChanges inside ${where} — applicable here. ${detail}\n\n` +
+          `## Out of scope (rest of repo)\nAny changes the goal needs OUTSIDE ${where}. Show the same detail, but clearly note these will NOT be applied by the conductor — they're recorded for the plan / manual follow-up. Write "None." if there are none.\n\n` +
+          `Call out anything you're unsure about as an open question.\n\n` +
+          `IMPORTANT: do NOT modify any source files — you are only WRITING the single file \`${goalSlug}-changes.md\`. Another agent will apply in-scope changes later.`;
+      return enqueue(prompt, inScopeOnly ? "suggest changes (in-scope)" : "suggest changes");
+    },
     fork: async () => (sessionId ? (await forkSession(sessionId, { dir: workDir })).sessionId : null),
   };
 }
