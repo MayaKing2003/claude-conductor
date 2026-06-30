@@ -128,6 +128,7 @@ claude                      # open Claude Code — THIS session is the conductor
 | `/conductor-open <slug\|title>` | Switch the open goal: saves the current plan first, then checks out the goal's git branch (only if the tree is clean). |
 | `/conductor-stage advance\|back` | Move the open goal one step through **Plan → Write → Test → Deploy** (one goal past Plan at a time). |
 | `/conductor-integrate` | Main session: fold saved subtask plans into the open goal's plan. |
+| `/conductor-subtasks` | List every subtask still open in a terminal and the goal each is attached to. |
 | `/conductor-subtask [desc]` | In another terminal (same folder): plan a subtask. No `[desc]` → takes the first suggested subtask. This terminal **owns** it. |
 | `/conductor-subtask-save` | Save this terminal's subtask + queue it for the main session to integrate (keep working). |
 | `/conductor-subtask-close` | Save + close this terminal's subtask (finish it). |

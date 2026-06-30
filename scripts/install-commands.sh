@@ -14,7 +14,7 @@ DEST="${CLAUDE_COMMANDS_DIR:-$HOME/.claude/commands}"
 
 mkdir -p "$DEST"
 for c in run-conductor stop-conductor conductor-goal conductor-goals conductor-open \
-         conductor-subtask conductor-subtask-save conductor-subtask-close conductor-sync \
+         conductor-subtask conductor-subtasks conductor-subtask-save conductor-subtask-close conductor-sync \
          conductor-integrate conductor-changes conductor-stage; do
   ln -sf "$SRC/$c.md" "$DEST/$c.md"
   echo "linked  $DEST/$c.md  ->  $SRC/$c.md"

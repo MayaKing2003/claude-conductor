@@ -757,6 +757,14 @@ const httpServer = createServer(async (req, res) => {
       const open = coord.getOpen();
       return json(res, 200, { ok: true, openSlug: open, goals: goals.map((g) => ({ ...g, open: g.slug === open })) });
     }
+    // Every subtask still open in some terminal, across goals.
+    if (req.method === "GET" && url.pathname === "/conductor/subtasks") {
+      const open = coord.getOpen();
+      const subtasks = coord
+        .allSubtasks()
+        .map((o) => ({ goalSlug: o.goalSlug, subtaskSlug: o.subtaskSlug, open: o.goalSlug === open }));
+      return json(res, 200, { ok: true, openSlug: open, subtasks });
+    }
     if (req.method === "POST" && url.pathname === "/conductor/goal") {
       const body = JSON.parse((await readBody(req)).toString() || "{}");
       const title = String(body.title ?? "").trim().slice(0, 50);
@@ -844,7 +852,7 @@ const httpServer = createServer(async (req, res) => {
       const closing = url.pathname.endsWith("/close");
       const o = closing ? coord.close(sessionId) : coord.markSaved(sessionId);
       if (!o) return json(res, 409, { error: "This terminal doesn't own a subtask — run /conductor-subtask first." });
-      return json(res, 200, { ok: true, subtaskSlug: o.subtaskSlug, goalSlug: o.goalSlug, closed: closing });
+      return json(res, 200, { ok: true, subtaskSlug: o.subtaskSlug, goalSlug: o.goalSlug, closed: closing, openSlug: coord.getOpen() });
     }
     if (req.method === "POST" && url.pathname === "/conductor/sync") {
       const body = JSON.parse((await readBody(req)).toString() || "{}");
@@ -857,7 +865,7 @@ const httpServer = createServer(async (req, res) => {
       } catch {
         /* parent doc not written yet */
       }
-      return json(res, 200, { ok: true, goalSlug: o.goalSlug, doc });
+      return json(res, 200, { ok: true, goalSlug: o.goalSlug, doc, openSlug: coord.getOpen() });
     }
     if (req.method === "GET" && url.pathname === "/conductor/inbox") {
       const goalSlug = coord.getOpen();

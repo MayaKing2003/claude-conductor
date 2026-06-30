@@ -198,6 +198,8 @@ async function main() {
     assert.equal(r.previous, "alpha");
     assert.deepEqual(r.parked.map((p) => p.subtaskSlug), ["auth-flow"]);
     assert.equal(c.getOpen(), "beta");
+    // The subtask stays attached to alpha even though beta is now open.
+    assert.deepEqual(c.allSubtasks(), [{ goalSlug: "alpha", subtaskSlug: "auth-flow" }]);
   });
 
   await test("coordinator: subtask ownership, save→inbox, close, ack", () => {

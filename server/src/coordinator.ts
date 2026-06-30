@@ -69,6 +69,11 @@ export class Coordinator {
   subtasksForGoal(goalSlug: string): SubtaskOwner[] {
     return [...this.owners.values()].filter((o) => o.goalSlug === goalSlug);
   }
+
+  /** Every subtask still open in some terminal, across all goals. */
+  allSubtasks(): SubtaskOwner[] {
+    return [...this.owners.values()];
+  }
 }
 
 /** First suggested subtask whose slug isn't already taken. Used when
