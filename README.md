@@ -46,6 +46,7 @@ research MCP (Slack/Jira/Confluence/GitHub/people) — no setup needed.
 ```bash
 cd ~/code/claude-conductor
 npm install                          # first time only
+npm run setup                        # first time only — enable the slash commands globally
 WORK_DIR=$PWD/scratch npm run dev    # server :4000 + web UI
 ```
 
@@ -80,17 +81,17 @@ session**, so the goal/subtask inherits everything you've explored (no re-runnin
 
 The slash commands live in this repo under `.claude/commands/`, so they're
 available automatically in any Claude session working **inside this repo**. To use
-them from **anywhere** (e.g. a session in the repo you're exploring), symlink them
-into your global commands once:
+them from **anywhere** (e.g. a session in the repo you're exploring), run the setup
+once — it symlinks them into your global `~/.claude/commands/`, pointing back at this
+clone (no hardcoded paths, so it's identical wherever you cloned to, and `git pull`
+keeps the commands current):
 ```bash
-for c in run-conductor stop-conductor conductor-goal conductor-subtask; do
-  ln -sf "$PWD/.claude/commands/$c.md" ~/.claude/commands/$c.md
-done
+npm run setup
 ```
-(`run-conductor` finds this clone via `${CONDUCTOR_DIR:-$HOME/code/claude-conductor}`
-— set `CONDUCTOR_DIR` if your clone lives elsewhere.) Start the conductor with
-`WORK_DIR` pointing at the repo you're exploring (so the session fork lines up), then
-from your terminal Claude session in that repo:
+(`run-conductor` then finds this clone automatically via that symlink; override with
+the `CONDUCTOR_DIR` env var if needed.) Start the conductor with `WORK_DIR` pointing
+at the repo you're exploring (so the session fork lines up), then from your terminal
+Claude session in that repo:
 ```
 /conductor-goal trace how auth tokens flow     # open a new goal, seeded with this session (description optional)
 /conductor-subtask where is the token refresh path?   # add a subtask to the open goal, seeded too (description optional)
