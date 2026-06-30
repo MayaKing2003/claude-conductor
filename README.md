@@ -1,0 +1,141 @@
+# Claude Conductor
+
+A **conductor + read-only explorers** workflow with **persistent, reloadable
+goals**. You drive deep, multi-thread understanding of a codebase without ever
+modifying it. Built on the
+[Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview) — no
+`ANTHROPIC_API_KEY` needed (it reuses your Claude Code login).
+
+```
+~/code/claude-conductor/
+  server/   Node + Agent SDK (http + ws on :4000)
+  web/      Vite + React UI
+```
+
+## What it does
+- **Home page** lists every goal in this session's history.
+- A **goal** has a persistent, interactive conductor session that researches it
+  (read-only) and drafts a plan with suggested subtasks.
+- **Subtasks** are concurrent read-only explorers; **Close** writes a full summary
+  to disk and feeds it back to the conductor.
+- **Save plan** (per subtask or the whole goal) writes a focused plan file.
+- **Light / Dark / Light Pink / Dark Pink** themes (header dropdown).
+- One goal is open at a time. **Close** writes the goal's final summary; **reopen**
+  later to resume.
+
+Nothing here writes your code. The conductor writes only inside the active goal's
+history folder; explorers write only their own brief. When launched **inside a
+`launchdarkly` folder**, the conductor automatically uses the read-only `ld-tools`
+research MCP (Slack/Jira/Confluence/GitHub/people) — no setup needed.
+
+## On-disk history (in WORK_DIR)
+```
+<WORK_DIR>/claude-conductor/
+  goal-history/<goal-slug>/
+    meta.json              { title, createdAt }
+    <goal-slug>.md         goal doc (draft plan + suggested subtasks; final summary on close)
+    <goal-slug>-plan.md    saved goal plan (Save plan → goal)
+    <subtask-slug>.md      subtask brief + findings + saved summary
+    plan/<subtask>-plan.md saved subtask plan (Save plan → subtask)
+    _context/              any uploaded context files
+```
+
+## Run it
+`/run-conductor` (slash command) launches it, or:
+
+```bash
+cd ~/code/claude-conductor
+npm install                          # first time only
+WORK_DIR=$PWD/scratch npm run dev    # server :4000 + web UI
+```
+
+Open the URL Vite prints (5173, or 5174 if busy). Point `WORK_DIR` at a real repo
+to research that codebase.
+
+## Using it
+1. **Home → + New goal** → title (unique) + description. Or **Generate from
+   exploration** (title only) or **Upload a file** as context. Each goal also has
+   **Open / Close** buttons on the home list. (Or create one from a terminal with
+   `/conductor-goal`.)
+2. The conductor researches and drafts the goal doc. Chat with it; **Save goal
+   plan** writes `<goal>-plan.md`, and **Update the goal plan…** has it revise.
+3. The goal page shows the **conductor panel + subtasks**. **+ New subtask** → a
+   read-only explorer runs. Per subtask: **message the explorer** (two-way),
+   **Save plan** (writes `plan/<subtask>-plan.md`), **Close** (auto-saves a
+   summary, then stops). Each running command shows **elapsed + tokens** with a
+   **Cancel** ✕.
+4. Delete a subtask (✕ **Delete**, no save) or a saved subtask from its list;
+   delete a whole goal from the home list (must be closed first).
+5. **Close goal** → final summary written, back to home. **Open** any past goal to
+   resume from its saved docs.
+
+In the new-goal modal you can also **✨ Generate from current exploration** (no
+title): the conductor explores your project, proposes the whole goal, and seeds
+itself with a fork of that exploration so it isn't redone.
+
+## Drive it from a terminal Claude session
+If you're already running Claude Code in your repo and have explored it there, you
+can hand that exploration straight to the conductor — it **forks your terminal
+session**, so the goal/subtask inherits everything you've explored (no re-running).
+
+**One-time setup** — copy the two command templates into the repo you'll explore:
+```bash
+mkdir -p <your-repo>/.claude/commands
+cp ~/code/claude-conductor/terminal-commands/conductor-*.md <your-repo>/.claude/commands/
+```
+Start the conductor with `WORK_DIR` pointing at **that same repo** (so the session
+fork lines up), then from your terminal Claude session in the repo:
+```
+/conductor-goal trace how auth tokens flow     # open a new goal (focus optional), seeded with this session
+/conductor-subtask token refresh: where is the refresh path?   # add a subtask to the open goal, seeded too
+```
+Both use the `CLAUDE_CODE_SESSION_ID` env var to identify your session and POST it
+to the conductor, which forks it. Watch the result in the browser tab.
+
+## Command reference
+```bash
+/run-conductor          # launch + report URL (from any session)
+/conductor-goal ...     # create a goal from your terminal session
+                        #   e.g. /conductor-goal use what you've explored this session
+
+cd ~/code/claude-conductor
+WORK_DIR=$PWD/scratch npm run dev    # server + web
+npm run dev:server / npm run dev:web # split logs (optional)
+npx tsc --noEmit                     # typecheck (from web/ or server/)
+( cd server && npm test )            # deterministic structure tests
+
+# HTTP (same port as the WS server) — the terminal commands above wrap these
+curl localhost:4000/goals                                   # list goals
+curl -X POST localhost:4000/goals -H 'content-type: application/json' \
+     -d '{"title":"Explore Auth","description":"…","seedSessionId":"<optional>"}'   # create + open
+curl -X POST localhost:4000/goals/auto -H 'content-type: application/json' \
+     -d '{"seedSessionId":"<optional>","focus":"<optional>"}'  # conductor proposes the goal
+curl -X POST localhost:4000/subtasks -H 'content-type: application/json' \
+     -d '{"title":"Trace add","description":"…","seedSessionId":"<optional>"}'      # add to open goal
+curl -X POST "localhost:4000/goals/file?title=Explore%20Auth&name=spec.md" --data-binary @spec.md
+```
+`seedSessionId` (optional) is a Claude session id the conductor forks so the goal /
+explorer inherits its exploration. The slash commands pass `$CLAUDE_CODE_SESSION_ID`.
+
+## Layout
+```
+server/src/
+  index.ts        # http+ws server; goal + plan lifecycle, single-goal state
+  history.ts      # on-disk history under claude-conductor/goal-history
+  instructions.ts # overarching read-only conductor instructions
+  conductor.ts    # parent session (writes only in the goal folder)
+  child.ts        # read-only explorer (multi-turn: explore + save)
+  ldtools.ts      # LaunchDarkly research MCP (read-only, auto under launchdarkly)
+  protocol.ts     # shared message types (kept in sync with web/src/protocol.ts)
+  test/           # structure.test.ts (npm test) + edge.integration.mjs
+web/src/
+  App.tsx         # WS state + hash router + theme
+  components/      # HomePage, NewGoalModal, GoalPage, ParentPanel,
+                   # RunningSubtasks, NewSubtaskModal, SuggestedSubtasks, ActivityBadge,
+                   # ConnectionSymbol
+```
+
+## More
+- **DEMO.md** — a guided ~5-minute walkthrough.
+- **LATER.md** — deferred features (terminal orchestration, the write/apply
+  phase, etc.) and why.

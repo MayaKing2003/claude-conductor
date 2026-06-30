@@ -1,0 +1,122 @@
+// Deterministic tests for Claude Conductor's on-disk structure + parsing logic.
+// No LLM, no network. Run with:  npx tsx test/structure.test.ts   (from server/)
+import assert from "node:assert/strict";
+import { rm, mkdir, writeFile, access } from "node:fs/promises";
+import path from "node:path";
+import { History, slugify } from "../src/history.js";
+import { isReadOnlyLdTool } from "../src/ldtools.js";
+
+const TMP = path.join(process.cwd(), ".test-tmp");
+let passed = 0;
+async function test(name: string, fn: () => void | Promise<void>) {
+  try {
+    await fn();
+    passed++;
+    console.log("PASS " + name);
+  } catch (e) {
+    console.log("FAIL " + name + " :: " + (e instanceof Error ? e.message : String(e)));
+    process.exitCode = 1;
+  }
+}
+
+async function main() {
+  await rm(TMP, { recursive: true, force: true });
+  await mkdir(TMP, { recursive: true });
+  const h = new History(TMP);
+
+  await test("slugify normalizes/caps/empty", () => {
+    assert.equal(slugify("Hello World!"), "hello-world");
+    assert.equal(slugify("  Mixed CASE  "), "mixed-case");
+    assert.equal(slugify(""), "untitled");
+    assert.equal(slugify("!!!"), "untitled");
+    assert.ok(slugify("x".repeat(80)).length <= 50);
+  });
+
+  await test("history root is claude-conductor/goal-history", () => {
+    assert.equal(h.base, path.join(TMP, "claude-conductor"));
+    assert.equal(h.root, path.join(TMP, "claude-conductor", "goal-history"));
+  });
+
+  await test("ensure() creates the nested folder", async () => {
+    await h.ensure();
+    await access(h.root); // throws if missing
+  });
+
+  await test("path helpers point inside the goal folder", () => {
+    assert.equal(h.goalDocPath("g"), path.join(h.root, "g", "g.md"));
+    assert.equal(h.subtaskPath("g", "s"), path.join(h.root, "g", "s.md"));
+    assert.equal(h.goalPlanPath("g"), path.join(h.root, "g", "g-plan.md"));
+    assert.equal(h.subtaskPlanPath("g", "s"), path.join(h.root, "g", "plan", "s-plan.md"));
+    assert.equal(h.suggestionsPath("g"), path.join(h.root, "g", "suggestions.json"));
+  });
+
+  await test("createGoal makes folder + meta; duplicate throws", async () => {
+    const { slug } = await h.createGoal("My Goal", "2026-01-01T00:00:00Z");
+    assert.equal(slug, "my-goal");
+    assert.equal(await h.exists("my-goal"), true);
+    const meta = await h.readMeta("my-goal");
+    assert.equal(meta.title, "My Goal");
+    await assert.rejects(() => h.createGoal("My Goal", "2026-01-02T00:00:00Z"));
+  });
+
+  await test("listGoals + saved subtasks + plans reflect files", async () => {
+    const dir = h.goalDir("my-goal");
+    await writeFile(h.goalDocPath("my-goal"), "# goal");
+    await writeFile(h.subtaskPath("my-goal", "alpha"), "# alpha brief");
+    await writeFile(h.subtaskPath("my-goal", "beta"), "# beta brief");
+    await writeFile(h.goalPlanPath("my-goal"), "# goal plan");
+    await mkdir(h.planDir("my-goal"), { recursive: true });
+    await writeFile(h.subtaskPlanPath("my-goal", "alpha"), "# alpha plan");
+
+    const goals = await h.listGoals();
+    const g = goals.find((x) => x.slug === "my-goal");
+    assert.ok(g, "goal listed");
+    assert.equal(g!.title, "My Goal");
+    assert.equal(g!.subtaskCount, 2, "two saved subtasks (alpha, beta)");
+
+    const saved = await h.listSavedSubtasks("my-goal");
+    assert.deepEqual(saved.map((s) => s.slug).sort(), ["alpha", "beta"]);
+
+    const plans = await h.listPlans("my-goal");
+    assert.equal(plans.goalPlan?.includes("goal plan"), true);
+    assert.equal(plans.subtaskPlans.length, 1);
+    assert.equal(plans.subtaskPlans[0].slug, "alpha");
+
+    // goal doc + plan must NOT be counted as subtasks
+    assert.ok(!saved.some((s) => s.slug === "my-goal"));
+    assert.equal(dir, path.join(h.root, "my-goal"));
+  });
+
+  await test("readSuggestions defensive parsing", async () => {
+    const cases: Array<[string, number]> = [
+      ['[{"title":"A","description":"d"}]', 1],
+      ["```json\n[{\"title\":\"B\",\"description\":\"d\"}]\n```", 1],
+      ['prelude\n[{"title":"C"}]\npostlude', 1],
+      ["not json", 0],
+      ["[]", 0],
+      ['[{"description":"no title"}]', 0],
+      ['{"title":"obj not array"}', 0],
+    ];
+    for (const [content, expected] of cases) {
+      await writeFile(h.suggestionsPath("my-goal"), content);
+      const got = await h.readSuggestions("my-goal");
+      assert.equal(got.length, expected, `suggestions for ${JSON.stringify(content).slice(0, 30)}`);
+    }
+    // missing file → []
+    await rm(h.suggestionsPath("my-goal"), { force: true });
+    assert.deepEqual(await h.readSuggestions("my-goal"), []);
+  });
+
+  await test("ld-tool read-only filter allows reads, blocks mutations", () => {
+    for (const n of ["ld_research", "ld_slack_search", "ld_who", "ld_jira_comments"])
+      assert.equal(isReadOnlyLdTool("mcp__ld-tools__" + n), true, n + " should be allowed");
+    for (const n of ["ld_slack_send", "ld_jira_create", "ld_jira_comment", "ld_execute", "ld_flag_toggle"])
+      assert.equal(isReadOnlyLdTool("mcp__ld-tools__" + n), false, n + " should be blocked");
+    assert.equal(isReadOnlyLdTool("Read"), false); // non-ld tool
+  });
+
+  await rm(TMP, { recursive: true, force: true });
+  console.log(`\n${passed} test groups passed${process.exitCode ? " (with failures)" : ""}`);
+}
+
+main();
