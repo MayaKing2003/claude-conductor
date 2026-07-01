@@ -20,6 +20,10 @@ for c in run-conductor stop-conductor conductor-goal conductor-goals conductor-c
   echo "linked  $DEST/$c.md  ->  $SRC/$c.md"
 done
 
+
+# Install the SessionEnd (auto-save on terminate) + PreToolUse (Plan-stage read-only
+# guard) hooks into the Claude Code settings, preserving anything already there.
+node "$REPO_ROOT/scripts/install-hooks.mjs" "$REPO_ROOT" "${CLAUDE_SETTINGS:-$HOME/.claude/settings.json}"
+
 echo
-echo "Done. /run-conductor, /stop-conductor, /conductor-goal and /conductor-subtask"
-echo "are now available in any Claude Code session."
+echo "Done. Conductor slash commands + hooks are installed for any Claude Code session."
