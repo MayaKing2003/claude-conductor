@@ -14,7 +14,7 @@ export interface SubtaskOwner {
 }
 
 /** A command the web asked to run; a /conductor-watch terminal claims + fulfills it. */
-export type RequestKind = "goal" | "subtask" | "integrate";
+export type RequestKind = "goal" | "subtask" | "integrate" | "section" | "suggest" | "changes";
 export interface CommandRequest {
   id: string;
   kind: RequestKind;
@@ -76,6 +76,16 @@ export class Coordinator {
     this.mainSessionId = null;
     this.changed();
     return { slug, parked };
+  }
+  /** Purge all ownership + inbox for a goal (used when a goal is deleted). */
+  removeGoal(goalSlug: string): void {
+    for (const [sid, o] of this.owners) if (o.goalSlug === goalSlug) this.owners.delete(sid);
+    this.inbox.delete(goalSlug);
+    if (this.openSlug === goalSlug) {
+      this.openSlug = null;
+      this.mainSessionId = null;
+    }
+    this.changed();
   }
 
   // ---- subtask ownership ----

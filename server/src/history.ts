@@ -84,6 +84,14 @@ export class History {
   changesDocPath(goalSlug: string): string {
     return path.join(this.root, goalSlug, `${goalSlug}-changes.md`);
   }
+  /** Proposed line-by-line changes grouped by file (Write stage; not applied). */
+  changesByFilePath(goalSlug: string): string {
+    return path.join(this.root, goalSlug, `${goalSlug}-changes-by-file.md`);
+  }
+  /** Proposed line-by-line changes grouped by subtask (Write stage; not applied). */
+  changesBySubtaskPath(goalSlug: string): string {
+    return path.join(this.root, goalSlug, `${goalSlug}-changes-by-subtask.md`);
+  }
 
   /** Read the conductor's structured suggested subtasks (defensive parse). */
   async readSuggestions(goalSlug: string): Promise<{ title: string; description: string }[]> {

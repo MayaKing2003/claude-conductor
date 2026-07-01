@@ -185,16 +185,20 @@ const httpServer = createServer(async (req, res) => {
         if (!pick) return json(res, 409, { error: "No suggested subtasks left — pass a description." });
         title = pick.title;
         description = pick.description;
+      } else if (/^\d+$/.test(arg)) {
+        // Numeric → the Nth suggested subtask (1-based).
+        const pick = (await history.readSuggestions(goalSlug))[parseInt(arg, 10) - 1];
+        if (!pick) return json(res, 409, { error: `No suggested subtask #${arg}.` });
+        title = pick.title;
+        const saved = (await history.listSavedSubtasks(goalSlug)).find((s) => s.slug === slugify(title));
+        if (saved) reopen = true; // already planned → reopen
+        else description = pick.description;
       } else {
         const argSlug = slugify(arg);
         const saved = (await history.listSavedSubtasks(goalSlug)).find((s) => s.slug === argSlug);
-        const sugg = (await history.readSuggestions(goalSlug)).find((s) => slugify(s.title) === argSlug);
         if (saved) {
-          reopen = true; // existing subtask → reopen it
+          reopen = true; // existing subtask title → reopen it
           title = saved.title;
-        } else if (sugg) {
-          title = sugg.title; // matches a suggested subtask → plan from it
-          description = sugg.description;
         } else {
           title = arg.slice(0, 50); // new subtask described by the arg
           description = arg;
@@ -255,6 +259,52 @@ const httpServer = createServer(async (req, res) => {
       });
     }
 
+    // Save without closing: subtask → queue + keep ownership; else the open goal
+    // (the agent rewrites the goal doc; server just confirms context).
+    if (req.method === "POST" && url.pathname === "/conductor/save") {
+      const body = await readJson(req);
+      const sessionId = String(body.sessionId ?? "").trim();
+      if (!sessionId) return json(res, 400, { error: "sessionId is required" });
+      const owned = coord.markSaved(sessionId);
+      if (owned) {
+        return json(res, 200, { ok: true, kind: "subtask", subtaskSlug: owned.subtaskSlug, goalSlug: owned.goalSlug, subtaskPath: history.subtaskPath(owned.goalSlug, owned.subtaskSlug) });
+      }
+      const open = coord.getOpen();
+      if (!open) return json(res, 409, { error: "Nothing to save — no subtask owned and no goal open." });
+      const meta = await history.readMeta(open);
+      return json(res, 200, { ok: true, kind: "goal", slug: open, title: meta.title, goalDocPath: history.goalDocPath(open) });
+    }
+
+    // A terminating Claude Code session auto-saves its subtask (SessionEnd hook).
+    if (req.method === "POST" && url.pathname === "/conductor/session-end") {
+      const body = await readJson(req);
+      const o = coord.close(String(body.sessionId ?? "").trim());
+      return json(res, 200, { ok: true, saved: !!o, subtaskSlug: o?.subtaskSlug });
+    }
+
+    // May this session write code right now? A conductor session whose goal is in
+    // Plan cannot; anything else (incl. non-conductor sessions) may.
+    if (req.method === "GET" && url.pathname === "/conductor/can-write") {
+      const sessionId = (url.searchParams.get("sessionId") ?? "").trim();
+      const owner = coord.ownerOf(sessionId);
+      const goalSlug = owner ? owner.goalSlug : sessionId && sessionId === coord.mainSession() ? coord.getOpen() : null;
+      if (!goalSlug) return json(res, 200, { ok: true, allow: true });
+      const meta = await history.readMeta(goalSlug);
+      return json(res, 200, { ok: true, allow: meta.stage !== "Plan" });
+    }
+
+    // Fully delete a goal (refuses the open goal; the command/UI confirm first).
+    if (req.method === "POST" && url.pathname === "/conductor/goal/delete") {
+      const body = await readJson(req);
+      const slug = String(body.slug ?? "").trim();
+      if (!slug) return json(res, 400, { error: "slug is required" });
+      if (!(await history.exists(slug))) return json(res, 404, { error: "Goal not found." });
+      if (coord.getOpen() === slug) return json(res, 409, { error: "Close the goal before deleting it." });
+      await history.deleteGoal(slug);
+      coord.removeGoal(slug);
+      return json(res, 200, { ok: true });
+    }
+
     // Refresh a subtask terminal with the parent goal's current plan.
     if (req.method === "POST" && url.pathname === "/conductor/sync") {
       const body = await readJson(req);
@@ -312,6 +362,8 @@ const httpServer = createServer(async (req, res) => {
         suggestions: await history.readSuggestions(slug),
         subtasks,
         pending: coord.inboxFor(slug),
+        changesByFile: await read(history.changesByFilePath(slug)),
+        changesBySubtask: await read(history.changesBySubtaskPath(slug)),
       });
     }
 
@@ -319,8 +371,9 @@ const httpServer = createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/conductor/request") {
       const body = await readJson(req);
       const kind = body.kind;
-      if (kind !== "goal" && kind !== "subtask" && kind !== "integrate") {
-        return json(res, 400, { error: "kind must be goal | subtask | integrate" });
+      const KINDS = ["goal", "subtask", "integrate", "section", "suggest", "changes"];
+      if (typeof kind !== "string" || !KINDS.includes(kind)) {
+        return json(res, 400, { error: `kind must be one of ${KINDS.join(" | ")}` });
       }
       const args = body.args && typeof body.args === "object" ? (body.args as Record<string, unknown>) : {};
       const r = coord.enqueue(kind as RequestKind, args, now());

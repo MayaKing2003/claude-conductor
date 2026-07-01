@@ -243,6 +243,20 @@ async function main() {
     assert.equal(c2.mainSession(), null);
   });
 
+  await test("coordinator: removeGoal purges ownership, inbox, and open state", () => {
+    const c = new Coordinator();
+    c.open("alpha", "main-sess");
+    c.registerSubtask("s1", "alpha", "auth-flow", "Auth Flow");
+    c.markSaved("s1");
+    c.registerSubtask("s2", "beta", "other", "Other");
+    c.removeGoal("alpha");
+    assert.equal(c.getOpen(), null);
+    assert.equal(c.mainSession(), null);
+    assert.deepEqual(c.inboxFor("alpha"), []);
+    assert.equal(c.ownerOf("s1"), undefined);
+    assert.equal(c.ownerOf("s2")?.goalSlug, "beta"); // other goal untouched
+  });
+
   await test("firstUnusedSuggestion skips taken slugs", () => {
     const suggs = [
       { title: "Auth Flow", description: "a" },
