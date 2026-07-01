@@ -13,12 +13,16 @@ SRC="$REPO_ROOT/.claude/commands"
 DEST="${CLAUDE_COMMANDS_DIR:-$HOME/.claude/commands}"
 
 mkdir -p "$DEST"
-for c in run-conductor stop-conductor conductor-goal conductor-goals conductor-close \
-         conductor-subtask conductor-subtasks conductor-subtask-save conductor-sync \
-         conductor-integrate conductor-stage conductor-watch; do
+for c in run-conductor stop-conductor conductor-goal conductor-goals \
+         conductor-section conductor-suggest conductor-changes conductor-delete \
+         conductor-close conductor-save conductor-subtask conductor-subtasks \
+         conductor-sync conductor-integrate conductor-stage conductor-watch; do
+  [ -f "$SRC/$c.md" ] || continue
   ln -sf "$SRC/$c.md" "$DEST/$c.md"
-  echo "linked  $DEST/$c.md  ->  $SRC/$c.md"
 done
+echo "linked conductor slash commands into $DEST"
+# Drop any commands that were removed in a refactor (stale symlinks).
+for c in conductor-subtask-save conductor-changes-old; do rm -f "$DEST/$c.md"; done
 
 
 # Install the SessionEnd (auto-save on terminate) + PreToolUse (Plan-stage read-only

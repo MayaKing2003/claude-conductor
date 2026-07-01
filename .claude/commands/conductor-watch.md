@@ -21,26 +21,23 @@ Loop until there are no pending requests:
    ```
 
 3. **Do the work** based on the request's `kind` (run in this folder; write docs directly).
-   Capture a short text summary as OUTPUT:
-   - **`goal`** (`args` may have `title` and/or `description`): behave like `/conductor-goal`.
-     Detect the git branch; `POST /conductor/goal {title, branch, sessionId: $CLAUDE_CODE_SESSION_ID}`
-     (reopen-or-create; if it returns "Close the current goal first" treat that as the request's
-     error). If created, explore/think (prioritized, not repo-bound) and write `goalDocPath` with
-     three sections — `## Current state` (today's dataflow + how the key types interact),
-     `## Desired state` (desired functionality + what it looks like in code), `## Step-by-step
-     plan` (current → desired) — plus `suggestionsPath` JSON `[{"title","description"}]`.
-     **If `pwd` contains a `launchdarkly` path segment, make the first suggested subtask
-     "Add feature flag".** OUTPUT = the plan you wrote.
-   - **`subtask`** (`args.arg` = a suggested-subtask title / a description, or empty for the
-     first suggestion): behave like `/conductor-subtask` — `POST /conductor/subtask
-     {sessionId: $CLAUDE_CODE_SESSION_ID, arg: <args.arg>, viaWatch: true}` (`viaWatch` lets the
-     watcher plan even if it opened the goal). If the response has `reopen:true`, read the
-     existing `subtaskPath` and continue; otherwise write a step-by-step plan with code-level
-     change ideas to `subtaskPath`. Then `POST /conductor/subtask/close {sessionId}` to send it
-     back. OUTPUT = the subtask plan.
-   - **`integrate`**: behave like `/conductor-integrate` — `GET /conductor/inbox`, read each
-     saved subtask file, fold it into the open goal's doc, then `POST /conductor/inbox/ack`.
-     OUTPUT = a summary of what you integrated.
+   Each mirrors the matching slash command — see it for details. Capture a short OUTPUT:
+   - **`goal`** (`args.title`/`args.description`): like `/conductor-goal` — detect the branch,
+     `POST /conductor/goal {title, branch, sessionId: $CLAUDE_CODE_SESSION_ID}`; if created,
+     write ONLY the premise to `goalDocPath` (`# title` + `> description`) — no sections/
+     suggestions (those are their own requests).
+   - **`section`** (`args.section` = current|desired|plan): like `/conductor-section` — write/
+     replace that `## …` section in the open goal's doc.
+   - **`suggest`**: like `/conductor-suggest` — write `suggestionsPath` with only the complex,
+     deeper-planning-worthy steps (launchdarkly folder → first = "Add feature flag").
+   - **`subtask`** (`args.arg` = N / title / description / empty): like `/conductor-subtask` —
+     `POST /conductor/subtask {sessionId: $CLAUDE_CODE_SESSION_ID, arg: <args.arg>, viaWatch: true}`
+     (`viaWatch` lets the watcher plan even if it opened the goal); `reopen` → continue the file,
+     else write the subtask plan; then `POST /conductor/subtask/close {sessionId}`.
+   - **`changes`**: like `/conductor-changes` — write the by-file + by-subtask proposal docs
+     (never edit source).
+   - **`integrate`**: like `/conductor-integrate` — `GET /conductor/inbox`, fold each into the
+     goal doc, `POST /conductor/inbox/ack`.
 
 4. **Post the result** (or an error if the work failed):
    ```

@@ -52,6 +52,39 @@ async function changeStage(slug: string, dir: "advance" | "back"): Promise<{ ok:
   return { ok: true, stage: target };
 }
 
+async function readOr(p: string): Promise<string> {
+  try {
+    return await readFile(p, "utf8");
+  } catch {
+    return "";
+  }
+}
+/** Full view of one goal — doc + on-disk paths + subtasks + suggestions + changes. */
+async function goalDetail(slug: string) {
+  const meta = await history.readMeta(slug);
+  const saved = await history.listSavedSubtasks(slug);
+  const subtasks = [];
+  for (const s of saved) subtasks.push({ slug: s.slug, title: s.title, content: await readOr(history.subtaskPath(slug, s.slug)) });
+  return {
+    ok: true as const,
+    slug,
+    title: meta.title,
+    stage: meta.stage,
+    branch: meta.branch,
+    open: coord.getOpen() === slug,
+    goalDocPath: history.goalDocPath(slug),
+    suggestionsPath: history.suggestionsPath(slug),
+    changesByFilePath: history.changesByFilePath(slug),
+    changesBySubtaskPath: history.changesBySubtaskPath(slug),
+    doc: await readOr(history.goalDocPath(slug)),
+    suggestions: await history.readSuggestions(slug),
+    subtasks,
+    pending: coord.inboxFor(slug),
+    changesByFile: await readOr(history.changesByFilePath(slug)),
+    changesBySubtask: await readOr(history.changesBySubtaskPath(slug)),
+  };
+}
+
 // ---- HTTP ----
 
 function cors(res: ServerResponse) {
@@ -335,36 +368,18 @@ const httpServer = createServer(async (req, res) => {
       return json(res, 200, { ok: true });
     }
 
-    // Full view of one goal (for the dashboard): doc + subtasks + suggestions + pending.
+    // Full view of one goal (for the dashboard + commands): doc + paths + subtasks.
     if (req.method === "GET" && url.pathname === "/conductor/goal") {
       const slug = (url.searchParams.get("slug") ?? "").trim();
       if (!slug) return json(res, 400, { error: "slug is required" });
       if (!(await history.exists(slug))) return json(res, 404, { error: "Goal not found." });
-      const meta = await history.readMeta(slug);
-      const read = async (p: string) => {
-        try {
-          return await readFile(p, "utf8");
-        } catch {
-          return "";
-        }
-      };
-      const saved = await history.listSavedSubtasks(slug);
-      const subtasks = [];
-      for (const s of saved) subtasks.push({ slug: s.slug, title: s.title, content: await read(history.subtaskPath(slug, s.slug)) });
-      return json(res, 200, {
-        ok: true,
-        slug,
-        title: meta.title,
-        stage: meta.stage,
-        branch: meta.branch,
-        open: coord.getOpen() === slug,
-        doc: await read(history.goalDocPath(slug)),
-        suggestions: await history.readSuggestions(slug),
-        subtasks,
-        pending: coord.inboxFor(slug),
-        changesByFile: await read(history.changesByFilePath(slug)),
-        changesBySubtask: await read(history.changesBySubtaskPath(slug)),
-      });
+      return json(res, 200, await goalDetail(slug));
+    }
+    // Same, for the currently-open goal (one call — used by section/suggest/changes commands).
+    if (req.method === "GET" && url.pathname === "/conductor/open") {
+      const slug = coord.getOpen();
+      if (!slug) return json(res, 409, { error: "No goal is open." });
+      return json(res, 200, await goalDetail(slug));
     }
 
     // ---- Request queue (web buttons → /conductor-watch terminal) ----

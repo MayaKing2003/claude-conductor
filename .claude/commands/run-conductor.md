@@ -25,13 +25,12 @@ lives under `<WORK_DIR>/claude-conductor/goal-history/`.
 
 Then:
 
-1. **Reuse check** — is the server already up?
+1. **Refuse if already running** — assume it isn't:
    `curl -sf -o /dev/null http://localhost:4000/conductor/goals && echo UP || echo DOWN`
-   - **UP** → tell me it's already running + give the dashboard URL (http://localhost:5173,
-     or :5174). Note it serves whatever WORK_DIR it was launched with — stop it
-     (`/stop-conductor`) and re-run to point at a different folder.
+   - **UP** → **error**: "A conductor server is already running on :4000 — `/stop-conductor`
+     first (or open http://localhost:5173)." Stop; do not start a second one.
 
-2. **If DOWN, start it in the background** (do not block):
+2. **Start it in the background** (do not block):
    `cd "$CONDUCTOR_DIR" && WORK_DIR='<resolved-abs-path>' npm run dev`
 
 3. Wait until Vite prints its local URL (usually http://localhost:5173, or :5174 if busy).
