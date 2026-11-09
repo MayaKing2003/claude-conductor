@@ -11,6 +11,7 @@ export * from "./handoffs";
 export * from "./launch";
 export * from "./schema";
 export * from "./sessions";
+export * from "./switch";
 export * from "./tasks";
 export * from "./tmux";
 export * from "./types";

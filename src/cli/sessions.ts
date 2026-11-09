@@ -7,6 +7,7 @@ import {
   listSessions,
   mainRepoRoot,
   resolveDbPath,
+  switchToTask,
 } from "../core";
 import { action, parseId } from "./output";
 
@@ -31,6 +32,22 @@ export function registerSessionCommands(program: Command): void {
           ].join("\n"),
       ),
     );
+
+  program
+    .command("switch <task>")
+    .description("Bring a task's agent into view in the workspace")
+    .option("-s, --start", "start a session if the task has none")
+    .action(function (this: Command, taskArg: string, opts: { start?: boolean }) {
+      return action(
+        ({ db }) =>
+          switchToTask(db, parseId(taskArg), {
+            root: mainRepoRoot(process.cwd()),
+            dbPath: resolveDbPath(),
+            start: opts.start,
+          }),
+        (s) => `Showing task #${s.taskId} (pane ${s.tmuxPane})`,
+      ).call(this);
+    });
 
   const session = program.command("session").description("Inspect agent sessions");
   session

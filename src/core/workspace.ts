@@ -125,3 +125,24 @@ export function attachWorkspace(name: string): void {
     stdio: "inherit",
   });
 }
+
+/**
+ * Bring `paneId` into view on the right of "main" by swapping it with the pane there.
+ * The swapped-out pane takes the incoming pane's place in its hidden window, which is
+ * renamed to `hiddenName(swappedOut)`. Focus moves to the pane.
+ */
+export function showPane(
+  name: string,
+  paneId: string,
+  hiddenName: (swappedOut: PaneInfo) => string,
+): void {
+  const inView = paneInView(name);
+  if (inView && inView.id !== paneId) {
+    tmux("swap-pane", "-d", "-s", paneId, "-t", inView.id);
+    tmux("rename-window", "-t", inView.id, hiddenName(inView));
+  }
+  const sidebar = mainPanes(name).find((p) => p.role === "sidebar");
+  if (sidebar) tmux("resize-pane", "-t", sidebar.id, "-x", String(SIDEBAR_WIDTH));
+  tmux("select-window", "-t", `=${name}:${MAIN_WINDOW}`);
+  tmux("select-pane", "-t", paneId);
+}
