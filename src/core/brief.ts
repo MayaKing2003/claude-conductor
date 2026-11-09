@@ -1,0 +1,129 @@
+// The task context and the concise brief a new session starts from.
+import { getLatestCheckpoint } from "./checkpoints";
+import type { Db } from "./db";
+import { listHandoffs } from "./handoffs";
+import { getActiveSession } from "./sessions";
+import { findTask, getGoal, getTask, listTasks } from "./tasks";
+import type { Checkpoint, Goal, Handoff, SessionStatus, Task } from "./types";
+
+export interface ChildSummary {
+  id: number;
+  title: string;
+  lifecycle: Task["lifecycle"];
+  status: SessionStatus | null;
+}
+
+export interface TaskContext {
+  task: Task;
+  goal: Goal;
+  parent: Pick<Task, "id" | "title"> | null;
+  children: ChildSummary[];
+  latestCheckpoint: Checkpoint | null;
+  /** Child results not yet delivered to this task. Reading them does not deliver them. */
+  pendingHandoffs: Handoff[];
+  worktree: { path: string; branch: string | null; baseRef: string | null } | null;
+  brief: string;
+}
+
+export function getTaskContext(db: Db, taskId: number): TaskContext {
+  const task = getTask(db, taskId);
+  const parentTask = task.parentTaskId === null ? undefined : findTask(db, task.parentTaskId);
+  const ctx: Omit<TaskContext, "brief"> = {
+    task,
+    goal: getGoal(db, task.goalId),
+    parent: parentTask ? { id: parentTask.id, title: parentTask.title } : null,
+    children: listTasks(db, {
+      parentTaskId: task.id,
+      lifecycles: ["open", "closed", "archived"],
+    }).map((c) => ({
+      id: c.id,
+      title: c.title,
+      lifecycle: c.lifecycle,
+      status: getActiveSession(db, c.id)?.status ?? null,
+    })),
+    latestCheckpoint: getLatestCheckpoint(db, task.id) ?? null,
+    pendingHandoffs: listHandoffs(db, task.id, { unreadOnly: true }),
+    worktree: task.worktreePath
+      ? { path: task.worktreePath, branch: task.branch, baseRef: task.baseRef }
+      : null,
+  };
+  return { ...ctx, brief: buildBrief(ctx) };
+}
+
+const bullets = (items: string[]) => items.map((i) => `- ${i}`);
+
+export function formatCheckpoint(cp: Checkpoint): string[] {
+  const g = cp.git;
+  const where = [
+    g.branch ? `branch ${g.branch}` : null,
+    g.commit ? `@ ${g.commit.slice(0, 7)}` : null,
+    g.dirty ? "with uncommitted changes" : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const lines = [`## Last checkpoint (${cp.createdAt}${where ? `, ${where}` : ""})`];
+  const section = (title: string, items: string[]) => {
+    if (items.length) lines.push(`${title}:`, ...items);
+  };
+  section("Completed", bullets(cp.completed));
+  section("Decisions", bullets(cp.decisions));
+  section(
+    "Verification",
+    cp.verification.map(
+      (v) => `- \`${v.command}\`: ${v.result.replace("_", " ")}${v.note ? ` (${v.note})` : ""}`,
+    ),
+  );
+  section("Blockers", bullets(cp.blockers));
+  section(
+    "Next steps",
+    cp.nextSteps.map((s, i) => `${i + 1}. ${s}`),
+  );
+  if (cp.notes) lines.push(`Notes: ${cp.notes}`);
+  return lines;
+}
+
+export function formatHandoff(h: Handoff, childTitle?: string): string {
+  const ref = [h.gitBranch, h.gitCommit?.slice(0, 7)].filter(Boolean).join(" @ ");
+  return `- Child #${h.childTaskId}${childTitle ? ` "${childTitle}"` : ""} — ${h.outcome}${ref ? ` (${ref})` : ""}: ${h.summary}`;
+}
+
+export function buildBrief(ctx: Omit<TaskContext, "brief">): string {
+  const { task, goal, parent, children, latestCheckpoint, pendingHandoffs, worktree } = ctx;
+  const lines = [`# tam task #${task.id}: ${task.title}`, `Goal: ${goal.title}`];
+  if (parent) {
+    lines.push(
+      `Delegated by parent task #${parent.id}: ${parent.title}`,
+      "When you finish (or get blocked), commit your work and call submit_handoff with the outcome and a short summary; the parent receives it automatically.",
+    );
+  }
+  if (worktree) {
+    const extra = [
+      worktree.branch && `branch ${worktree.branch}`,
+      worktree.baseRef && `from ${worktree.baseRef.slice(0, 7)}`,
+    ]
+      .filter(Boolean)
+      .join(", ");
+    lines.push(`Worktree: ${worktree.path}${extra ? ` (${extra})` : ""}`);
+  }
+  if (task.instructions.trim()) lines.push("", "## Instructions", task.instructions.trim());
+  lines.push("");
+  if (latestCheckpoint) lines.push(...formatCheckpoint(latestCheckpoint));
+  else lines.push("No checkpoint yet: this task is starting fresh.");
+  if (pendingHandoffs.length) {
+    const titles = new Map(children.map((c) => [c.id, c.title]));
+    lines.push(
+      "",
+      `## Child results not yet reviewed (${pendingHandoffs.length})`,
+      ...pendingHandoffs.map((h) => formatHandoff(h, titles.get(h.childTaskId))),
+    );
+  }
+  const active = children.filter((c) => c.lifecycle === "open");
+  if (active.length) {
+    lines.push(
+      "",
+      "## Child tasks",
+      ...active.map((c) => `- #${c.id} ${c.title} [${c.status ?? "no session"}]`),
+    );
+  }
+  return lines.join("\n");
+}

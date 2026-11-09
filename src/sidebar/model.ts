@@ -1,0 +1,74 @@
+// What the sidebar shows, loaded from the DB. Pure data; no tmux, no React.
+import {
+  type Db,
+  getActiveSession,
+  listGoals,
+  listTasks,
+  type SessionStatus,
+  type Task,
+} from "../core";
+
+export interface GoalRow {
+  kind: "goal";
+  key: string;
+  goalId: number;
+  title: string;
+}
+export interface TaskRow {
+  kind: "task";
+  key: string;
+  task: Task;
+  depth: number;
+  status: SessionStatus | null; // null: no live session
+  sessionId: string | null;
+}
+export type Row = GoalRow | TaskRow;
+
+/** Goals with their open tasks, children nested under parents, in display order. */
+export function loadRows(db: Db): Row[] {
+  const tasks = listTasks(db, { lifecycles: ["open"] });
+  const ids = new Set(tasks.map((t) => t.id));
+  const rows: Row[] = [];
+  const add = (t: Task, depth: number) => {
+    const s = getActiveSession(db, t.id);
+    rows.push({
+      kind: "task",
+      key: `t${t.id}`,
+      task: t,
+      depth,
+      status: s?.status ?? null,
+      sessionId: s?.id ?? null,
+    });
+    for (const c of tasks.filter((x) => x.parentTaskId === t.id)) add(c, depth + 1);
+  };
+  for (const g of listGoals(db)) {
+    rows.push({ kind: "goal", key: `g${g.id}`, goalId: g.id, title: g.title });
+    for (const t of tasks) {
+      if (t.goalId === g.id && (t.parentTaskId === null || !ids.has(t.parentTaskId))) add(t, 0);
+    }
+  }
+  return rows;
+}
+
+export interface Badge {
+  text: string;
+  color: string;
+}
+
+/** How a session status is shown. "waiting" is the one that needs the user. */
+export function badge(status: SessionStatus | null): Badge {
+  switch (status) {
+    case "waiting":
+      return { text: "! needs you", color: "red" };
+    case "working":
+      return { text: "● working", color: "green" };
+    case "idle":
+      return { text: "○ idle", color: "yellow" };
+    case "starting":
+      return { text: "… starting", color: "cyan" };
+    case "unknown":
+      return { text: "? unknown", color: "gray" };
+    default:
+      return { text: "· no session", color: "gray" };
+  }
+}

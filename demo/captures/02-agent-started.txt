@@ -1,0 +1,72 @@
+=== 02-agent-started
+tam · demo-run
+
+Calculator v1
+›#1 Add multiply and divide ○ idle
+ #2 Document the API  · no session
+
+↑↓ move · ⏎ open/start
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+--- right pane
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                                                         ◐ medium · /effort
+──────────────────────────────────────────────────────────────────────────────────────────── tam #1 Add multiply and divide ─
+❯ Try "create a util logging.py that..."
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts · ← for agents

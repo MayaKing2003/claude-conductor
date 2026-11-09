@@ -1,0 +1,202 @@
+// `tam goal ...`, `tam task ...`, and `tam list`.
+import { type Command, InvalidArgumentError } from "commander";
+import {
+  createGoal,
+  createTask,
+  type Db,
+  deleteTask,
+  type Goal,
+  getActiveSession,
+  getTask,
+  listGoals,
+  listTasks,
+  type Session,
+  setTaskLifecycle,
+  TamError,
+  type Task,
+  type TaskLifecycle,
+} from "../core";
+import { action, parseId } from "./output";
+
+const idArg = (v: string) => {
+  try {
+    return parseId(v);
+  } catch (err) {
+    throw new InvalidArgumentError((err as Error).message);
+  }
+};
+
+/** `--goal` if given; otherwise the only goal, if there is exactly one. */
+function resolveGoalId(db: Db, goal: number | undefined): number {
+  if (goal !== undefined) return goal;
+  const goals = listGoals(db);
+  if (goals.length === 1) return (goals[0] as Goal).id;
+  throw new TamError(
+    "INVALID_INPUT",
+    goals.length === 0 ? "no goals yet" : `${goals.length} goals exist; say which one`,
+    goals.length === 0 ? 'create one with `tam goal add "<title>"`' : "pass --goal <id>",
+  );
+}
+
+export interface TaskView extends Task {
+  session: Pick<Session, "id" | "status" | "tmuxPane"> | null;
+}
+
+function withSession(db: Db, task: Task): TaskView {
+  const s = getActiveSession(db, task.id);
+  return { ...task, session: s ? { id: s.id, status: s.status, tmuxPane: s.tmuxPane } : null };
+}
+
+const taskLine = (t: TaskView, indent = "") => {
+  const state = t.lifecycle === "open" ? (t.session?.status ?? "no session") : t.lifecycle;
+  return `${indent}#${t.id}  ${t.title}  [${state}]`;
+};
+
+/** Tasks grouped by goal, children indented under their parent. */
+function formatTree(goals: Goal[], tasks: TaskView[]): string {
+  if (goals.length === 0) return 'No goals yet. Create one with `tam goal add "<title>"`.';
+  const lines: string[] = [];
+  const childrenOf = (id: number | null) => tasks.filter((t) => t.parentTaskId === id);
+  const walk = (t: TaskView, depth: number) => {
+    lines.push(taskLine(t, "  ".repeat(depth + 1)));
+    for (const c of childrenOf(t.id)) walk(c, depth + 1);
+  };
+  for (const g of goals) {
+    lines.push(`Goal ${g.id}: ${g.title}`);
+    const roots = tasks.filter(
+      (t) =>
+        t.goalId === g.id &&
+        (t.parentTaskId === null || !tasks.some((p) => p.id === t.parentTaskId)),
+    );
+    if (roots.length === 0) lines.push("  (no tasks)");
+    for (const t of roots) walk(t, 0);
+  }
+  return lines.join("\n");
+}
+
+function listAction(opts: { goal?: number; all?: boolean }) {
+  return action(
+    ({ db }) => {
+      const goals = listGoals(db).filter((g) => opts.goal === undefined || g.id === opts.goal);
+      const lifecycles: TaskLifecycle[] = opts.all ? ["open", "closed", "archived"] : ["open"];
+      const tasks = listTasks(db, { goalId: opts.goal, lifecycles }).map((t) => withSession(db, t));
+      return { goals, tasks };
+    },
+    ({ goals, tasks }) => formatTree(goals, tasks),
+  );
+}
+
+export function registerTaskCommands(program: Command): void {
+  const goal = program.command("goal").description("Manage goals");
+  goal
+    .command("add <title>")
+    .description("Create a goal")
+    .action(
+      action(
+        ({ db }, title: string) => createGoal(db, { title }),
+        (g) => `Created goal ${g.id}: ${g.title}`,
+      ),
+    );
+  goal
+    .command("list")
+    .description("List goals")
+    .action(
+      action(
+        ({ db }) => listGoals(db),
+        (gs) => (gs.length ? gs.map((g) => `${g.id}  ${g.title}`).join("\n") : "No goals yet."),
+      ),
+    );
+
+  const task = program.command("task").description("Manage tasks");
+  task
+    .command("add <title>")
+    .description("Create a task (in the only goal, unless --goal is given)")
+    .option("-g, --goal <id>", "goal id", idArg)
+    .option("-i, --instructions <text>", "instructions for the agent", "")
+    .option("-p, --parent <id>", "parent task id", idArg)
+    .action(function (
+      this: Command,
+      title: string,
+      opts: { goal?: number; instructions: string; parent?: number },
+    ) {
+      return action(
+        ({ db }) => {
+          const goalId =
+            opts.parent !== undefined && opts.goal === undefined
+              ? getTask(db, opts.parent).goalId
+              : resolveGoalId(db, opts.goal);
+          return createTask(db, {
+            goalId,
+            title,
+            instructions: opts.instructions,
+            parentTaskId: opts.parent,
+          });
+        },
+        (t) => `Created task #${t.id}: ${t.title}`,
+      ).call(this);
+    });
+  task
+    .command("list")
+    .description("List tasks grouped by goal")
+    .option("-g, --goal <id>", "only this goal", idArg)
+    .option("-a, --all", "include closed and archived tasks")
+    .action(function (this: Command, opts: { goal?: number; all?: boolean }) {
+      return listAction(opts).call(this);
+    });
+  task
+    .command("show <id>")
+    .description("Show one task")
+    .action(
+      action(
+        ({ db }, id: string) => withSession(db, getTask(db, parseId(id))),
+        (t) =>
+          [
+            taskLine(t),
+            `  goal: ${t.goalId}${t.parentTaskId ? `  parent: #${t.parentTaskId}` : ""}`,
+            t.instructions ? `  instructions: ${t.instructions}` : "",
+            t.branch ? `  branch: ${t.branch}  worktree: ${t.worktreePath}` : "",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+      ),
+    );
+
+  const lifecycle = (name: string, to: TaskLifecycle, verb: string) =>
+    task
+      .command(`${name} <id>`)
+      .description(`${verb[0]?.toUpperCase()}${verb.slice(1)} a task`)
+      .option("-f, --force", "stop its live session instead of refusing")
+      .action(function (this: Command, id: string, opts: { force?: boolean }) {
+        return action(
+          ({ db }) => setTaskLifecycle(db, parseId(id), to, { force: opts.force }),
+          (t) => `Task #${t.id} ${verb}d`,
+        ).call(this);
+      });
+  lifecycle("close", "closed", "close");
+  lifecycle("archive", "archived", "archive");
+  lifecycle("reopen", "open", "reopen");
+
+  task
+    .command("delete <id>")
+    .description("Delete a task and its history (its git branch/worktree are kept)")
+    .option("-f, --force", "delete even if it has a live session")
+    .action(function (this: Command, id: string, opts: { force?: boolean }) {
+      return action(
+        ({ db }) => {
+          const taskId = parseId(id);
+          deleteTask(db, taskId, { force: opts.force });
+          return { deleted: taskId };
+        },
+        (r) => `Deleted task #${r.deleted}`,
+      ).call(this);
+    });
+
+  program
+    .command("list")
+    .description("List open tasks with session status (same as `task list`)")
+    .option("-g, --goal <id>", "only this goal", idArg)
+    .option("-a, --all", "include closed and archived tasks")
+    .action(function (this: Command, opts: { goal?: number; all?: boolean }) {
+      return listAction(opts).call(this);
+    });
+}

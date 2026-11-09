@@ -2,19 +2,40 @@
   "name": "claude-conductor",
   "private": true,
   "version": "0.1.0",
-  "description": "Claude Conductor — a terminal-driven planning conductor with a read-only web dashboard. Your Claude Code session is the conductor; a small Node server coordinates state.",
-  "workspaces": [
-    "server",
-    "web"
-  ],
+  "description": "Terminal agent task manager: persistent goals/tasks for Claude Code sessions, tmux sidebar, checkpoints, and child-agent handoffs.",
+  "type": "module",
+  "bin": {
+    "tam": "bin/tam.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "postinstall": "npm run setup || true",
-    "setup": "bash scripts/install-commands.sh",
-    "dev": "concurrently -n server,web -c blue,magenta \"npm:dev:server\" \"npm:dev:web\"",
-    "dev:server": "npm --workspace server run dev",
-    "dev:web": "npm --workspace web run dev"
+    "tam": "node bin/tam.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "vitest run",
+    "check": "npm run lint && npm run typecheck && npm test",
+    "coverage": "vitest run --coverage --coverage.include=src/core/**"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "better-sqlite3": "^13.0.3",
+    "commander": "^15.1.0",
+    "ink": "^8.0.0",
+    "react": "^19.3.1",
+    "tsx": "^4.23.15",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "concurrently": "^9.1.0"
+    "@biomejs/biome": "^2.6.6",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@vitest/coverage-v8": "^5.1.0",
+    "ink-testing-library": "^4.0.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0"
   }
 }

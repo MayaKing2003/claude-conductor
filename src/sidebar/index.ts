@@ -1,0 +1,63 @@
+// `tam sidebar`: runs in the left pane of the workspace's main window.
+import { basename } from "node:path";
+import { render } from "ink";
+import { createElement } from "react";
+import {
+  ensureWorkspace,
+  mainRepoRoot,
+  openDb,
+  openTask,
+  paneInView,
+  reconcileSessions,
+  resolveDbPath,
+  workspaceName,
+} from "../core";
+import { App } from "./App";
+import { loadRows } from "./model";
+
+/** How often to check tmux (dead panes, layout) — less often than the DB poll. */
+const TMUX_CHECK_MS = 2000;
+
+export async function runSidebar(): Promise<void> {
+  const root = mainRepoRoot(process.cwd());
+  const dbPath = resolveDbPath(root);
+  const db = openDb(dbPath);
+  const name = workspaceName(root);
+
+  let lastTmuxCheck = 0;
+  const load = () => {
+    if (Date.now() - lastTmuxCheck > TMUX_CHECK_MS) {
+      lastTmuxCheck = Date.now();
+      try {
+        reconcileSessions(db);
+        ensureWorkspace(root);
+      } catch {
+        // tmux hiccup; try again next time
+      }
+    }
+    return loadRows(db);
+  };
+  const inView = () => {
+    try {
+      return paneInView(name)?.sessionId || undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const open = (taskId: number) => {
+    openTask(db, taskId, { root, dbPath, start: "resume" });
+  };
+
+  const props = { title: `tam · ${basename(root)}`, load, inView, open };
+  let epoch = 0;
+  const app = render(createElement(App, { ...props, epoch }));
+  // When tmux resizes the pane (layout changes, window resize), Ink can leave stale
+  // frames behind; wipe the screen and repaint from scratch.
+  process.stdout.on("resize", () => {
+    app.clear();
+    process.stdout.write("\x1b[2J\x1b[3J\x1b[H");
+    app.rerender(createElement(App, { ...props, epoch: ++epoch })); // new prop: forces a paint
+  });
+  await app.waitUntilExit();
+  db.close();
+}

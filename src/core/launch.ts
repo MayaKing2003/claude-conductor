@@ -1,0 +1,160 @@
+// Launching an agent session for a task.
+//
+// Every launch is configured on the command line, so nothing is installed globally:
+//   claude --session-id <id>            (or --resume <id>)  — we know the id up front
+//          --settings <file>             hooks that report status back via `tam hook`
+//          --mcp-config <file>           the tam MCP server (agent-facing tools)
+//          --allowedTools mcp__tam       so those tools never prompt
+//          --append-system-prompt <...>  tells the agent which task it's on
+// The agent's environment carries TAM_TASK_ID / TAM_SESSION_ID / TAM_DB, which hooks and
+// the MCP server (child processes of the agent) inherit.
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Db } from "./db";
+import { TamError } from "./errors";
+import { endSession, setSessionPane, startSession } from "./sessions";
+import { getTask } from "./tasks";
+import { ensureSession, newHiddenPane, setPaneRole, shQuote, workspaceName } from "./tmux";
+import type { Session, Task } from "./types";
+
+/** Absolute path to the `tam` entry point, for hook and MCP commands. */
+export const TAM_BIN = fileURLToPath(new URL("../../bin/tam.mjs", import.meta.url));
+const tamCommand = (...args: string[]) =>
+  [process.execPath, TAM_BIN, ...args].map(shQuote).join(" ");
+
+/** Hook events we subscribe to; each runs `tam hook <Event>`. */
+export const HOOK_EVENTS = [
+  "SessionStart",
+  "UserPromptSubmit",
+  "PreToolUse",
+  "PostToolUse",
+  "PermissionRequest",
+  "Notification",
+  "Stop",
+  "SessionEnd",
+] as const;
+
+/** Root of the main checkout (not a linked worktree), so all worktrees share one workspace. */
+export function mainRepoRoot(cwd: string): string {
+  try {
+    const common = execFileSync(
+      "git",
+      ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+      { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    ).trim();
+    return dirname(common);
+  } catch {
+    throw new TamError("NOT_A_REPO", `not inside a git repository: ${cwd}`);
+  }
+}
+
+export function hookSettings(): object {
+  const hooks: Record<string, unknown> = {};
+  for (const event of HOOK_EVENTS) {
+    hooks[event] = [{ hooks: [{ type: "command", command: tamCommand("hook", event) }] }];
+  }
+  return { hooks };
+}
+
+export function mcpConfig(env: Record<string, string>): object {
+  return {
+    mcpServers: { tam: { type: "stdio", command: process.execPath, args: [TAM_BIN, "mcp"], env } },
+  };
+}
+
+export function systemPrompt(task: Task): string {
+  return [
+    `You are working on tam task #${task.id}: "${task.title}".`,
+    "tam keeps this task's saved context across sessions. Use the tam MCP tools:",
+    "get_task_context to recover instructions and progress, save_checkpoint to record",
+    "progress before stopping, and delegate_task to hand a well-scoped subtask to a child agent.",
+  ].join(" ");
+}
+
+export interface LaunchOptions {
+  dbPath: string;
+  /** Repository root; the tmux workspace is keyed by it. */
+  root: string;
+  /** Resume this Claude session id instead of starting a fresh one. */
+  resumeClaudeSessionId?: string;
+  /** Override the agent command (tests use a fake agent). Defaults to TAM_AGENT_CMD or "claude". */
+  agentCommand?: string;
+  /** First user message, so the agent starts working without waiting for input. */
+  initialPrompt?: string;
+}
+
+export interface LaunchResult {
+  session: Session;
+  tmuxSession: string;
+  paneId: string;
+  configDir: string;
+}
+
+/**
+ * Start an agent for a task in a new hidden tmux window. The session row is reserved
+ * first; if creating the pane fails, the row is marked stopped with the reason.
+ */
+export function launchSession(db: Db, taskId: number, opts: LaunchOptions): LaunchResult {
+  const task = getTask(db, taskId);
+  const cwd = task.worktreePath ?? opts.root;
+  const session = startSession(db, {
+    taskId,
+    cwd,
+    claudeSessionId: opts.resumeClaudeSessionId,
+  });
+
+  try {
+    const env = {
+      TAM_DB: opts.dbPath,
+      TAM_TASK_ID: String(task.id),
+      TAM_SESSION_ID: session.id,
+    };
+    const configDir = join(dirname(opts.dbPath), "launch", session.id);
+    mkdirSync(configDir, { recursive: true });
+    const settingsPath = join(configDir, "settings.json");
+    const mcpPath = join(configDir, "mcp.json");
+    writeFileSync(settingsPath, JSON.stringify(hookSettings(), null, 2));
+    writeFileSync(mcpPath, JSON.stringify(mcpConfig(env), null, 2));
+
+    const agent = opts.agentCommand ?? process.env.TAM_AGENT_CMD ?? "claude";
+    const agentArgs = [
+      opts.resumeClaudeSessionId ? "--resume" : "--session-id",
+      session.claudeSessionId,
+      "--settings",
+      settingsPath,
+      "--mcp-config",
+      mcpPath,
+      "--allowedTools",
+      "mcp__tam",
+      "--append-system-prompt",
+      systemPrompt(task),
+      "-n",
+      `tam #${task.id} ${task.title}`,
+      ...(opts.initialPrompt ? ["--", opts.initialPrompt] : []),
+    ];
+    // After the agent exits (however it exits), record it so the sidebar never shows a
+    // dead session as live. SessionEnd usually got there first; this is then a no-op.
+    const command = [
+      `${agent} ${agentArgs.map(shQuote).join(" ")}`,
+      `${tamCommand("session", "exited", session.id)} "$?"`,
+    ].join("; ");
+
+    const tmuxSession = workspaceName(opts.root);
+    ensureSession(tmuxSession, opts.root);
+    const paneId = newHiddenPane({
+      session: tmuxSession,
+      windowName: `a${task.id}`,
+      cwd,
+      command,
+      env,
+    });
+    setPaneRole(paneId, "agent", session.id);
+    setSessionPane(db, session.id, paneId);
+    return { session: { ...session, tmuxPane: paneId }, tmuxSession, paneId, configDir };
+  } catch (err) {
+    endSession(db, session.id, `launch failed: ${err instanceof Error ? err.message : err}`);
+    throw err;
+  }
+}

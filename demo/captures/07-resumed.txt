@@ -1,0 +1,72 @@
+=== 07-resumed
+tam · demo-run
+
+Calculator v1
+›#1 Add multiply and divide ○ idle
+ #2 Document the API  · no session
+
+↑↓ move · ⏎ open/start
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+--- right pane
+  shows a clean tree at c1eca0b, which matches it. Should I go ahead with the tests?
+
+✻ Baked for 4s · done 8:36 PM
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                                                         ◐ medium · /effort
+──────────────────────────────────────────────────────────────────────────────────────────── tam #1 Add multiply and divide ─
+❯ 
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts · ← for agents

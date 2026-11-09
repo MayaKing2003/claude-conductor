@@ -1,0 +1,72 @@
+=== 04-implemented
+tam · demo-run
+
+Calculator v1
+›#1 Add multiply and divide ○ idle
+ #2 Document the API  · no session
+
+↑↓ move · ⏎ open/start
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+--- right pane
+
+  Called tam, ran 2 shell commands
+
+⏺ I added mul(a, b) and div(a, b) to calc.mjs and committed them to main as c1eca0b. div throws a RangeError("Division by
+  zero") when b is 0.
+
+  The node one-liner check passed: mul(3,4) gave 12, div(10,4) gave 2.5, and div(1,0) threw the error as expected. I also
+  saved a progress checkpoint to tam.
+
+✻ Baked for 17s · done 8:36 PM
+
+
+
+
+
+
+
+
+
+
+                                                                                                         ◐ medium · /effort
+──────────────────────────────────────────────────────────────────────────────────────────── tam #1 Add multiply and divide ─
+❯ 
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts
