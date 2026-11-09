@@ -1,0 +1,72 @@
+=== 05-checkpoint-saved
+tam · demo-run
+
+Calculator v1
+›#1 Add multiply and divide ○ idle
+ #2 Document the API  · no session
+
+↑↓ move · ⏎ open/start
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+--- right pane
+
+  The node one-liner check passed: mul(3,4) gave 12, div(10,4) gave 2.5, and div(1,0) threw the error as expected. I also
+  saved a progress checkpoint to tam.
+
+✻ Baked for 17s · done 8:36 PM
+
+❯ Save a tam checkpoint of this task. The next step is adding a proper test file for mul and div.
+
+  Called tam
+
+⏺ I saved checkpoint #2 for task #1 on main at c1eca0b, with a clean working tree. It replaces the earlier "task complete"
+  next step. The new next steps are:
+
+  1. Add a test file for mul and div, suggested as calc.test.mjs using node:test and node:assert. It should cover normal
+     cases, negatives and decimals, and check that dividing by zero throws a RangeError.
+  2. Run it with node --test and commit.
+
+  The checkpoint also notes that mul and div have only had the quick one-liner check so far, with no test file yet.
+
+✻ Crunched for 7s · done 8:36 PM
+
+──────────────────────────────────────────────────────────────────────────────────────────── tam #1 Add multiply and divide ─
+❯ 
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts

@@ -12,6 +12,8 @@ export interface SidebarProps {
   /** Enter on a task: bring it into view (starting a session if needed). Throws on failure. */
   open: (taskId: number) => void;
   intervalMs?: number;
+  /** Bumped to force a repaint (e.g. after a terminal resize). */
+  epoch?: number;
 }
 
 const isTask = (r: Row): r is TaskRow => r.kind === "task";
@@ -93,12 +95,17 @@ function TaskLine({ row, selected, inView }: { row: TaskRow; selected: boolean; 
   return (
     <Box>
       <Text color={selected ? "cyan" : undefined}>{selected ? "›" : " "}</Text>
-      <Box flexGrow={1} marginLeft={row.depth * 2}>
+      <Box flexGrow={1} flexShrink={1} marginLeft={row.depth * 2} overflow="hidden">
         <Text wrap="truncate" bold={inView} inverse={selected}>
           #{row.task.id} {row.task.title}
         </Text>
       </Box>
-      <Text color={b.color}> {b.text}</Text>
+      {/* the badge never shrinks or wraps; the title gives way */}
+      <Box flexShrink={0} marginLeft={1}>
+        <Text color={b.color} wrap="truncate">
+          {b.text}
+        </Text>
+      </Box>
     </Box>
   );
 }

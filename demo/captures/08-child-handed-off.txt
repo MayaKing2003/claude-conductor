@@ -1,0 +1,72 @@
+=== 08-child-handed-off
+tam · demo-run
+
+Calculator v1
+›#1 Add multiply and divide ○ idle
+   #3 Add calc.test.mjs  ● working
+ #2 Document the API  · no session
+
+↑↓ move · ⏎ open/start
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+--- right pane
+❯ Use delegate_task to have a child agent add calc.test.mjs (node:assert) covering mul and div, including division by zero.
+  It should run the tests, commit, and submit_handoff. Don't wait for it.
+
+  Called tam
+
+⏺ I've handed the tests off to a child agent as task #3, and I'm not waiting on it.
+
+  - Branch: tam/3-add-calc-test-mjs-for-mul-and-div, starting from c1eca0b
+  - Worktree: .tam/worktrees/3-add-calc-test-mjs-for-mul-and-div
+  - Its job:
+    - Write calc.test.mjs with node:test and node:assert, covering:
+      - normal cases, negative numbers and decimals for both functions
+      - multiplying by zero
+      - div(1, 0) throwing a RangeError with the message "Division by zero"
+    - Run node --test, commit only the test file, then send back a handoff.
+    - If a test turns up a real bug in calc.mjs, it will report the bug instead of fixing it.
+
+  Its handoff will arrive on your next prompt. It commits on its own branch, so its work won't be on main until we merge it.
+
+✻ Cogitated for 12s · done 8:36 PM
+
+──────────────────────────────────────────────────────────────────────────────────────────── tam #1 Add multiply and divide ─
+❯ save a checkpoint
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts

@@ -1,0 +1,72 @@
+=== 06-pane-killed
+tam · demo-run
+
+Calculator v1
+›#1 Add multiply and  · no session
+ #2 Document the API  · no session
+
+↑↓ move · ⏎ open/start
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+--- right pane
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

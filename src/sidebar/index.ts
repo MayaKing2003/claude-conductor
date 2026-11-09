@@ -48,7 +48,16 @@ export async function runSidebar(): Promise<void> {
     openTask(db, taskId, { root, dbPath, start: "resume" });
   };
 
-  const app = render(createElement(App, { title: `tam · ${basename(root)}`, load, inView, open }));
+  const props = { title: `tam · ${basename(root)}`, load, inView, open };
+  let epoch = 0;
+  const app = render(createElement(App, { ...props, epoch }));
+  // When tmux resizes the pane (layout changes, window resize), Ink can leave stale
+  // frames behind; wipe the screen and repaint from scratch.
+  process.stdout.on("resize", () => {
+    app.clear();
+    process.stdout.write("\x1b[2J\x1b[3J\x1b[H");
+    app.rerender(createElement(App, { ...props, epoch: ++epoch })); // new prop: forces a paint
+  });
   await app.waitUntilExit();
   db.close();
 }

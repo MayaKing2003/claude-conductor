@@ -1,31 +1,75 @@
-# Claude Conductor — terminal agent task manager
+# Claude Conductor (`tam`): a terminal agent task manager
 
-Organizes Claude Code sessions around persistent goals and tasks: an Ink sidebar in tmux
-shows which session is working or needs you, structured checkpoints let any new session
-resume a task, and agents can delegate child tasks into separate git worktrees whose
-results arrive in the parent's next prompt.
+Organizes Claude Code sessions around persistent goals and tasks:
 
-> Rewrite in progress. The earlier web-dashboard prototype is preserved at tag
-> `v0-web-dashboard`. Backlog: https://github.com/users/MayaKing2003/projects/1
+- **A tmux sidebar** shows every task and whether its agent is working, idle, or
+  **needs you** (waiting on a permission prompt). Enter brings a task's agent into view.
+- **Checkpoints** record completed work, decisions, verification, blockers and next
+  steps (plus git state). Any new session for the task starts from that brief.
+- **Delegation**: an agent can hand a subtask to a child agent in its own git branch and
+  worktree; the child's result arrives in the parent's next prompt, with nothing copied by hand.
 
-## Layout
+No background server and no API key: state lives in SQLite inside the repo's git
+directory, and only Claude Code talks to the model. The earlier web-dashboard prototype
+is kept at tag `v0-web-dashboard`. Backlog: https://github.com/users/MayaKing2003/projects/1
+
+## Quick start
+
+Requires Node 22+, git, tmux, and Claude Code.
+
+```bash
+git clone https://github.com/MayaKing2003/claude-conductor && cd claude-conductor
+npm install
+alias tam="node $PWD/bin/tam.mjs"
+
+cd ~/your-project                     # any git repo
+tam goal add "Ship OAuth login"
+tam task add "Login page" -i "Build the login form and wire it to /auth/start."
+tam ui                                # sidebar + agent panes; Enter on a task starts it
+```
+
+See [demo/DEMO.md](demo/DEMO.md) for a guided walkthrough (`demo/setup-demo.sh`
+creates a sandbox repo).
+
+## Commands
+
+| Command | |
+|---|---|
+| `tam goal add <title>` / `tam goal list` | Goals |
+| `tam task add <title> [-i text] [-g goal] [-p parent]` | Create a task (`--goal` optional when there's one goal) |
+| `tam list [--all]` | Tasks by goal with live session status |
+| `tam task show\|close\|archive\|reopen\|delete <id> [--force]` | Task lifecycle (refuses with a live session unless forced) |
+| `tam ui [--no-attach]` | Open the tmux workspace |
+| `tam start <task>` | Launch an agent for a task (hidden pane) |
+| `tam switch <task> [--start]` | Bring a task's agent into view |
+| `tam resume <task> [--new]` | Continue the last conversation, or start fresh from the brief |
+| `tam session list [--all]` | Sessions |
+
+Every command takes `--json`; errors are `{error: {code, message, hint}}` with exit code 1.
+
+Tools the agent gets over MCP: `get_task_context`, `save_checkpoint`, `delegate_task`,
+`submit_handoff`.
+
+## How it works
 
 ```
 bin/tam.mjs     CLI entry point (runs TypeScript via tsx, no build step)
-src/core/       database, task/session operations, worktrees, context briefs
+src/core/       SQLite schema + operations, git/worktrees, tmux workspace, launching, briefs
 src/cli/        `tam` commands (Commander)
-src/hooks/      Claude Code hook handlers
-src/mcp/        MCP server with agent-facing tools
+src/hooks/      Claude Code hook handler: session status, brief at start, handoff delivery
+src/mcp/        MCP server with the agent-facing tools
 src/sidebar/    Ink sidebar
-test/           Vitest tests
+test/           Vitest (temp git repos, a fake agent, a private tmux server)
+demo/           demo script, sandbox setup, automated rehearsal + captures
 ```
+
+`tam start` runs `claude --session-id … --settings <hooks> --mcp-config <tam> …` in a
+tmux pane, so nothing is installed globally and hooks fire only for managed sessions.
+The DB is `<git common dir>/tam/tam.db`, shared by every worktree.
 
 ## Development
 
 ```bash
-npm install
-npm run tam -- --help
-npm run check      # lint (Biome) + typecheck (tsc) + tests (Vitest)
+npm run check      # Biome lint + tsc + Vitest
+npm run coverage   # src/core coverage
 ```
-
-Requires Node 20+, git, and tmux (`brew install tmux`).

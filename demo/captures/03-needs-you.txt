@@ -1,0 +1,72 @@
+=== 03-needs-you
+tam · demo-run
+1 need you
+Calculator v1
+›#1 Add multiply and d ! needs you
+ #2 Document the API  · no session
+
+↑↓ move · ⏎ open/start
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+--- right pane
+ 1  // A tiny calculator library for the tam demo.
+ 2  export const add = (a, b) => a + b;
+ 3  export const sub = (a, b) => a - b;
+ 4 +export const mul = (a, b) => a * b;
+ 5 +export const div = (a, b) => {
+ 6 +  if (b === 0) throw new RangeError("Division by zero");
+ 7 +  return a / b;
+ 8 +};
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to make this edit to calc.mjs?
+ ❯ 1. Yes
+   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)
+   3. No
+
+ Esc to cancel · Tab to amend
+
+
+
+
+
+
+
+
+
+──────────────────────────────────────────────────────────────────────────────────────────── tam #1 Add multiply and divide ─
