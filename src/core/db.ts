@@ -8,6 +8,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
+import { TamError } from "./errors";
 import { MIGRATIONS } from "./schema";
 
 export type Db = Database.Database;
@@ -27,7 +28,11 @@ export function resolveDbPath(cwd: string = process.cwd()): string {
       stdio: ["ignore", "pipe", "pipe"],
     }).trim();
   } catch {
-    throw new Error(`not inside a git repository: ${cwd}`);
+    throw new TamError(
+      "NOT_A_REPO",
+      `not inside a git repository: ${cwd}`,
+      "run tam from inside the project's git repository",
+    );
   }
   return join(commonDir, DB_DIR_NAME, DB_FILE_NAME);
 }

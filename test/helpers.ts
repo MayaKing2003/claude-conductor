@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,4 +24,26 @@ export function tempRepo(): { dir: string; root: string; cleanup: () => void } {
     "init",
   );
   return { dir, root, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+}
+
+const TAM_BIN = join(import.meta.dirname, "..", "bin", "tam.mjs");
+
+/** Run the real `tam` CLI in `cwd`. Never throws; returns the exit code and output. */
+export function runTam(
+  cwd: string,
+  args: string[],
+  env: Record<string, string> = {},
+): { code: number; stdout: string; stderr: string } {
+  const r = spawnSync(process.execPath, [TAM_BIN, ...args], {
+    cwd,
+    encoding: "utf8",
+    env: { ...process.env, ...env },
+  });
+  return { code: r.status ?? -1, stdout: r.stdout, stderr: r.stderr };
+}
+
+/** Run `tam --json ...` and parse stdout. */
+export function tamJson<T = any>(cwd: string, args: string[]): { code: number; data: T } {
+  const r = runTam(cwd, ["--json", ...args]);
+  return { code: r.code, data: JSON.parse(r.stdout) as T };
 }
