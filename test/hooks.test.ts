@@ -10,6 +10,7 @@ import {
   openDb,
   resolveDbPath,
   type Session,
+  saveCheckpoint,
   startSession,
 } from "../src/core";
 import { handleHook, notificationStatus, registerContextProvider } from "../src/hooks";
@@ -65,10 +66,20 @@ describe("handleHook", () => {
     registerContextProvider((_db, sess, event) =>
       event === "SessionStart" ? `brief for ${sess.taskId}` : undefined,
     );
-    expect(handleHook(db, s.id, "SessionStart", {})).toEqual({
-      hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: `brief for 1` },
-    });
+    const out = handleHook(db, s.id, "SessionStart", {});
+    expect(out?.hookSpecificOutput.hookEventName).toBe("SessionStart");
+    expect(out?.hookSpecificOutput.additionalContext).toMatch(/brief for 1$/);
     expect(handleHook(db, s.id, "Stop", {})).toBeUndefined();
+  });
+
+  it("injects the task brief at SessionStart, not on other events", () => {
+    saveCheckpoint(db, { taskId: s.taskId, nextSteps: ["wire the callback route"] });
+    const ctx = handleHook(db, s.id, "SessionStart", { source: "startup" })?.hookSpecificOutput
+      .additionalContext;
+    expect(ctx).toContain("[tam] Saved context");
+    expect(ctx).toContain("# tam task #1: t");
+    expect(ctx).toContain("1. wire the callback route");
+    expect(handleHook(db, s.id, "PostToolUse", {})).toBeUndefined();
   });
 
   it("maps notifications to statuses", () => {
@@ -108,6 +119,14 @@ describe("tam hook (CLI)", () => {
     db.close();
     return st;
   };
+
+  it("prints the brief as hook JSON on SessionStart", () => {
+    const r = hook("SessionStart", { hook_event_name: "SessionStart", source: "startup" });
+    expect(r.code).toBe(0);
+    const out = JSON.parse(r.stdout);
+    expect(out.hookSpecificOutput.hookEventName).toBe("SessionStart");
+    expect(out.hookSpecificOutput.additionalContext).toContain("starting fresh");
+  });
 
   it("updates status from stdin JSON and prints nothing", () => {
     const r = hook("UserPromptSubmit", { hook_event_name: "UserPromptSubmit", prompt: "go" });

@@ -14,6 +14,7 @@ import {
   type Db,
   endSession,
   findSession,
+  getTaskContext,
   HOOK_EVENTS,
   recordSessionStatus,
   type Session,
@@ -53,6 +54,24 @@ const contextProviders: ContextProvider[] = [];
 export function registerContextProvider(p: ContextProvider): void {
   contextProviders.push(p);
 }
+
+/**
+ * SessionStart (startup, resume, /clear, compaction): give the agent its task brief —
+ * instructions plus the latest checkpoint — so it can continue without re-explanation.
+ */
+export const briefProvider: ContextProvider = (db, session, event) => {
+  if (event !== "SessionStart") return undefined;
+  const { brief } = getTaskContext(db, session.taskId);
+  return [
+    "[tam] Saved context for the task this session is working on:",
+    "",
+    brief,
+    "",
+    "Continue from the next steps above unless the user says otherwise. Save a checkpoint",
+    "(save_checkpoint) after meaningful progress and before stopping.",
+  ].join("\n");
+};
+registerContextProvider(briefProvider);
 
 /** Session status implied by a Notification. */
 export function notificationStatus(input: HookInput): SessionStatus | undefined {
