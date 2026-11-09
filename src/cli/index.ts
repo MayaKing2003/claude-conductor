@@ -4,7 +4,7 @@ import { VERSION } from "../core/index";
 import { registerHookCommand } from "./hook";
 import { registerSessionCommands } from "./sessions";
 import { registerTaskCommands } from "./tasks";
-import { registerUiCommands } from "./ui";
+import { registerMcpCommand, registerUiCommands } from "./ui";
 
 export function buildProgram(): Command {
   const program = new Command()
@@ -16,6 +16,7 @@ export function buildProgram(): Command {
   registerSessionCommands(program);
   registerHookCommand(program);
   registerUiCommands(program);
+  registerMcpCommand(program);
   return program;
 }
 

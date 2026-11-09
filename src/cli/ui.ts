@@ -28,3 +28,19 @@ export function registerUiCommands(program: Command): void {
       await runSidebar();
     });
 }
+
+export function registerMcpCommand(program: Command): void {
+  program
+    .command("mcp", { hidden: true })
+    .description("Run the agent-facing MCP server over stdio (started by Claude Code)")
+    .action(async () => {
+      try {
+        const { runMcpServer } = await import("../mcp");
+        await runMcpServer();
+      } catch (err) {
+        const e = toTamError(err);
+        process.stderr.write(`tam mcp: [${e.code}] ${e.message}\n`);
+        process.exitCode = 1;
+      }
+    });
+}
