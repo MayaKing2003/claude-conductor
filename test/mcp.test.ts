@@ -78,6 +78,8 @@ describe("tam mcp (stdio)", () => {
         TAM_SESSION_ID: s.id,
       });
       expect(client.getServerVersion()?.name).toBe("tam");
+      const { tools } = await client.listTools();
+      expect(tools.map((x) => x.name)).toContain("save_checkpoint");
       await client.close();
     } finally {
       repo.cleanup();
