@@ -7,6 +7,7 @@ export const VERSION = "0.1.0";
 export * from "./brief";
 export * from "./checkpoints";
 export { type Db, migrate, openDb, openRepoDb, resolveDbPath } from "./db";
+export * from "./delegate";
 export * from "./errors";
 export * from "./git";
 export * from "./handoffs";

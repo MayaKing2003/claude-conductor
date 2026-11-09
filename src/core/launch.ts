@@ -81,6 +81,8 @@ export interface LaunchOptions {
   resumeClaudeSessionId?: string;
   /** Override the agent command (tests use a fake agent). Defaults to TAM_AGENT_CMD or "claude". */
   agentCommand?: string;
+  /** First user message, so the agent starts working without waiting for input. */
+  initialPrompt?: string;
 }
 
 export interface LaunchResult {
@@ -130,6 +132,7 @@ export function launchSession(db: Db, taskId: number, opts: LaunchOptions): Laun
       systemPrompt(task),
       "-n",
       `tam #${task.id} ${task.title}`,
+      ...(opts.initialPrompt ? ["--", opts.initialPrompt] : []),
     ];
     // After the agent exits (however it exits), record it so the sidebar never shows a
     // dead session as live. SessionEnd usually got there first; this is then a no-op.
