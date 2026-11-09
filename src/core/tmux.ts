@@ -89,6 +89,15 @@ export function setPaneRole(paneId: string, role: string, sessionId?: string): v
   if (sessionId) tmux("set-option", "-p", "-t", paneId, "@tam_session", sessionId);
 }
 
+export function tmuxServerRunning(): boolean {
+  try {
+    tmux("list-sessions", "-F", "#{session_id}");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Pane ids that currently exist on the tmux server. */
 export function livePaneIds(): Set<string> {
   try {

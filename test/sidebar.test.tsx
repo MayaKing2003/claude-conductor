@@ -1,0 +1,170 @@
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
+import { render } from "ink-testing-library";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createGoal,
+  createTask,
+  type Db,
+  openDb,
+  recordSessionStatus,
+  setTaskLifecycle,
+  shQuote,
+  startSession,
+  workspaceName,
+} from "../src/core";
+import { App } from "../src/sidebar/App";
+import { loadRows, type Row } from "../src/sidebar/model";
+import { runTam, tamJson, tempRepo } from "./helpers";
+
+const tick = () => new Promise((r) => setTimeout(r, 30));
+
+describe("loadRows", () => {
+  let db: Db;
+  beforeEach(() => {
+    db = openDb(":memory:");
+  });
+  afterEach(() => db.close());
+
+  it("nests open tasks under goals and parents, with live status", () => {
+    const g1 = createGoal(db, { title: "Ship OAuth" }).id;
+    const g2 = createGoal(db, { title: "Docs" }).id;
+    const a = createTask(db, { goalId: g1, title: "login" });
+    createTask(db, { goalId: g1, title: "tests", parentTaskId: a.id });
+    const closed = createTask(db, { goalId: g2, title: "old" });
+    setTaskLifecycle(db, closed.id, "closed");
+    const s = startSession(db, { taskId: a.id, cwd: "/r" });
+    recordSessionStatus(db, s.id, "waiting");
+
+    const rows = loadRows(db).map((r) =>
+      r.kind === "goal" ? `G ${r.title}` : `${"  ".repeat(r.depth)}#${r.task.id} ${r.status}`,
+    );
+    expect(rows).toEqual(["G Ship OAuth", "#1 waiting", "  #2 null", "G Docs"]);
+  });
+});
+
+describe("<App>", () => {
+  const task = (id: number, status: Row extends never ? never : any, depth = 0): Row => ({
+    kind: "task",
+    key: `t${id}`,
+    depth,
+    status,
+    sessionId: status ? `s${id}` : null,
+    task: { id, title: `task ${id}` } as any,
+  });
+  const rows: Row[] = [
+    { kind: "goal", key: "g1", goalId: 1, title: "Ship OAuth" },
+    task(1, "working"),
+    task(2, "waiting", 1),
+    task(3, null),
+  ];
+
+  it("shows tasks with status badges and a needs-you count", () => {
+    const { lastFrame } = render(<App title="tam · repo" load={() => rows} open={() => {}} />);
+    const f = lastFrame() ?? "";
+    expect(f).toContain("1 need you");
+    expect(f).toMatch(/#1 task 1.*● working/);
+    expect(f).toMatch(/#2 task 2.*! needs you/);
+    expect(f).toMatch(/#3 task 3.*· no session/);
+  });
+
+  it("moves the selection and opens the selected task on Enter", async () => {
+    const open = vi.fn();
+    const { stdin, lastFrame } = render(<App title="t" load={() => rows} open={open} />);
+    await tick();
+    stdin.write("j"); // → #2
+    await tick();
+    stdin.write("\u001B[B"); // down arrow → #3
+    await tick();
+    stdin.write("\u001B[B"); // stays on last
+    await tick();
+    stdin.write("\r");
+    await tick();
+    expect(open).toHaveBeenCalledWith(3);
+    stdin.write("k");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    expect(open).toHaveBeenLastCalledWith(2);
+    expect(lastFrame()).not.toContain("opening");
+  });
+
+  it("shows open errors instead of crashing", async () => {
+    const { stdin, lastFrame } = render(
+      <App
+        title="t"
+        load={() => rows}
+        open={() => {
+          throw new Error("task #1 is closed");
+        }}
+      />,
+    );
+    await tick();
+    stdin.write("\r");
+    await tick();
+    expect(lastFrame()).toContain("task #1 is closed");
+  });
+});
+
+describe("tam sidebar in tmux (end to end)", () => {
+  const FAKE = join(import.meta.dirname, "fixtures", "fake-agent.mjs");
+  let repo: ReturnType<typeof tempRepo>;
+  let socket: string;
+  const tmux = (...a: string[]) =>
+    execFileSync("tmux", ["-L", socket, ...a], { encoding: "utf8" }).trim();
+  beforeEach(() => {
+    repo = tempRepo();
+    socket = `tam-test-${process.pid}-${Date.now()}`;
+  });
+  afterEach(() => {
+    try {
+      execFileSync("tmux", ["-L", socket, "kill-server"], { stdio: "ignore" });
+    } catch {}
+    repo.cleanup();
+  });
+
+  it("renders tasks, starts one on Enter, and notices a killed agent pane", async () => {
+    const env = { TAM_TMUX_SOCKET: socket };
+    runTam(repo.dir, ["goal", "add", "Ship OAuth"]);
+    runTam(repo.dir, ["task", "add", "Login page"]);
+    // the sidebar launches agents itself, so the fake agent must be in the tmux env
+    tmux("new-session", "-d", "-s", "bootstrap");
+    tmux(
+      "set-environment",
+      "-g",
+      "TAM_AGENT_CMD",
+      `FAKE_OUT=/dev/null ${shQuote(process.execPath)} ${shQuote(FAKE)}`,
+    );
+    expect(runTam(repo.dir, ["ui", "--no-attach"], env).code).toBe(0);
+    const name = workspaceName(repo.dir);
+    const sidebar = tmux(
+      "list-panes",
+      "-t",
+      `=${name}:main`,
+      "-f",
+      "#{==:#{@tam_role},sidebar}",
+      "-F",
+      "#{pane_id}",
+    );
+    const screen = () => tmux("capture-pane", "-p", "-t", sidebar);
+    const until = async (pred: () => boolean, what: string) => {
+      for (let i = 0; i < 100 && !pred(); i++) await new Promise((r) => setTimeout(r, 100));
+      if (!pred()) throw new Error(`timed out waiting for ${what}:\n${screen()}`);
+    };
+
+    await until(() => screen().includes("#1 Login page"), "task row");
+    expect(screen()).toContain("· no session");
+
+    tmux("send-keys", "-t", sidebar, "Enter");
+    await until(() => /starting|idle|working/.test(screen()), "session to start");
+    const pane = tamJson(repo.dir, ["task", "show", "1"]).data.session.tmuxPane;
+    const inView = tmux("list-panes", "-t", `=${name}:main`, "-F", "#{pane_id} #{@tam_role}");
+    expect(inView).toContain(`${pane} agent`);
+
+    tmux("kill-pane", "-t", pane);
+    await until(() => screen().includes("· no session"), "dead pane to be noticed");
+    expect(tamJson(repo.dir, ["session", "list", "--all"]).data[0].exitReason).toBe("pane gone");
+    // and the layout healed: something is back on the right
+    expect(tmux("list-panes", "-t", `=${name}:main`, "-F", "#{@tam_role}")).toContain("home");
+  }, 30_000);
+});

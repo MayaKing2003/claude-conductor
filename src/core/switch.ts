@@ -2,9 +2,9 @@
 import type { Db } from "./db";
 import { TamError } from "./errors";
 import { launchSession } from "./launch";
-import { endSession, findSession, getActiveSession } from "./sessions";
+import { endSession, findSession, getActiveSession, listSessions } from "./sessions";
 import { getTask } from "./tasks";
-import { livePaneIds } from "./tmux";
+import { livePaneIds, tmuxServerRunning } from "./tmux";
 import type { Session } from "./types";
 import { ensureWorkspace, showPane } from "./workspace";
 
@@ -41,4 +41,21 @@ export function switchToTask(db: Db, taskId: number, opts: SwitchOptions): Sessi
     return s ? `a${s.taskId}` : "agent";
   });
   return session;
+}
+
+/**
+ * Mark live sessions whose tmux pane no longer exists as stopped ("pane gone"). Skips
+ * entirely if the tmux server can't be reached, so a misconfigured socket never wipes
+ * out sessions. Returns the ids it stopped.
+ */
+export function reconcileSessions(db: Db): string[] {
+  if (!tmuxServerRunning()) return [];
+  const live = livePaneIds();
+  const stopped: string[] = [];
+  for (const s of listSessions(db, { live: true })) {
+    if (s.tmuxPane && !live.has(s.tmuxPane) && endSession(db, s.id, "pane gone")) {
+      stopped.push(s.id);
+    }
+  }
+  return stopped;
 }
