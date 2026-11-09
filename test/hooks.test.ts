@@ -7,11 +7,13 @@ import {
   type Db,
   endSession,
   getSession,
+  listHandoffs,
   openDb,
   resolveDbPath,
   type Session,
   saveCheckpoint,
   startSession,
+  submitHandoff,
 } from "../src/core";
 import { handleHook, notificationStatus, registerContextProvider } from "../src/hooks";
 import { runTam, tempRepo } from "./helpers";
@@ -80,6 +82,24 @@ describe("handleHook", () => {
     expect(ctx).toContain("# tam task #1: t");
     expect(ctx).toContain("1. wire the callback route");
     expect(handleHook(db, s.id, "PostToolUse", {})).toBeUndefined();
+  });
+
+  it("delivers child handoffs once, with the user's next prompt", () => {
+    const child = createTask(db, { goalId: 1, title: "Write tests", parentTaskId: s.taskId });
+    submitHandoff(db, {
+      childTaskId: child.id,
+      outcome: "completed",
+      summary: "12 tests added, all passing",
+      git: { branch: "tam/2-write-tests", commit: "abcdef123" },
+    });
+    expect(handleHook(db, s.id, "Stop", {})).toBeUndefined(); // not mid-turn
+    const ctx = handleHook(db, s.id, "UserPromptSubmit", { prompt: "status?" })?.hookSpecificOutput
+      .additionalContext;
+    expect(ctx).toContain("A delegated child task has reported back");
+    expect(ctx).toContain('Child #2 "Write tests" — completed (tam/2-write-tests @ abcdef1)');
+    expect(ctx).toContain("`tam/2-write-tests`, not merged");
+    expect(listHandoffs(db, s.taskId)).toEqual([]);
+    expect(handleHook(db, s.id, "UserPromptSubmit", { prompt: "again" })).toBeUndefined();
   });
 
   it("maps notifications to statuses", () => {

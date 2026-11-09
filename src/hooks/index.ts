@@ -14,6 +14,8 @@ import {
   type Db,
   endSession,
   findSession,
+  findTask,
+  formatHandoff,
   getTaskContext,
   HOOK_EVENTS,
   recordSessionStatus,
@@ -21,6 +23,7 @@ import {
   type SessionStatus,
   setClaudeSessionId,
   setTranscriptPath,
+  takeUndeliveredHandoffs,
   toTamError,
 } from "../core";
 
@@ -73,6 +76,29 @@ export const briefProvider: ContextProvider = (db, session, event) => {
   ].join("\n");
 };
 registerContextProvider(briefProvider);
+
+/**
+ * UserPromptSubmit: deliver results from delegated child tasks, each exactly once. Never
+ * inserted mid-turn — only alongside the user's next prompt.
+ */
+export const handoffProvider: ContextProvider = (db, session, event) => {
+  if (event !== "UserPromptSubmit") return undefined;
+  const handoffs = takeUndeliveredHandoffs(db, session.taskId);
+  if (handoffs.length === 0) return undefined;
+  const lines = handoffs.map((h) => formatHandoff(h, findTask(db, h.childTaskId)?.title));
+  const branches = [...new Set(handoffs.map((h) => h.gitBranch).filter(Boolean))];
+  return [
+    `[tam] ${handoffs.length === 1 ? "A delegated child task has" : `${handoffs.length} delegated child tasks have`} reported back:`,
+    ...lines,
+    branches.length
+      ? `Their work is on ${branches.map((b) => `\`${b}\``).join(", ")}, not merged. Review it, and merge only if the user agrees.`
+      : "",
+    "Take these results into account in your reply.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+};
+registerContextProvider(handoffProvider);
 
 /** Session status implied by a Notification. */
 export function notificationStatus(input: HookInput): SessionStatus | undefined {
