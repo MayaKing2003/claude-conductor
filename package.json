@@ -16,7 +16,8 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "test": "vitest run",
-    "check": "npm run lint && npm run typecheck && npm test"
+    "check": "npm run lint && npm run typecheck && npm test",
+    "coverage": "vitest run --coverage --coverage.include=src/core/**"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -32,6 +33,7 @@
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
+    "@vitest/coverage-v8": "^5.1.0",
     "ink-testing-library": "^4.0.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.0"

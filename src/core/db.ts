@@ -50,21 +50,21 @@ export function openDb(path: string): Db {
 }
 
 /** Apply any migrations past the DB's `user_version`, each in its own transaction. */
-export function migrate(db: Db): void {
+export function migrate(db: Db, migrations: readonly string[] = MIGRATIONS): void {
   const current = db.pragma("user_version", { simple: true }) as number;
-  if (current > MIGRATIONS.length) {
+  if (current > migrations.length) {
     throw new Error(
-      `database schema v${current} is newer than this tam (v${MIGRATIONS.length}); upgrade tam`,
+      `database schema v${current} is newer than this tam (v${migrations.length}); upgrade tam`,
     );
   }
-  for (let v = current; v < MIGRATIONS.length; v++) {
+  for (let v = current; v < migrations.length; v++) {
     // BEGIN IMMEDIATE takes the write lock up front, so two processes opening a fresh
     // DB at the same time serialize here instead of both applying the migration.
     db.exec("BEGIN IMMEDIATE");
     try {
       const now = db.pragma("user_version", { simple: true }) as number;
       if (now === v) {
-        db.exec(MIGRATIONS[v] as string);
+        db.exec(migrations[v] as string);
         db.pragma(`user_version = ${v + 1}`);
       }
       db.exec("COMMIT");
