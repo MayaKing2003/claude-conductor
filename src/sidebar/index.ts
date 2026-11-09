@@ -6,10 +6,10 @@ import {
   ensureWorkspace,
   mainRepoRoot,
   openDb,
+  openTask,
   paneInView,
   reconcileSessions,
   resolveDbPath,
-  switchToTask,
   workspaceName,
 } from "../core";
 import { App } from "./App";
@@ -45,7 +45,7 @@ export async function runSidebar(): Promise<void> {
     }
   };
   const open = (taskId: number) => {
-    switchToTask(db, taskId, { root, dbPath, start: true });
+    openTask(db, taskId, { root, dbPath, start: "resume" });
   };
 
   const app = render(createElement(App, { title: `tam · ${basename(root)}`, load, inView, open }));

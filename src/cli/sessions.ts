@@ -6,8 +6,9 @@ import {
   launchSession,
   listSessions,
   mainRepoRoot,
+  openTask,
   resolveDbPath,
-  switchToTask,
+  startTask,
 } from "../core";
 import { action, parseId } from "./output";
 
@@ -36,16 +37,43 @@ export function registerSessionCommands(program: Command): void {
   program
     .command("switch <task>")
     .description("Bring a task's agent into view in the workspace")
-    .option("-s, --start", "start a session if the task has none")
+    .option("-s, --start", "if it has no session, resume its last conversation or start one")
     .action(function (this: Command, taskArg: string, opts: { start?: boolean }) {
       return action(
         ({ db }) =>
-          switchToTask(db, parseId(taskArg), {
+          openTask(db, parseId(taskArg), {
             root: mainRepoRoot(process.cwd()),
             dbPath: resolveDbPath(),
-            start: opts.start,
+            start: opts.start ? "resume" : undefined,
           }),
-        (s) => `Showing task #${s.taskId} (pane ${s.tmuxPane})`,
+        (r) => `Showing task #${r.session.taskId} (pane ${r.session.tmuxPane})`,
+      ).call(this);
+    });
+
+  program
+    .command("resume <task>")
+    .description(
+      "Continue a task: resume its last conversation (or start fresh from its saved brief), and show it",
+    )
+    .option("-n, --new", "start a new conversation seeded with the task brief")
+    .action(function (this: Command, taskArg: string, opts: { new?: boolean }) {
+      return action(
+        ({ db }) => {
+          const taskId = parseId(taskArg);
+          const ctx = { root: mainRepoRoot(process.cwd()), dbPath: resolveDbPath() };
+          if (opts.new) {
+            const { session } = startTask(db, taskId, { ...ctx, mode: "new" });
+            openTask(db, taskId, ctx);
+            return { session, launched: true, resumed: false };
+          }
+          return openTask(db, taskId, { ...ctx, start: "resume" });
+        },
+        (r) =>
+          !r.launched
+            ? `Task #${r.session.taskId} already has a live session; showing it`
+            : r.resumed
+              ? `Resumed task #${r.session.taskId}'s last conversation (pane ${r.session.tmuxPane})`
+              : `Started task #${r.session.taskId} fresh from its saved brief (pane ${r.session.tmuxPane})`,
       ).call(this);
     });
 

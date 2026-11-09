@@ -20,6 +20,7 @@ import {
   type Session,
   type SessionStatus,
   setClaudeSessionId,
+  setTranscriptPath,
   toTamError,
 } from "../core";
 
@@ -119,8 +120,11 @@ export function handleHook(
   const session = findSession(db, sessionId);
   if (!session || session.status === "stopped") return undefined; // stale or unknown launch
 
-  if (event === "SessionStart" && input.session_id) {
-    setClaudeSessionId(db, session.id, input.session_id);
+  if (event === "SessionStart" || event === "UserPromptSubmit") {
+    if (input.session_id) setClaudeSessionId(db, session.id, input.session_id);
+    if (typeof input.transcript_path === "string") {
+      setTranscriptPath(db, session.id, input.transcript_path);
+    }
   }
   if (event === "SessionEnd") {
     endSession(db, session.id, input.reason ? `session end: ${input.reason}` : "session end");

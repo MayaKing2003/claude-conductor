@@ -2,7 +2,13 @@
 import type { Db } from "./db";
 import { TamError } from "./errors";
 import { launchSession } from "./launch";
-import { endSession, findSession, getActiveSession, listSessions } from "./sessions";
+import {
+  endSession,
+  findResumableConversation,
+  findSession,
+  getActiveSession,
+  listSessions,
+} from "./sessions";
 import { getTask } from "./tasks";
 import { livePaneIds, tmuxServerRunning } from "./tmux";
 import type { Session } from "./types";
@@ -11,12 +17,40 @@ import { ensureWorkspace, showPane } from "./workspace";
 export interface SwitchOptions {
   root: string;
   dbPath: string;
-  /** Start a session if the task has none. */
-  start?: boolean;
+  /**
+   * If the task has no live session: "resume" continues its previous conversation when one
+   * exists (else starts fresh), "new" always starts fresh. Omitted: fail instead.
+   */
+  start?: StartMode;
 }
 
-/** Show the task's live agent on the right of "main"; returns its session. */
-export function switchToTask(db: Db, taskId: number, opts: SwitchOptions): Session {
+export type StartMode = "resume" | "new";
+
+export interface OpenResult {
+  session: Session;
+  /** True if a session was launched, false if an existing one was shown. */
+  launched: boolean;
+  /** True if the launch continued a previous conversation. */
+  resumed: boolean;
+}
+
+/** Launch a session for a task: continue its last conversation (resume) or start fresh. */
+export function startTask(
+  db: Db,
+  taskId: number,
+  opts: { root: string; dbPath: string; mode: StartMode },
+): { session: Session; resumed: boolean } {
+  const previous = opts.mode === "resume" ? findResumableConversation(db, taskId) : undefined;
+  const { session } = launchSession(db, taskId, {
+    root: opts.root,
+    dbPath: opts.dbPath,
+    resumeClaudeSessionId: previous,
+  });
+  return { session, resumed: previous !== undefined };
+}
+
+/** Show the task's live agent on the right of "main", launching one if asked. */
+export function openTask(db: Db, taskId: number, opts: SwitchOptions): OpenResult {
   const task = getTask(db, taskId);
   let session = getActiveSession(db, task.id);
   // A live session whose pane is gone is really stopped.
@@ -24,6 +58,8 @@ export function switchToTask(db: Db, taskId: number, opts: SwitchOptions): Sessi
     endSession(db, session.id, "pane gone");
     session = undefined;
   }
+  let launched = false;
+  let resumed = false;
   if (!session) {
     if (!opts.start) {
       throw new TamError(
@@ -32,7 +68,8 @@ export function switchToTask(db: Db, taskId: number, opts: SwitchOptions): Sessi
         `start one with \`tam start ${task.id}\``,
       );
     }
-    session = launchSession(db, task.id, { root: opts.root, dbPath: opts.dbPath }).session;
+    ({ session, resumed } = startTask(db, task.id, { ...opts, mode: opts.start }));
+    launched = true;
   }
   const name = ensureWorkspace(opts.root);
   showPane(name, session.tmuxPane as string, (out) => {
@@ -40,7 +77,7 @@ export function switchToTask(db: Db, taskId: number, opts: SwitchOptions): Sessi
     const s = findSession(db, out.sessionId);
     return s ? `a${s.taskId}` : "agent";
   });
-  return session;
+  return { session, launched, resumed };
 }
 
 /**

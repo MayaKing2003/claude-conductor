@@ -1,5 +1,6 @@
 // Agent sessions. Each row is one launch of an agent for a task.
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import type { Db } from "./db";
 import { TamError } from "./errors";
 import { NOW, notFound, sqliteCode } from "./sql";
@@ -10,6 +11,7 @@ interface SessionRow {
   id: string;
   task_id: number;
   claude_session_id: string;
+  transcript_path: string | null;
   tmux_pane: string | null;
   cwd: string;
   status: SessionStatus;
@@ -23,6 +25,7 @@ const toSession = (r: SessionRow): Session => ({
   id: r.id,
   taskId: r.task_id,
   claudeSessionId: r.claude_session_id,
+  transcriptPath: r.transcript_path,
   tmuxPane: r.tmux_pane,
   cwd: r.cwd,
   status: r.status,
@@ -159,4 +162,21 @@ export function setClaudeSessionId(db: Db, id: string, claudeSessionId: string):
   db.prepare(
     `UPDATE sessions SET claude_session_id = ?, updated_at = ${NOW} WHERE id = ? AND claude_session_id <> ?`,
   ).run(claudeSessionId, id, claudeSessionId);
+}
+
+export function setTranscriptPath(db: Db, id: string, path: string): void {
+  db.prepare(
+    `UPDATE sessions SET transcript_path = ?, updated_at = ${NOW}
+     WHERE id = ? AND transcript_path IS NOT ?`,
+  ).run(path, id, path);
+}
+
+/** Claude session id of the task's latest conversation that still exists on disk. */
+export function findResumableConversation(db: Db, taskId: number): string | undefined {
+  const rows = db
+    .prepare(
+      "SELECT * FROM sessions WHERE task_id = ? AND transcript_path IS NOT NULL ORDER BY started_at DESC, rowid DESC",
+    )
+    .all(taskId) as SessionRow[];
+  return rows.find((r) => r.transcript_path && existsSync(r.transcript_path))?.claude_session_id;
 }

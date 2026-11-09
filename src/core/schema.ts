@@ -98,4 +98,6 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX handoffs_parent_undelivered ON handoffs(parent_task_id) WHERE delivered_at IS NULL;
   `,
+  // 2: where Claude Code keeps the conversation, so resume can tell if it exists
+  `ALTER TABLE sessions ADD COLUMN transcript_path TEXT;`,
 ];

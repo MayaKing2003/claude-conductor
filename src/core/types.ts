@@ -97,6 +97,7 @@ export interface Session {
   id: string;
   taskId: number;
   claudeSessionId: string;
+  transcriptPath: string | null;
   tmuxPane: string | null;
   cwd: string;
   status: SessionStatus;
