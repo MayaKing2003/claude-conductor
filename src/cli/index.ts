@@ -1,6 +1,7 @@
 // `tam` command-line interface.
 import { Command } from "commander";
 import { VERSION } from "../core/index";
+import { registerHookCommand } from "./hook";
 import { registerSessionCommands } from "./sessions";
 import { registerTaskCommands } from "./tasks";
 
@@ -12,6 +13,7 @@ export function buildProgram(): Command {
     .option("--json", "machine-readable output (errors too)");
   registerTaskCommands(program);
   registerSessionCommands(program);
+  registerHookCommand(program);
   return program;
 }
 

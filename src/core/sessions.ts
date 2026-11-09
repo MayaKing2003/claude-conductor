@@ -153,3 +153,10 @@ export function endSession(db: Db, id: string, exitReason: string | null): boole
     .run(exitReason, id);
   return r.changes > 0;
 }
+
+/** Claude Code's session id can change mid-launch (e.g. after /clear); keep it current. */
+export function setClaudeSessionId(db: Db, id: string, claudeSessionId: string): void {
+  db.prepare(
+    `UPDATE sessions SET claude_session_id = ?, updated_at = ${NOW} WHERE id = ? AND claude_session_id <> ?`,
+  ).run(claudeSessionId, id, claudeSessionId);
+}

@@ -33,9 +33,11 @@ export function runTam(
   cwd: string,
   args: string[],
   env: Record<string, string> = {},
+  input?: string,
 ): { code: number; stdout: string; stderr: string } {
   const r = spawnSync(process.execPath, [TAM_BIN, ...args], {
     cwd,
+    input,
     encoding: "utf8",
     env: { ...process.env, ...env },
   });

@@ -30,6 +30,7 @@ export const HOOK_EVENTS = [
   "UserPromptSubmit",
   "PreToolUse",
   "PostToolUse",
+  "PermissionRequest",
   "Notification",
   "Stop",
   "SessionEnd",
