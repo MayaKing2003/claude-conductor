@@ -27,8 +27,8 @@ echo "Demo repo ready: $DIR"
 $TAM list
 cat <<MSG
 
-Next:
+Next (run \`npm link\` in claude-conductor once, so \`tam\` works inside tmux panes too):
   cd $DIR
   export TAM_AGENT_CMD="claude --permission-mode default"   # so permission prompts show "needs you"
-  node $(cd "$(dirname "$0")/.." && pwd)/bin/tam.mjs ui
+  tam ui
 MSG

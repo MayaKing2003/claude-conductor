@@ -20,7 +20,7 @@ Requires Node 22+, git, tmux, and Claude Code.
 ```bash
 git clone https://github.com/MayaKing2003/claude-conductor && cd claude-conductor
 npm install
-alias tam="node $PWD/bin/tam.mjs"
+npm link                              # puts `tam` on your PATH (new shells and tmux panes too)
 
 cd ~/your-project                     # any git repo
 tam goal add "Ship OAuth login"

@@ -7,11 +7,15 @@ parent's next prompt, with nothing copied by hand.
 ## Setup (before recording)
 
 ```bash
+npm install && npm link                # once, in claude-conductor: puts `tam` on PATH
 demo/setup-demo.sh ~/tam-demo          # sandbox repo: calc.mjs + goal + 2 tasks
 cd ~/tam-demo
 export TAM_AGENT_CMD="claude --permission-mode default"   # so permission prompts appear
-node <path-to-claude-conductor>/bin/tam.mjs ui
+tam ui
 ```
+
+Use `npm link`, not a shell alias: the shells inside the workspace's panes are new
+shells, so an alias defined outside tmux isn't there when you run `tam resume` (step 6).
 
 Use a wide terminal (≥140 columns). The first time Claude opens the sandbox it asks
 whether to trust the folder: answer yes before you start recording, or cut it out.
