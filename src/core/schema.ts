@@ -1,0 +1,99 @@
+// SQLite schema, applied as ordered migrations tracked by `PRAGMA user_version`.
+// Append new migrations to the end; never edit one that has shipped.
+
+const now = "(strftime('%Y-%m-%dT%H:%M:%fZ','now'))";
+
+export const TASK_LIFECYCLES = ["open", "closed", "archived"] as const;
+export const SESSION_STATUSES = [
+  "starting",
+  "working",
+  "waiting",
+  "idle",
+  "stopped",
+  "unknown",
+] as const;
+export const HANDOFF_OUTCOMES = ["completed", "blocked", "failed"] as const;
+export const CHECKPOINT_KINDS = ["manual", "auto"] as const;
+
+const list = (values: readonly string[]) => values.map((v) => `'${v}'`).join(", ");
+
+export const MIGRATIONS: readonly string[] = [
+  // 1: initial schema
+  `
+  CREATE TABLE goals (
+    id          INTEGER PRIMARY KEY,
+    title       TEXT NOT NULL CHECK (length(trim(title)) > 0),
+    created_at  TEXT NOT NULL DEFAULT ${now}
+  );
+
+  CREATE TABLE tasks (
+    id              INTEGER PRIMARY KEY,
+    goal_id         INTEGER NOT NULL REFERENCES goals(id) ON DELETE RESTRICT,
+    parent_task_id  INTEGER REFERENCES tasks(id) ON DELETE RESTRICT,
+    title           TEXT NOT NULL CHECK (length(trim(title)) > 0),
+    instructions    TEXT NOT NULL DEFAULT '',
+    lifecycle       TEXT NOT NULL DEFAULT 'open' CHECK (lifecycle IN (${list(TASK_LIFECYCLES)})),
+    branch          TEXT,
+    worktree_path   TEXT,
+    base_ref        TEXT,
+    created_at      TEXT NOT NULL DEFAULT ${now},
+    updated_at      TEXT NOT NULL DEFAULT ${now}
+  );
+  CREATE INDEX tasks_goal ON tasks(goal_id);
+  CREATE INDEX tasks_parent ON tasks(parent_task_id);
+
+  -- id is the Claude Code session id (we pass it via --session-id at launch).
+  -- launch_id distinguishes launches so events from stale processes can be ignored.
+  CREATE TABLE sessions (
+    id           TEXT PRIMARY KEY,
+    task_id      INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    launch_id    TEXT NOT NULL,
+    tmux_pane    TEXT,
+    cwd          TEXT NOT NULL,
+    status       TEXT NOT NULL DEFAULT 'starting' CHECK (status IN (${list(SESSION_STATUSES)})),
+    exit_reason  TEXT,
+    started_at   TEXT NOT NULL DEFAULT ${now},
+    updated_at   TEXT NOT NULL DEFAULT ${now},
+    ended_at     TEXT
+  );
+  -- At most one live (not stopped) session per task.
+  CREATE UNIQUE INDEX sessions_one_active_per_task ON sessions(task_id) WHERE status <> 'stopped';
+
+  -- List columns hold JSON arrays. Checkpoints are immutable once written.
+  CREATE TABLE checkpoints (
+    id            INTEGER PRIMARY KEY,
+    task_id       INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    session_id    TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+    kind          TEXT NOT NULL DEFAULT 'manual' CHECK (kind IN (${list(CHECKPOINT_KINDS)})),
+    completed     TEXT NOT NULL DEFAULT '[]' CHECK (json_type(completed) = 'array'),
+    decisions     TEXT NOT NULL DEFAULT '[]' CHECK (json_type(decisions) = 'array'),
+    verification  TEXT NOT NULL DEFAULT '[]' CHECK (json_type(verification) = 'array'),
+    blockers      TEXT NOT NULL DEFAULT '[]' CHECK (json_type(blockers) = 'array'),
+    next_steps    TEXT NOT NULL DEFAULT '[]' CHECK (json_type(next_steps) = 'array'),
+    notes         TEXT,
+    git_branch    TEXT,
+    git_commit    TEXT,
+    git_dirty     INTEGER CHECK (git_dirty IN (0, 1)),
+    created_at    TEXT NOT NULL DEFAULT ${now}
+  );
+  CREATE INDEX checkpoints_task ON checkpoints(task_id, id);
+  CREATE TRIGGER checkpoints_immutable BEFORE UPDATE ON checkpoints
+  BEGIN
+    SELECT RAISE(ABORT, 'checkpoints are immutable');
+  END;
+
+  CREATE TABLE handoffs (
+    id              INTEGER PRIMARY KEY,
+    child_task_id   INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    parent_task_id  INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    outcome         TEXT NOT NULL CHECK (outcome IN (${list(HANDOFF_OUTCOMES)})),
+    summary         TEXT NOT NULL CHECK (length(trim(summary)) > 0),
+    checkpoint_id   INTEGER REFERENCES checkpoints(id) ON DELETE SET NULL,
+    git_branch      TEXT,
+    git_commit      TEXT,
+    delivered_at    TEXT,
+    created_at      TEXT NOT NULL DEFAULT ${now}
+  );
+  CREATE INDEX handoffs_parent_undelivered ON handoffs(parent_task_id) WHERE delivered_at IS NULL;
+  `,
+];

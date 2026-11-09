@@ -19,11 +19,13 @@
     "check": "npm run lint && npm run typecheck && npm test"
   },
   "dependencies": {
+    "better-sqlite3": "^13.0.3",
     "commander": "^15.1.0",
     "tsx": "^4.23.15"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.6",
+    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.6",
     "typescript": "^7.0.2",
     "vitest": "^5.1.0"
