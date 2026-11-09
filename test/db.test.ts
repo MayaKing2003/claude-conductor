@@ -75,8 +75,10 @@ describe("schema constraints", () => {
     );
   const addSession = (id: string, task: number, status = "starting") =>
     db
-      .prepare("INSERT INTO sessions (id, task_id, launch_id, cwd, status) VALUES (?, ?, ?, ?, ?)")
-      .run(id, task, `launch-${id}`, "/tmp", status);
+      .prepare(
+        "INSERT INTO sessions (id, task_id, claude_session_id, cwd, status) VALUES (?, ?, ?, ?, ?)",
+      )
+      .run(id, task, `claude-${id}`, "/tmp", status);
 
   beforeEach(() => {
     db = openDb(":memory:");

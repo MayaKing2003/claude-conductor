@@ -42,20 +42,22 @@ export const MIGRATIONS: readonly string[] = [
   CREATE INDEX tasks_goal ON tasks(goal_id);
   CREATE INDEX tasks_parent ON tasks(parent_task_id);
 
-  -- id is the Claude Code session id (we pass it via --session-id at launch).
-  -- launch_id distinguishes launches so events from stale processes can be ignored.
+  -- One row per launch. id is our launch id (passed to the agent as TAM_SESSION_ID), so hook
+  -- events from a stale process only ever touch their own, already-stopped row.
+  -- claude_session_id is Claude Code's id; a resumed launch reuses it in a new row.
   CREATE TABLE sessions (
-    id           TEXT PRIMARY KEY,
-    task_id      INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-    launch_id    TEXT NOT NULL,
-    tmux_pane    TEXT,
-    cwd          TEXT NOT NULL,
-    status       TEXT NOT NULL DEFAULT 'starting' CHECK (status IN (${list(SESSION_STATUSES)})),
-    exit_reason  TEXT,
-    started_at   TEXT NOT NULL DEFAULT ${now},
-    updated_at   TEXT NOT NULL DEFAULT ${now},
-    ended_at     TEXT
+    id                 TEXT PRIMARY KEY,
+    task_id            INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    claude_session_id  TEXT NOT NULL,
+    tmux_pane          TEXT,
+    cwd                TEXT NOT NULL,
+    status             TEXT NOT NULL DEFAULT 'starting' CHECK (status IN (${list(SESSION_STATUSES)})),
+    exit_reason        TEXT,
+    started_at         TEXT NOT NULL DEFAULT ${now},
+    updated_at         TEXT NOT NULL DEFAULT ${now},
+    ended_at           TEXT
   );
+  CREATE INDEX sessions_claude ON sessions(claude_session_id);
   -- At most one live (not stopped) session per task.
   CREATE UNIQUE INDEX sessions_one_active_per_task ON sessions(task_id) WHERE status <> 'stopped';
 

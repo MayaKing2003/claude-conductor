@@ -1,0 +1,155 @@
+// Agent sessions. Each row is one launch of an agent for a task.
+import { randomUUID } from "node:crypto";
+import type { Db } from "./db";
+import { TamError } from "./errors";
+import { NOW, notFound, sqliteCode } from "./sql";
+import { getTask } from "./tasks";
+import type { Session, SessionStatus } from "./types";
+
+interface SessionRow {
+  id: string;
+  task_id: number;
+  claude_session_id: string;
+  tmux_pane: string | null;
+  cwd: string;
+  status: SessionStatus;
+  exit_reason: string | null;
+  started_at: string;
+  updated_at: string;
+  ended_at: string | null;
+}
+
+const toSession = (r: SessionRow): Session => ({
+  id: r.id,
+  taskId: r.task_id,
+  claudeSessionId: r.claude_session_id,
+  tmuxPane: r.tmux_pane,
+  cwd: r.cwd,
+  status: r.status,
+  exitReason: r.exit_reason,
+  startedAt: r.started_at,
+  updatedAt: r.updated_at,
+  endedAt: r.ended_at,
+});
+
+export interface StartSessionInput {
+  taskId: number;
+  cwd: string;
+  /** Pass the previous session's id to resume it; omitted → a fresh Claude session id. */
+  claudeSessionId?: string;
+  tmuxPane?: string;
+}
+
+/**
+ * Reserve a session record before any external resource (pane, process) is created.
+ * Fails with CONFLICT if the task already has a live session.
+ */
+export function startSession(db: Db, input: StartSessionInput): Session {
+  return db.transaction(() => {
+    const task = getTask(db, input.taskId);
+    if (task.lifecycle !== "open") {
+      throw new TamError(
+        "NOT_OPEN",
+        `task ${task.id} is ${task.lifecycle}`,
+        `reopen it with \`tam task reopen ${task.id}\``,
+      );
+    }
+    try {
+      const row = db
+        .prepare(
+          "INSERT INTO sessions (id, task_id, claude_session_id, tmux_pane, cwd) VALUES (?, ?, ?, ?, ?) RETURNING *",
+        )
+        .get(
+          randomUUID(),
+          task.id,
+          input.claudeSessionId ?? randomUUID(),
+          input.tmuxPane ?? null,
+          input.cwd,
+        ) as SessionRow;
+      return toSession(row);
+    } catch (err) {
+      if (sqliteCode(err) === "SQLITE_CONSTRAINT_UNIQUE") {
+        const live = getActiveSession(db, task.id);
+        throw new TamError(
+          "CONFLICT",
+          `task ${task.id} already has a live session${live ? ` (${live.id}, ${live.status})` : ""}`,
+          "switch to it, or stop it before starting another",
+        );
+      }
+      throw err;
+    }
+  })();
+}
+
+export function findSession(db: Db, id: string): Session | undefined {
+  const row = db.prepare("SELECT * FROM sessions WHERE id = ?").get(id) as SessionRow | undefined;
+  return row && toSession(row);
+}
+
+export function getSession(db: Db, id: string): Session {
+  const s = findSession(db, id);
+  if (!s) throw notFound("session", id);
+  return s;
+}
+
+/** The task's live (not stopped) session, if any. */
+export function getActiveSession(db: Db, taskId: number): Session | undefined {
+  const row = db
+    .prepare("SELECT * FROM sessions WHERE task_id = ? AND status <> 'stopped'")
+    .get(taskId) as SessionRow | undefined;
+  return row && toSession(row);
+}
+
+/** Most recent session for a task (live or not), e.g. to resume it. */
+export function getLatestSession(db: Db, taskId: number): Session | undefined {
+  const row = db
+    .prepare(
+      "SELECT * FROM sessions WHERE task_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1",
+    )
+    .get(taskId) as SessionRow | undefined;
+  return row && toSession(row);
+}
+
+export function listSessions(db: Db, filter: { taskId?: number; live?: boolean } = {}): Session[] {
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (filter.taskId !== undefined) {
+    where.push("task_id = ?");
+    params.push(filter.taskId);
+  }
+  if (filter.live) where.push("status <> 'stopped'");
+  const sql = `SELECT * FROM sessions ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY started_at, rowid`;
+  return (db.prepare(sql).all(...params) as SessionRow[]).map(toSession);
+}
+
+export function setSessionPane(db: Db, id: string, tmuxPane: string): void {
+  const r = db
+    .prepare(`UPDATE sessions SET tmux_pane = ?, updated_at = ${NOW} WHERE id = ?`)
+    .run(tmuxPane, id);
+  if (r.changes === 0) throw notFound("session", id);
+}
+
+/**
+ * Record a status reported by a hook. A stopped session never changes again, so late
+ * events from a dead or replaced process are ignored. Returns whether it was applied.
+ */
+export function recordSessionStatus(db: Db, id: string, status: SessionStatus): boolean {
+  if (status === "stopped") return endSession(db, id, null);
+  const r = db
+    .prepare(
+      `UPDATE sessions SET status = ?, updated_at = ${NOW} WHERE id = ? AND status <> 'stopped'`,
+    )
+    .run(status, id);
+  return r.changes > 0;
+}
+
+/** Mark a session stopped. Returns false if it was already stopped (or doesn't exist). */
+export function endSession(db: Db, id: string, exitReason: string | null): boolean {
+  const r = db
+    .prepare(
+      `UPDATE sessions SET status = 'stopped', exit_reason = ?, ended_at = ${NOW}, updated_at = ${NOW}
+       WHERE id = ? AND status <> 'stopped'`,
+    )
+    .run(exitReason, id);
+  return r.changes > 0;
+}

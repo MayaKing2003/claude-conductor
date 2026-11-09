@@ -1,7 +1,14 @@
 // Core library: database access, task/session operations, worktrees, context briefs.
-// Shared by the CLI, hook handlers, MCP server, and sidebar.
+// Shared by the CLI, hook handlers, MCP server, and sidebar. Every operation takes the
+// open Db as its first argument and throws TamError on failure.
 
 export const VERSION = "0.1.0";
 
+export * from "./checkpoints";
 export { type Db, migrate, openDb, openRepoDb, resolveDbPath } from "./db";
+export * from "./errors";
+export * from "./handoffs";
 export * from "./schema";
+export * from "./sessions";
+export * from "./tasks";
+export * from "./types";
