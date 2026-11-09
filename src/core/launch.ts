@@ -16,7 +16,7 @@ import type { Db } from "./db";
 import { TamError } from "./errors";
 import { endSession, setSessionPane, startSession } from "./sessions";
 import { getTask } from "./tasks";
-import { ensureSession, newHiddenPane, shQuote, workspaceName } from "./tmux";
+import { ensureSession, newHiddenPane, setPaneRole, shQuote, workspaceName } from "./tmux";
 import type { Session, Task } from "./types";
 
 /** Absolute path to the `tam` entry point, for hook and MCP commands. */
@@ -147,6 +147,7 @@ export function launchSession(db: Db, taskId: number, opts: LaunchOptions): Laun
       command,
       env,
     });
+    setPaneRole(paneId, "agent", session.id);
     setSessionPane(db, session.id, paneId);
     return { session: { ...session, tmuxPane: paneId }, tmuxSession, paneId, configDir };
   } catch (err) {

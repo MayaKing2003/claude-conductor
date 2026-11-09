@@ -14,3 +14,4 @@ export * from "./sessions";
 export * from "./tasks";
 export * from "./tmux";
 export * from "./types";
+export * from "./workspace";

@@ -83,6 +83,12 @@ export function newHiddenPane(o: NewPaneOptions): string {
   ).trim();
 }
 
+/** Tag a pane with its tam role (and agent session id) via pane options. */
+export function setPaneRole(paneId: string, role: string, sessionId?: string): void {
+  tmux("set-option", "-p", "-t", paneId, "@tam_role", role);
+  if (sessionId) tmux("set-option", "-p", "-t", paneId, "@tam_session", sessionId);
+}
+
 /** Pane ids that currently exist on the tmux server. */
 export function livePaneIds(): Set<string> {
   try {
