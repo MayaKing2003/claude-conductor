@@ -18,3 +18,4 @@ export * from "./tasks";
 export * from "./tmux";
 export * from "./types";
 export * from "./workspace";
+export * from "./worktree";
