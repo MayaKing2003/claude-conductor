@@ -101,6 +101,8 @@ export interface Session {
   tmuxPane: string | null;
   cwd: string;
   status: SessionStatus;
+  /** When `status` last changed (set on start and on every real status change). */
+  statusChangedAt: string;
   exitReason: string | null;
   startedAt: string;
   updatedAt: string;

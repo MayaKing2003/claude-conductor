@@ -100,4 +100,12 @@ export const MIGRATIONS: readonly string[] = [
   `,
   // 2: where Claude Code keeps the conversation, so resume can tell if it exists
   `ALTER TABLE sessions ADD COLUMN transcript_path TEXT;`,
+  // 3: indexes for per-task lookups (the sidebar polls these), and when the status last
+  // changed, so "needs you for 4m" is honest
+  `
+  CREATE INDEX sessions_task ON sessions(task_id, started_at);
+  CREATE INDEX handoffs_child ON handoffs(child_task_id);
+  ALTER TABLE sessions ADD COLUMN status_changed_at TEXT;
+  UPDATE sessions SET status_changed_at = updated_at;
+  `,
 ];

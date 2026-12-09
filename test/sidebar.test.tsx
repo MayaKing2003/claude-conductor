@@ -102,6 +102,7 @@ describe("<App>", () => {
     nextStep: null,
     sessionCount: status ? 1 : 0,
     since: null,
+    statusSince: null,
     checkpointAt: null,
     unreadHandoffs: 0,
   });
@@ -165,11 +166,10 @@ describe("<App>", () => {
     const { stdin, lastFrame } = render(<App title="t" load={load} open={() => {}} />);
     await tick();
     expect(lastFrame()).not.toContain("task 4");
-    expect(lastFrame()).toMatch(/a +show all/);
+    expect(lastFrame()).toMatch(/│ t +active │/);
     stdin.write("a");
     await tick();
     expect(lastFrame()).toMatch(/#4 task 4.*✓ done/);
-    expect(lastFrame()).toMatch(/a +active only/);
     expect(lastFrame()).toMatch(/│ t +all tasks │/);
     stdin.write("a");
     await tick();
@@ -208,15 +208,16 @@ describe("<App>", () => {
       task: { id: 1, title: "task 1", lifecycle: "open", branch: "tam/1-x" } as any,
       sessionCount: 3,
       since: new Date(Date.now() - 12 * 60_000).toISOString(),
+      statusSince: new Date(Date.now() - 3 * 60_000).toISOString(),
       checkpointAt: new Date(Date.now() - 5 * 60_000).toISOString(),
       unreadHandoffs: 2,
     } as Row;
     const f = render(<App title="t" load={() => [r]} open={() => {}} />).lastFrame() ?? "";
-    expect(f).toContain("○ idle · agent up 12m");
+    expect(f).toContain("○ idle for 3m · up 12m");
     expect(f).toContain("3 sessions · saved 5m ago");
     expect(f).toContain("⎇ tam/1-x");
     expect(f).toContain("↩ 2 subtask results waiting");
-    expect(f).toMatch(/⏎ open +a +show all +↑↓ *$/m);
+    expect(f).toMatch(/⏎ open +\/ find +\? keys *$/m);
   });
 
   it("shows open errors instead of crashing", async () => {

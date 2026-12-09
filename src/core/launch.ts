@@ -9,7 +9,7 @@
 // The agent's environment carries TAM_TASK_ID / TAM_SESSION_ID / TAM_DB, which hooks and
 // the MCP server (child processes of the agent) inherit.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Db } from "./db";
@@ -48,6 +48,41 @@ export function mainRepoRoot(cwd: string): string {
   } catch {
     throw new TamError("NOT_A_REPO", `not inside a git repository: ${cwd}`);
   }
+}
+
+/** Where a launch's hook settings and MCP config live: `<db dir>/launch/<session id>`. */
+export function launchConfigDir(dbPath: string, sessionId: string): string {
+  return join(dirname(dbPath), "launch", sessionId);
+}
+
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Delete a session's launch config (it's only needed while the agent runs). */
+export function removeLaunchConfig(dbPath: string, sessionId: string): void {
+  if (!SESSION_ID.test(sessionId)) return; // never build a path from anything else
+  rmSync(launchConfigDir(dbPath, sessionId), { recursive: true, force: true });
+}
+
+/**
+ * Delete launch configs whose session has ended or no longer exists. Returns how many.
+ * Live sessions keep theirs: Claude Code reads them on resume and /clear.
+ */
+export function pruneLaunchConfigs(db: Db, dbPath: string): number {
+  const dir = join(dirname(dbPath), "launch");
+  if (!existsSync(dir)) return 0;
+  const live = new Set(
+    (db.prepare("SELECT id FROM sessions WHERE status <> 'stopped'").all() as { id: string }[]).map(
+      (r) => r.id,
+    ),
+  );
+  let removed = 0;
+  for (const name of readdirSync(dir)) {
+    if (SESSION_ID.test(name) && !live.has(name)) {
+      removeLaunchConfig(dbPath, name);
+      removed++;
+    }
+  }
+  return removed;
 }
 
 export function hookSettings(): object {
@@ -111,7 +146,7 @@ export function launchSession(db: Db, taskId: number, opts: LaunchOptions): Laun
       TAM_TASK_ID: String(task.id),
       TAM_SESSION_ID: session.id,
     };
-    const configDir = join(dirname(opts.dbPath), "launch", session.id);
+    const configDir = launchConfigDir(opts.dbPath, session.id);
     mkdirSync(configDir, { recursive: true });
     const settingsPath = join(configDir, "settings.json");
     const mcpPath = join(configDir, "mcp.json");

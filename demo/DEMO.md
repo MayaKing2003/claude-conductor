@@ -47,7 +47,6 @@ Working in the alpha:
   parent's next prompt
 
 Placeholders / not yet built:
-- No creating tasks from the sidebar
 - `tam done` doesn't yet require a recent checkpoint; there's no automatic Stop-hook snapshot
 - No `/checkpoint` slash command; ask the agent in words
 - Delegation: no 4-child limit, no clean-worktree enforcement, no conversation fork,

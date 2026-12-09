@@ -168,7 +168,7 @@ describe("findbugs: detail card durations", () => {
     // There's no record of when it became idle, so the card says how long the agent has run.
     const f = render(<App title="t" load={() => [r]} open={() => {}} />).lastFrame() ?? "";
     expect(f).not.toContain("idle for 1h");
-    expect(f).toContain("○ idle · agent up 1h");
+    expect(f).toContain("○ idle · up 1h");
   });
 });
 

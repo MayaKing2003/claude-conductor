@@ -15,6 +15,7 @@ interface SessionRow {
   tmux_pane: string | null;
   cwd: string;
   status: SessionStatus;
+  status_changed_at: string | null;
   exit_reason: string | null;
   started_at: string;
   updated_at: string;
@@ -29,6 +30,7 @@ const toSession = (r: SessionRow): Session => ({
   tmuxPane: r.tmux_pane,
   cwd: r.cwd,
   status: r.status,
+  statusChangedAt: r.status_changed_at ?? r.started_at,
   exitReason: r.exit_reason,
   startedAt: r.started_at,
   updatedAt: r.updated_at,
@@ -60,7 +62,8 @@ export function startSession(db: Db, input: StartSessionInput): Session {
     try {
       const row = db
         .prepare(
-          "INSERT INTO sessions (id, task_id, claude_session_id, tmux_pane, cwd) VALUES (?, ?, ?, ?, ?) RETURNING *",
+          `INSERT INTO sessions (id, task_id, claude_session_id, tmux_pane, cwd, status_changed_at)
+           VALUES (?, ?, ?, ?, ?, ${NOW}) RETURNING *`,
         )
         .get(
           randomUUID(),
@@ -140,9 +143,12 @@ export function recordSessionStatus(db: Db, id: string, status: SessionStatus): 
   if (status === "stopped") return endSession(db, id, null);
   const r = db
     .prepare(
-      `UPDATE sessions SET status = ?, updated_at = ${NOW} WHERE id = ? AND status <> 'stopped'`,
+      `UPDATE sessions SET
+         status_changed_at = CASE WHEN status = ? THEN status_changed_at ELSE ${NOW} END,
+         status = ?, updated_at = ${NOW}
+       WHERE id = ? AND status <> 'stopped'`,
     )
-    .run(status, id);
+    .run(status, status, id);
   return r.changes > 0;
 }
 
@@ -150,7 +156,8 @@ export function recordSessionStatus(db: Db, id: string, status: SessionStatus): 
 export function endSession(db: Db, id: string, exitReason: string | null): boolean {
   const r = db
     .prepare(
-      `UPDATE sessions SET status = 'stopped', exit_reason = ?, ended_at = ${NOW}, updated_at = ${NOW}
+      `UPDATE sessions SET status = 'stopped', exit_reason = ?, ended_at = ${NOW}, updated_at = ${NOW},
+         status_changed_at = ${NOW}
        WHERE id = ? AND status <> 'stopped'`,
     )
     .run(exitReason, id);

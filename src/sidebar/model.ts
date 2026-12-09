@@ -2,17 +2,15 @@
 import {
   type Badge,
   type Db,
-  getActiveSession,
-  getLatestCheckpoint,
-  getLatestSession,
   listGoals,
-  listHandoffs,
+  listSessions,
   listTasks,
   type SessionStatus,
   statusBadge,
   type Task,
   type TaskLifecycle,
 } from "../core";
+import { parseJsonArray } from "../core/sql";
 
 export interface GoalRow {
   kind: "goal";
@@ -38,6 +36,8 @@ export interface TaskRow {
   sessionCount: number;
   /** When the live session started, or when the last one ended. */
   since: string | null;
+  /** When the live session entered its current status. */
+  statusSince: string | null;
   checkpointAt: string | null;
   /** Child handoffs the task's agent hasn't received yet. */
   unreadHandoffs: number;
@@ -49,34 +49,77 @@ export interface RowFilter {
   all?: boolean;
 }
 
-/** Goals with their tasks, children nested under parents, in display order. */
+interface TaskStats {
+  sessions: number;
+  lastEnded: string | null;
+}
+
+/**
+ * Goals with their tasks, children nested under parents, in display order. Runs a fixed
+ * number of queries however many tasks there are (the sidebar calls this on every change).
+ */
 export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
   const everything = listTasks(db, { lifecycles: ["open", "closed", "archived"] });
   const tasks = filter.all ? everything : everything.filter((t) => t.lifecycle === "open");
+  const live = new Map(listSessions(db, { live: true }).map((s) => [s.taskId, s]));
+  const stats = new Map(
+    (
+      db
+        .prepare(
+          "SELECT task_id, count(*) AS n, max(ended_at) AS last_ended FROM sessions GROUP BY task_id",
+        )
+        .all() as { task_id: number; n: number; last_ended: string | null }[]
+    ).map((r): [number, TaskStats] => [r.task_id, { sessions: r.n, lastEnded: r.last_ended }]),
+  );
+  const checkpoints = new Map(
+    (
+      db
+        .prepare(
+          `SELECT task_id, next_steps, created_at FROM checkpoints
+           WHERE id IN (SELECT max(id) FROM checkpoints GROUP BY task_id)`,
+        )
+        .all() as { task_id: number; next_steps: string; created_at: string }[]
+    ).map((r) => [r.task_id, { next: parseJsonArray(r.next_steps)[0] ?? null, at: r.created_at }]),
+  );
+  const unread = new Map(
+    (
+      db
+        .prepare(
+          "SELECT parent_task_id, count(*) AS n FROM handoffs WHERE delivered_at IS NULL GROUP BY parent_task_id",
+        )
+        .all() as { parent_task_id: number; n: number }[]
+    ).map((r) => [r.parent_task_id, r.n]),
+  );
+  const children = new Map<number, Task[]>();
+  for (const t of tasks) {
+    if (t.parentTaskId === null) continue;
+    const list = children.get(t.parentTaskId) ?? [];
+    list.push(t);
+    children.set(t.parentTaskId, list);
+  }
+
   const ids = new Set(tasks.map((t) => t.id));
   const rows: Row[] = [];
   const add = (t: Task, depth: number, lead: string, last: boolean) => {
-    const live = getActiveSession(db, t.id);
-    const latest = live ?? getLatestSession(db, t.id);
-    const checkpoint = getLatestCheckpoint(db, t.id);
-    const count = db.prepare("SELECT count(*) AS n FROM sessions WHERE task_id = ?").get(t.id) as {
-      n: number;
-    };
+    const s = live.get(t.id);
+    const st = stats.get(t.id);
+    const cp = checkpoints.get(t.id);
     rows.push({
       kind: "task",
       key: `t${t.id}`,
       task: t,
       depth,
       guide: depth === 0 ? "" : `${lead}${last ? "└─ " : "├─ "}`,
-      status: live?.status ?? null,
-      sessionId: live?.id ?? null,
-      nextStep: checkpoint?.nextSteps[0] ?? null,
-      sessionCount: count.n,
-      since: live ? live.startedAt : (latest?.endedAt ?? null),
-      checkpointAt: checkpoint?.createdAt ?? null,
-      unreadHandoffs: listHandoffs(db, t.id, { unreadOnly: true }).length,
+      status: s?.status ?? null,
+      sessionId: s?.id ?? null,
+      nextStep: cp?.next ?? null,
+      sessionCount: st?.sessions ?? 0,
+      since: s ? s.startedAt : (st?.lastEnded ?? null),
+      statusSince: s ? s.statusChangedAt : null,
+      checkpointAt: cp?.at ?? null,
+      unreadHandoffs: unread.get(t.id) ?? 0,
     });
-    const kids = tasks.filter((x) => x.parentTaskId === t.id);
+    const kids = children.get(t.id) ?? [];
     const childLead = depth === 0 ? "" : `${lead}${last ? "   " : "│  "}`;
     for (const [i, c] of kids.entries()) add(c, depth + 1, childLead, i === kids.length - 1);
   };
@@ -97,6 +140,37 @@ export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
     }
   }
   return rows;
+}
+
+/**
+ * `loadRows` behind a change check, for polling. PRAGMA data_version only moves when
+ * another connection (hooks, CLI, MCP servers) commits, so rows are reloaded only then,
+ * after `invalidate()` (this connection's own writes), or once `maxAgeMs` has passed (to
+ * keep durations current). Unchanged results are the same array, so React skips the
+ * re-render.
+ */
+export function createRowCache(db: Db, maxAgeMs: number, now: () => number = Date.now) {
+  let cache: { filter: string; version: number; at: number; rows: Row[] } | undefined;
+  let dirty = true;
+  return {
+    load(filter: RowFilter = {}): Row[] {
+      const key = JSON.stringify(filter);
+      const version = db.pragma("data_version", { simple: true }) as number;
+      const fresh =
+        cache &&
+        !dirty &&
+        cache.filter === key &&
+        cache.version === version &&
+        now() - cache.at < maxAgeMs;
+      if (fresh && cache) return cache.rows;
+      dirty = false;
+      cache = { filter: key, version, at: now(), rows: loadRows(db, filter) };
+      return cache.rows;
+    },
+    invalidate(): void {
+      dirty = true;
+    },
+  };
 }
 
 export type { Badge };

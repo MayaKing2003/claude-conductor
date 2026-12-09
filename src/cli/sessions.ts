@@ -18,6 +18,7 @@ import {
   livePaneIds,
   mainRepoRoot,
   openTask,
+  removeLaunchConfig,
   resolveDbPath,
   type Session,
   shortTime,
@@ -238,8 +239,10 @@ export function registerSessionCommands(program: Command): void {
     .command("exited <session> [code]", { hidden: true })
     .description("Mark a session stopped after its agent process exits")
     .action(
-      action(({ db }, id: string, code?: string) => ({
-        updated: endSession(db, id, `process exited${code ? ` (code ${code})` : ""}`),
-      })),
+      action(({ db }, id: string, code?: string) => {
+        const updated = endSession(db, id, `process exited${code ? ` (code ${code})` : ""}`);
+        removeLaunchConfig(resolveDbPath(), id); // only needed while the agent ran
+        return { updated };
+      }),
     );
 }

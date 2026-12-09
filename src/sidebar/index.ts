@@ -3,6 +3,7 @@ import { basename } from "node:path";
 import { render } from "ink";
 import { createElement } from "react";
 import {
+  createTask,
   ensureWorkspace,
   getTaskHistory,
   historyEntries,
@@ -10,15 +11,18 @@ import {
   openDb,
   openTask,
   paneInView,
+  pruneLaunchConfigs,
   reconcileSessions,
   resolveDbPath,
   workspaceName,
 } from "../core";
-import { App } from "./App";
-import { loadRows, type RowFilter } from "./model";
+import { App, type CreateInput } from "./App";
+import { createRowCache, type RowFilter } from "./model";
 
 /** How often to check tmux (dead panes, layout) — less often than the DB poll. */
 const TMUX_CHECK_MS = 2000;
+/** Reload at least this often so durations ("idle for 4m") stay current. */
+const DURATION_TICK_MS = 15_000;
 
 export async function runSidebar(): Promise<void> {
   const root = mainRepoRoot(process.cwd());
@@ -26,33 +30,46 @@ export async function runSidebar(): Promise<void> {
   const db = openDb(dbPath);
   const name = workspaceName(root);
 
+  const rows = createRowCache(db, DURATION_TICK_MS);
+  try {
+    pruneLaunchConfigs(db, dbPath); // configs left by agents that ended while tam wasn't looking
+  } catch {
+    // best effort
+  }
   let lastTmuxCheck = 0;
-  const load = (filter: RowFilter) => {
-    if (Date.now() - lastTmuxCheck > TMUX_CHECK_MS) {
-      lastTmuxCheck = Date.now();
-      try {
-        reconcileSessions(db);
-        ensureWorkspace(root);
-      } catch {
-        // tmux hiccup; try again next time
-      }
-    }
-    return loadRows(db, filter);
-  };
-  const inView = () => {
+  let viewing: string | undefined;
+  const checkTmux = () => {
+    lastTmuxCheck = Date.now();
     try {
-      return paneInView(name)?.sessionId || undefined;
+      if (reconcileSessions(db).length) rows.invalidate();
+      ensureWorkspace(root);
+      viewing = paneInView(name)?.sessionId || undefined;
     } catch {
-      return undefined;
+      // tmux hiccup; try again next time
     }
   };
+  const load = (filter: RowFilter) => {
+    if (Date.now() - lastTmuxCheck > TMUX_CHECK_MS) checkTmux();
+    return rows.load(filter);
+  };
+  const inView = () => viewing;
   const open = (taskId: number) => {
+    rows.invalidate();
     openTask(db, taskId, { root, dbPath, start: "resume" });
+    checkTmux(); // the pane in view just changed
   };
 
   const history = (taskId: number) => historyEntries(getTaskHistory(db, taskId));
 
-  const props = { title: `tam · ${basename(root)}`, load, inView, open, history };
+  const create = (input: CreateInput) => {
+    const task = createTask(db, input);
+    rows.invalidate();
+    return task.id;
+  };
+  // BEL makes tmux flag the window (and many terminals notify). TAM_BELL=0 turns it off.
+  const bell = process.env.TAM_BELL === "0" ? undefined : () => process.stdout.write("\x07");
+
+  const props = { title: `tam · ${basename(root)}`, load, inView, open, history, create, bell };
   let epoch = 0;
   // One row short of the pane: a frame as tall as the terminal makes Ink clear the screen
   // on every repaint (flicker).

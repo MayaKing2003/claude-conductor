@@ -41,7 +41,7 @@ cd ~/your-project                     # any git repo
 tam goal new "Ship OAuth login"
 tam new "Login page" -i "Build the login form and wire it to /auth/start."
 tam                                   # opens the workspace: sidebar + agent panes
-                                      # sidebar keys: ⏎ open · h history · a show closed tasks
+                                      # sidebar: ⏎ open · n next needing you · / find · c new · ? all keys
 ```
 
 See [demo/DEMO.md](demo/DEMO.md) for a guided walkthrough (`demo/setup-demo.sh`
@@ -69,6 +69,11 @@ creates a sandbox repo).
 | `tam goal new <title>` / `tam goal list` | Goals group tasks |
 | `tam task archive\|reopen\|delete <id> [--force]` | Lifecycle (refuses while an agent is running unless forced; `delete` erases history) |
 | `tam sessions [--all] [--task <id>]` | Agent sessions: running, or with `--all` ended ones too |
+
+In the sidebar, `n` walks the tasks waiting on you, longest wait first, and the
+header shows how long the oldest has waited. A terminal bell rings when another task
+starts needing you (tmux flags the window; `TAM_BELL=0` turns it off). `/` filters,
+`c`/`C` create a task or subtask in place, `h` shows history, `?` lists every key.
 
 Statuses: **needs you** (waiting on a permission prompt) · working · idle · starting ·
 no agent · ended.

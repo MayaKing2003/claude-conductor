@@ -24,6 +24,10 @@ export interface SidebarProps {
   epoch?: number;
   /** Rows available; when set, the detail card and key bar sit at the bottom. */
   height?: number;
+  /** `c` / `C`: create a task (or subtask); returns its id. Enables those keys. */
+  create?: (input: CreateInput) => number;
+  /** Called when another task starts needing the user (the sidebar rings the bell). */
+  bell?: () => void;
 }
 
 type View = { kind: "list" } | { kind: "history"; taskId: number; offset: number };
@@ -66,12 +70,65 @@ export function scrollTop(
 }
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
+/** One table drives key dispatch, the footer and the `?` help, so they can't drift apart. */
+export const KEYMAP: { keys: string; footer?: string; help: string }[] = [
+  // help text fits one sidebar line (26 columns)
+  { keys: "⏎", footer: "open", help: "open / continue its agent" },
+  { keys: "n", footer: "next", help: "next needing you (oldest)" },
+  { keys: "/", footer: "find", help: "filter by title or #id" },
+  { keys: "c", footer: "new", help: "new task (same goal)" },
+  { keys: "C", help: "new subtask of selected" },
+  { keys: "h", help: "history" },
+  { keys: "a", help: "show done/archived too" },
+  { keys: "↑↓ j k", help: "move" },
+  { keys: "g G", help: "first / last" },
+  { keys: "esc", help: "clear filter · back" },
+  { keys: "?", footer: "keys", help: "this help" },
+];
+
+export interface CreateInput {
+  title: string;
+  goalId: number;
+  parentTaskId?: number;
+}
+
+/** Rows whose task matches `query` (title words or #id), with the goals that hold them. */
+export function filterRows(rows: Row[], query: string): Row[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return rows;
+  const matches = (r: TaskRow) =>
+    q.startsWith("#")
+      ? String(r.task.id) === q.slice(1)
+      : `${r.task.id} ${r.task.title}`.toLowerCase().includes(q);
+  const out: Row[] = [];
+  let goal: Row | undefined;
+  for (const r of rows) {
+    if (r.kind === "goal") goal = r;
+    else if (matches(r)) {
+      if (goal && !out.includes(goal)) out.push(goal);
+      out.push(r);
+    }
+  }
+  return out;
+}
+
+/** Tasks waiting on the user, longest-waiting first. */
+export function waitingQueue(rows: Row[]): TaskRow[] {
+  return rows
+    .filter((r): r is TaskRow => isTask(r) && r.status === "waiting")
+    .sort((a, b) => (a.statusSince ?? "").localeCompare(b.statusSince ?? ""));
+}
+
+type Mode = { kind: "normal" } | { kind: "filter" } | { kind: "create"; parentTaskId?: number };
+
 export function App({
   title,
   load,
   inView,
   open,
   history,
+  create,
+  bell,
   intervalMs = 500,
   height,
 }: SidebarProps) {
@@ -95,20 +152,30 @@ export function App({
   const [message, setMessage] = useState<string>("");
   const [view, setView] = useState<View>({ kind: "list" });
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
+  const [mode, setMode] = useState<Mode>({ kind: "normal" });
+  const [query, setQuery] = useState("");
+  const [draft, setDraft] = useState("");
+  const [showHelp, setShowHelp] = useState(false);
   // The list scrolls: measure the space it gets, and draw from `topRef` down.
   const listRef = useRef<DOMElement>(null);
   const [listSpace, setListSpace] = useState(Number.POSITIVE_INFINITY);
   const topRef = useRef(0);
   useEffect(() => {
-    if (!listRef.current) return;
+    // Only a fixed-height sidebar has a bound: without `height` the list is as tall as what
+    // it draws, so measuring it would feed back and never let a scrolled list grow again.
+    if (height === undefined || !listRef.current) return;
     const h = measureElement(listRef.current).height;
     if (h > 0 && h !== listSpace) setListSpace(h);
   });
 
+  const visible = filterRows(rows, query);
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+
   const refresh = useCallback(() => {
     try {
       const next = load({ all: allRef.current });
-      setRows(next);
+      setRows(next); // same array when nothing changed: React skips the render
       setViewing(inView?.());
       setSelected((cur) => {
         const tasks = next.filter(isTask);
@@ -123,6 +190,14 @@ export function App({
     const timer = setInterval(refresh, intervalMs);
     return () => clearInterval(timer);
   }, [refresh, intervalMs]);
+
+  // Ring the terminal bell when another task starts needing you; tmux flags the window.
+  const waitingCount = rows.filter((r) => isTask(r) && r.status === "waiting").length;
+  const prevWaiting = useRef(waitingCount);
+  useEffect(() => {
+    if (waitingCount > prevWaiting.current) bell?.();
+    prevWaiting.current = waitingCount;
+  }, [waitingCount, bell]);
 
   // While the history view is open, keep it current too.
   const historyTask = view.kind === "history" ? view.taskId : undefined;
@@ -140,7 +215,69 @@ export function App({
     return () => clearInterval(timer);
   }, [historyTask, history, intervalMs]);
 
+  const selectTask = (pick: (tasks: TaskRow[], i: number) => TaskRow | undefined) => {
+    const tasks = visibleRef.current.filter(isTask);
+    setSelected((cur) => {
+      const found = pick(
+        tasks,
+        tasks.findIndex((t) => t.task.id === cur),
+      );
+      return found ? found.task.id : cur;
+    });
+  };
+
+  const submitCreate = (m: Extract<Mode, { kind: "create" }>) => {
+    const text = draft.trim();
+    setMode({ kind: "normal" });
+    setDraft("");
+    if (!text || !create) return;
+    const sel = rows.find((r): r is TaskRow => isTask(r) && r.task.id === selectedRef.current);
+    const goalId = sel?.task.goalId ?? rows.find((r) => r.kind === "goal")?.goalId;
+    if (goalId === undefined) {
+      setMessage('no goal yet: run tam goal new "…"');
+      return;
+    }
+    try {
+      const id = create({ title: text, goalId, parentTaskId: m.parentTaskId });
+      setQuery("");
+      refresh();
+      setSelected(id);
+      setMessage(`created #${id} · ⏎ to start it`);
+    } catch (err) {
+      setMessage(errText(err));
+    }
+  };
+
   useInput((input, key) => {
+    // Text entry (filter / new task title) takes every printable key.
+    if (mode.kind !== "normal") {
+      const setText = mode.kind === "filter" ? setQuery : setDraft;
+      if (key.escape) {
+        if (mode.kind === "filter") setQuery("");
+        else setDraft("");
+        setMode({ kind: "normal" });
+      } else if (key.return) {
+        if (mode.kind === "create") submitCreate(mode);
+        else setMode({ kind: "normal" });
+      } else if (key.backspace || key.delete) {
+        setText((t) => t.slice(0, -1));
+      } else if (mode.kind === "filter" && (key.upArrow || key.downArrow)) {
+        const step = key.upArrow ? -1 : 1;
+        selectTask((ts, i) => ts[Math.min(ts.length - 1, Math.max(0, i + step))]);
+      } else if (input && !key.ctrl && !key.meta) {
+        setText((t) => t + input);
+        if (mode.kind === "filter") {
+          // keep a visible task selected as the filter narrows
+          const next = filterRows(rows, query + input).filter(isTask);
+          if (!next.some((t) => t.task.id === selectedRef.current)) setSelected(next[0]?.task.id);
+        }
+      }
+      return;
+    }
+    if (showHelp) {
+      setShowHelp(false); // any key closes help
+      return;
+    }
     const step = moveBy(input, key);
     if (view.kind === "history") {
       if (input === "h" || key.escape || input === "q") setView({ kind: "list" });
@@ -154,11 +291,30 @@ export function App({
       return;
     }
     if (step !== 0) {
-      const tasks = rows.filter(isTask);
-      setSelected((cur) => {
-        const i = tasks.findIndex((t) => t.task.id === cur);
-        return tasks[Math.min(tasks.length - 1, Math.max(0, i + step))]?.task.id;
-      });
+      selectTask((ts, i) => ts[Math.min(ts.length - 1, Math.max(0, i + step))]);
+    } else if (input === "g") {
+      selectTask((ts) => ts[0]);
+    } else if (input === "G") {
+      selectTask((ts) => ts.at(-1));
+    } else if (input === "n") {
+      const queue = waitingQueue(visibleRef.current);
+      if (queue.length === 0) setMessage("nothing needs you right now");
+      else {
+        // longest-waiting first; pressing again moves to the next one
+        const at = queue.findIndex((t) => t.task.id === selectedRef.current);
+        setSelected(queue[(at + 1) % queue.length]?.task.id);
+        setMessage("");
+      }
+    } else if (input === "/") {
+      setMode({ kind: "filter" });
+    } else if ((input === "c" || input === "C") && create) {
+      if (input === "C" && selectedRef.current === undefined) return;
+      setDraft("");
+      setMode({ kind: "create", parentTaskId: input === "C" ? selectedRef.current : undefined });
+    } else if (input === "?") {
+      setShowHelp(true);
+    } else if (key.escape && query) {
+      setQuery("");
     } else if (input === "a") {
       allRef.current = !allRef.current;
       setAll(allRef.current);
@@ -178,6 +334,31 @@ export function App({
       }
     }
   });
+
+  if (showHelp) {
+    return (
+      <Box flexDirection="column" height={height}>
+        <Card accent="cyan">
+          <Text bold color="cyan">
+            Keys
+          </Text>
+          {KEYMAP.filter((k) =>
+            k.keys === "h" ? history : k.keys.startsWith("c") || k.keys === "C" ? create : true,
+          ).map((k) => (
+            <Box key={k.keys}>
+              <Box width={8} flexShrink={0}>
+                <Text color="cyan" bold>
+                  {k.keys}
+                </Text>
+              </Box>
+              <Text wrap="wrap">{k.help}</Text>
+            </Box>
+          ))}
+        </Card>
+        <Text dimColor> any key to close</Text>
+      </Box>
+    );
+  }
 
   if (view.kind === "history") {
     const task = rows.find((r): r is TaskRow => isTask(r) && r.task.id === view.taskId);
@@ -205,20 +386,34 @@ export function App({
 
   const tasks = rows.filter(isTask);
   const count = (s: TaskRow["status"]) => tasks.filter((t) => t.status === s).length;
-  const current = tasks.find((t) => t.task.id === selected);
-  const selectedIdx = rows.findIndex((r) => isTask(r) && r.task.id === selected);
-  const top = scrollTop(rows, selectedIdx, topRef.current, listSpace);
+  const queue = waitingQueue(rows);
+  const oldest = queue[0]?.statusSince ?? null;
+  const current = visible.find((r): r is TaskRow => isTask(r) && r.task.id === selected);
+  const selectedIdx = visible.findIndex((r) => isTask(r) && r.task.id === selected);
+  const top = scrollTop(visible, selectedIdx, topRef.current, listSpace);
   topRef.current = top;
+  const footer = KEYMAP.filter((k) => k.footer)
+    .filter((k) => (k.keys === "n" ? queue.length > 0 : k.keys === "c" ? Boolean(create) : true))
+    .map((k): [string, string] => [k.keys, k.footer as string]);
 
   return (
     <Box flexDirection="column" height={height}>
       <Header
         title={title}
         filter={all ? "all tasks" : "active"}
-        waiting={count("waiting")}
+        waiting={queue.length}
+        oldestWait={oldest ? ago(oldest) : null}
         working={count("working") + count("starting")}
         idle={count("idle")}
       />
+      {(mode.kind === "filter" || query) && (
+        <Box paddingX={1} flexShrink={0}>
+          <Text color="cyan">/ </Text>
+          <Text>{query}</Text>
+          {mode.kind === "filter" && <Text color="cyan">▏</Text>}
+          {mode.kind !== "filter" && <Text dimColor> (esc clears)</Text>}
+        </Box>
+      )}
       <Box ref={listRef} flexDirection="column" flexGrow={1} flexShrink={1} overflow="hidden">
         {rows.length === 0 && (
           <Box flexDirection="column" paddingX={1}>
@@ -227,7 +422,12 @@ export function App({
             <Text color="cyan">tam new "…"</Text>
           </Box>
         )}
-        {rows
+        {rows.length > 0 && visible.length === 0 && (
+          <Box paddingX={1} marginTop={1}>
+            <Text dimColor>No task matches "{query}".</Text>
+          </Box>
+        )}
+        {visible
           .slice(top)
           .map((r) =>
             r.kind === "goal" ? (
@@ -242,15 +442,21 @@ export function App({
             ),
           )}
       </Box>
-      {current && <Detail row={current} />}
-      <KeyBar
-        keys={[
-          ["⏎", "open"],
-          ...(history ? [["h", "history"] as [string, string]] : []),
-          ["a", all ? "active only" : "show all"],
-          ["↑↓", ""],
-        ]}
-      />
+      {mode.kind === "create" ? (
+        <Card accent="green">
+          <Text bold color="green" wrap="truncate">
+            {mode.parentTaskId ? `New subtask of #${mode.parentTaskId}` : "New task"}
+          </Text>
+          <Box>
+            <Text wrap="truncate">{draft}</Text>
+            <Text color="green">▏</Text>
+          </Box>
+          <Text dimColor>⏎ create · esc cancel</Text>
+        </Card>
+      ) : (
+        current && <Detail row={current} />
+      )}
+      <KeyBar keys={footer} />
       {message && (
         <Text color="yellow" wrap="truncate">
           {message}
@@ -278,6 +484,8 @@ function Header(props: {
   title: string;
   filter: string;
   waiting: number;
+  /** How long the longest-waiting task has waited. */
+  oldestWait: string | null;
   working: number;
   idle: number;
 }) {
@@ -295,7 +503,9 @@ function Header(props: {
         {none && <Text dimColor>no agents running</Text>}
         {waiting > 0 && (
           <Text color="red" bold>
-            !{waiting} need{waiting === 1 ? "s" : ""} you{"  "}
+            !{waiting} need{waiting === 1 ? "s" : ""} you
+            {props.oldestWait ? ` ${props.oldestWait}` : ""}
+            {"  "}
           </Text>
         )}
         {working > 0 && (
@@ -366,7 +576,7 @@ const ago = (iso: string) => formatDuration(iso, new Date().toISOString());
 function Detail({ row }: { row: TaskRow }) {
   const b = badge(row.status, row.task.lifecycle);
   const state = row.status
-    ? `${b.text}${row.since ? ` · agent up ${ago(row.since)}` : ""}`
+    ? `${b.text}${row.statusSince ? ` for ${ago(row.statusSince)}` : ""}${row.since ? ` · up ${ago(row.since)}` : ""}`
     : row.task.lifecycle !== "open"
       ? b.text
       : row.since
@@ -400,10 +610,13 @@ function Detail({ row }: { row: TaskRow }) {
 }
 
 function KeyBar({ keys }: { keys: [string, string][] }) {
+  // Two spaces between hints when they fit on one sidebar line, else one.
+  const width = keys.reduce((n, [k, l]) => n + k.length + (l ? l.length + 1 : 0), 0);
+  const gap = width + keys.length * 2 <= 36 ? 2 : 1;
   return (
     <Box paddingX={1} flexShrink={0} flexWrap="wrap">
       {keys.map(([k, label]) => (
-        <Box key={k} marginRight={2}>
+        <Box key={k} marginRight={gap}>
           <Text color="cyan" bold>
             {k}
           </Text>
