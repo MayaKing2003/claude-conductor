@@ -624,7 +624,7 @@ function Detail({ row, news }: { row: TaskRow; news: HistoryEntry[] }) {
         : row.waitsFor.length
           ? `⧗ starts when ${row.waitsFor.map((id) => `#${id}`).join(", ")} finish${row.waitsFor.length === 1 ? "es" : ""}`
           : "· never started";
-  const sessions = `${row.sessionCount} session${row.sessionCount === 1 ? "" : "s"}`;
+  const sessions = `${row.sessionCount} session${row.sessionCount === 1 ? "" : "s"}${row.task.agent && row.task.agent !== "claude" ? ` · ${row.task.agent}` : ""}`;
   const checkpoint = row.checkpointAt ? `saved ${ago(row.checkpointAt)} ago` : "no checkpoint yet";
   return (
     <Card>

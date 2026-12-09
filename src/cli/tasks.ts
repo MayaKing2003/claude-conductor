@@ -20,6 +20,7 @@ import {
   removeDependencies,
   resolveDbPath,
   type Session,
+  setTaskAgent,
   setTaskLifecycle,
   startReadyTasksFrom,
   statusBadge,
@@ -172,6 +173,7 @@ export function registerTaskCommands(program: Command): void {
       .option("-g, --goal <id>", "goal id (optional when there's only one goal)", idArg)
       .option("-i, --instructions <text>", "what the agent should do", "")
       .option("-p, --parent <id>", "make it a subtask of this task", idArg)
+      .option("--agent <name>", "coding agent to run it: claude (default), codex, gemini")
       .option(
         "-a, --after <ids>",
         "start its agent by itself once these tasks finish (comma-separated)",
@@ -180,7 +182,13 @@ export function registerTaskCommands(program: Command): void {
       .action(function (
         this: Command,
         title: string,
-        opts: { goal?: number; instructions: string; parent?: number; after?: number[] },
+        opts: {
+          goal?: number;
+          instructions: string;
+          parent?: number;
+          after?: number[];
+          agent?: string;
+        },
       ) {
         return action(
           ({ db }) => {
@@ -196,7 +204,7 @@ export function registerTaskCommands(program: Command): void {
                 parentTaskId: opts.parent,
               });
               for (const id of opts.after ?? []) addDependency(db, created.id, id);
-              return created;
+              return opts.agent ? setTaskAgent(db, created.id, opts.agent) : created;
             })();
             const started = opts.after?.length ? startedNow(db) : [];
             return { ...t, after: opts.after ?? [], started };
@@ -232,6 +240,7 @@ export function registerTaskCommands(program: Command): void {
             `  ${dim("goal")} ${t.goalId}${t.parentTaskId ? `  ${dim("parent")} #${t.parentTaskId}` : ""}`,
             t.instructions ? `  ${dim("instructions")} ${t.instructions}` : "",
             t.branch ? `  ${dim("branch")} ${t.branch}  ${dim("worktree")} ${t.worktreePath}` : "",
+            t.agent !== "claude" ? `  ${dim("agent")} ${t.agent}` : "",
           ]
             .filter(Boolean)
             .join("\n"),

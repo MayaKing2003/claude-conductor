@@ -40,7 +40,11 @@ export function startTask(
   taskId: number,
   opts: { root: string; dbPath: string; mode: StartMode },
 ): { session: Session; resumed: boolean } {
-  const previous = opts.mode === "resume" ? findResumableConversation(db, taskId) : undefined;
+  // only Claude Code conversations can be continued; other agents start from the brief
+  const previous =
+    opts.mode === "resume" && getTask(db, taskId).agent === "claude"
+      ? findResumableConversation(db, taskId)
+      : undefined;
   const { session } = launchSession(db, taskId, {
     root: opts.root,
     dbPath: opts.dbPath,

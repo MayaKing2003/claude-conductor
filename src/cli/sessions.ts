@@ -28,10 +28,12 @@ import {
   resolveDbPath,
   type Session,
   searchRecord,
+  setTaskAgent,
   shortTime,
   snapshotOnEnd,
   startTask,
   statusBadge,
+  TamError,
   type TaskHistory,
   type Verification,
   verifyTask,
@@ -95,6 +97,21 @@ export function formatHistory(h: TaskHistory, entries: HistoryEntry[]): string {
 interface OpenOpts {
   fresh?: boolean;
   background?: boolean;
+  agent?: string;
+}
+
+/** `--agent`: switch the task's agent (the record carries over); refuses while one runs. */
+function chooseAgent(db: Db, taskId: number, agent: string | undefined): void {
+  if (!agent || getTask(db, taskId).agent === agent) return;
+  const live = getActiveSession(db, taskId);
+  if (live && live.tmuxPane && livePaneIds().has(live.tmuxPane)) {
+    throw new TamError(
+      "CONFLICT",
+      `#${taskId}'s ${live.agent} agent is still running`,
+      "end it first (exit the agent), then open it with --agent",
+    );
+  }
+  setTaskAgent(db, taskId, agent);
 }
 
 interface OpenOutcome {
@@ -135,6 +152,7 @@ function withNews(
 
 /** `tam open`: show the task's agent, starting one (continuing its last conversation) if needed. */
 function openCommand(db: Db, taskId: number, opts: OpenOpts): OpenOutcome {
+  chooseAgent(db, taskId, opts.agent);
   const news = catchUp(db, taskId); // before anything new happens
   const r = openOnly(db, taskId, opts);
   return { ...withNews(db, taskId, r.shown, r), news };
@@ -186,6 +204,10 @@ export function registerSessionCommands(program: Command): void {
     )
     .option("-f, --fresh", "start a new conversation from the saved brief instead of continuing")
     .option("-b, --background", "start the agent without bringing it into view")
+    .option(
+      "--agent <name>",
+      "run it with another coding agent from now on: claude, codex, gemini (keeps the task's record)",
+    )
     .action(function (this: Command, taskArg: string, opts: OpenOpts) {
       return action(({ db }) => openCommand(db, parseId(taskArg), opts), openText).call(this);
     });

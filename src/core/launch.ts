@@ -12,9 +12,11 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { AGENT_COMMAND, otherAgentLaunch } from "./agents";
+import { getTaskContext } from "./brief";
 import type { Db } from "./db";
 import { TamError } from "./errors";
-import { endSession, setSessionPane, startSession } from "./sessions";
+import { endSession, recordSessionStatus, setSessionPane, startSession } from "./sessions";
 import { getTask } from "./tasks";
 import { ensureSession, newHiddenPane, setPaneRole, shQuote, workspaceName } from "./tmux";
 import type { Session, Task } from "./types";
@@ -134,10 +136,12 @@ export interface LaunchResult {
 export function launchSession(db: Db, taskId: number, opts: LaunchOptions): LaunchResult {
   const task = getTask(db, taskId);
   const cwd = task.worktreePath ?? opts.root;
+  const isClaude = task.agent === "claude";
   const session = startSession(db, {
     taskId,
     cwd,
-    claudeSessionId: opts.resumeClaudeSessionId,
+    agent: task.agent,
+    claudeSessionId: isClaude ? opts.resumeClaudeSessionId : undefined,
   });
 
   try {
@@ -153,8 +157,18 @@ export function launchSession(db: Db, taskId: number, opts: LaunchOptions): Laun
     writeFileSync(settingsPath, JSON.stringify(hookSettings(), null, 2));
     writeFileSync(mcpPath, JSON.stringify(mcpConfig(env), null, 2));
 
-    const agent = opts.agentCommand ?? process.env.TAM_AGENT_CMD ?? "claude";
-    const agentArgs = [
+    const agent = opts.agentCommand ?? process.env.TAM_AGENT_CMD ?? AGENT_COMMAND[task.agent];
+    const other =
+      task.agent === "claude"
+        ? undefined
+        : otherAgentLaunch(task.agent, {
+            task,
+            brief: getTaskContext(db, task.id).brief,
+            initialPrompt: opts.initialPrompt,
+            env,
+            mcp: { command: process.execPath, args: [TAM_BIN, "mcp"] },
+          });
+    const claudeArgs = [
       opts.resumeClaudeSessionId ? "--resume" : "--session-id",
       session.claudeSessionId,
       "--settings",
@@ -169,6 +183,7 @@ export function launchSession(db: Db, taskId: number, opts: LaunchOptions): Laun
       `tam #${task.id} ${task.title}`,
       ...(opts.initialPrompt ? ["--", opts.initialPrompt] : []),
     ];
+    const agentArgs = other ? other.args : claudeArgs;
     // After the agent exits (however it exits), record it so the sidebar never shows a
     // dead session as live. SessionEnd usually got there first; this is then a no-op.
     const command = [
@@ -187,7 +202,10 @@ export function launchSession(db: Db, taskId: number, opts: LaunchOptions): Laun
     });
     setPaneRole(paneId, "agent", session.id);
     setSessionPane(db, session.id, paneId);
-    return { session: { ...session, tmuxPane: paneId }, tmuxSession, paneId, configDir };
+    // without hooks nothing reports status; it's working from the first message on
+    const status = other && !other.hooks ? "working" : session.status;
+    if (status !== session.status) recordSessionStatus(db, session.id, status);
+    return { session: { ...session, tmuxPane: paneId, status }, tmuxSession, paneId, configDir };
   } catch (err) {
     endSession(db, session.id, `launch failed: ${err instanceof Error ? err.message : err}`);
     throw err;

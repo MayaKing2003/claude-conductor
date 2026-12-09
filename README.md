@@ -26,6 +26,10 @@ session, and every new agent picks up from it.
   branch into its parent (commits, files, conflicts, its result and checks);
   `tam land 4 --merge` merges it and marks it done. The sidebar marks subtasks ⇡ ready
   to land.
+- **Switch the agent, keep the thread.** `tam open 4 --agent codex` (or `gemini`) runs
+  the task with another coding agent from its saved brief. Codex also gets the tam MCP
+  tools. Neither has Claude Code's hooks, so their status shows as working and "needs
+  you" isn't detected; when they exit, tam snapshots their commits into the record.
 - **Coming back takes one glance.** tam remembers when you last looked at each task;
   `tam open` and the sidebar show what happened since (checkpoints, results from
   subtasks, ended sessions), and `tam inbox` puts everything waiting on you in order.

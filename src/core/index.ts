@@ -4,6 +4,7 @@
 
 export const VERSION = "0.1.0";
 
+export * from "./agents";
 export * from "./brief";
 export * from "./chains";
 export * from "./checkpoints";

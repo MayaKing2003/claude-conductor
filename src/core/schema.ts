@@ -200,4 +200,9 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX task_deps_after ON task_deps(after_task_id);
   `,
+  // 8: which coding agent runs a task (and ran each session): claude, codex, gemini
+  `
+  ALTER TABLE tasks ADD COLUMN agent TEXT NOT NULL DEFAULT 'claude';
+  ALTER TABLE sessions ADD COLUMN agent TEXT NOT NULL DEFAULT 'claude';
+  `,
 ];

@@ -60,7 +60,8 @@ Placeholders / not yet built:
 - No `/checkpoint` slash command; ask the agent in words
 - Delegation: no 4-child limit, no clean-worktree enforcement, no conversation fork,
   no worktree cleanup command
-- Claude Code only (no second agent yet)
+- Codex and Gemini CLI adapters (`--agent`) are untested against the real CLIs; no live
+  status for them; Gemini gets no tam MCP tools
 
 ## Rehearsal
 

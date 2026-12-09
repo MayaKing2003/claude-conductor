@@ -105,7 +105,11 @@ export function historyEntries(h: TaskHistory, now = new Date().toISOString()): 
     );
     node.sessions.forEach((s, i) => {
       const n = i + 1;
-      add(s.startedAt, "session-start", `session ${n} started`);
+      add(
+        s.startedAt,
+        "session-start",
+        `session ${n} started${s.agent !== "claude" ? ` (${s.agent})` : ""}`,
+      );
       if (s.status === "stopped") {
         const end = s.endedAt ?? s.updatedAt;
         add(

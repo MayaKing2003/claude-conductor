@@ -89,13 +89,19 @@ export interface Task {
   branch: string | null;
   worktreePath: string | null;
   baseRef: string | null;
+  /** The coding agent `tam open` starts for it. */
+  agent: AgentName;
   createdAt: string;
   updatedAt: string;
 }
 
+export const AGENT_NAMES = ["claude", "codex", "gemini"] as const;
+export type AgentName = (typeof AGENT_NAMES)[number];
+
 export interface Session {
   id: string;
   taskId: number;
+  agent: AgentName;
   claudeSessionId: string;
   transcriptPath: string | null;
   tmuxPane: string | null;

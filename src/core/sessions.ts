@@ -5,11 +5,12 @@ import type { Db } from "./db";
 import { TamError } from "./errors";
 import { NOW, notFound, sqliteCode } from "./sql";
 import { getTask } from "./tasks";
-import type { Session, SessionStatus } from "./types";
+import type { AgentName, Session, SessionStatus } from "./types";
 
 interface SessionRow {
   id: string;
   task_id: number;
+  agent: AgentName;
   claude_session_id: string;
   transcript_path: string | null;
   tmux_pane: string | null;
@@ -25,6 +26,7 @@ interface SessionRow {
 const toSession = (r: SessionRow): Session => ({
   id: r.id,
   taskId: r.task_id,
+  agent: r.agent ?? "claude",
   claudeSessionId: r.claude_session_id,
   transcriptPath: r.transcript_path,
   tmuxPane: r.tmux_pane,
@@ -43,6 +45,7 @@ export interface StartSessionInput {
   /** Pass the previous session's id to resume it; omitted → a fresh Claude session id. */
   claudeSessionId?: string;
   tmuxPane?: string;
+  agent?: AgentName;
 }
 
 /**
@@ -62,12 +65,13 @@ export function startSession(db: Db, input: StartSessionInput): Session {
     try {
       const row = db
         .prepare(
-          `INSERT INTO sessions (id, task_id, claude_session_id, tmux_pane, cwd, status_changed_at)
-           VALUES (?, ?, ?, ?, ?, ${NOW}) RETURNING *`,
+          `INSERT INTO sessions (id, task_id, agent, claude_session_id, tmux_pane, cwd, status_changed_at)
+           VALUES (?, ?, ?, ?, ?, ?, ${NOW}) RETURNING *`,
         )
         .get(
           randomUUID(),
           task.id,
+          input.agent ?? "claude",
           input.claudeSessionId ?? randomUUID(),
           input.tmuxPane ?? null,
           input.cwd,
