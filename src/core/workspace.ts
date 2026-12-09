@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { TAM_BIN } from "./launch";
 import { ensureSession, hasSession, setPaneRole, shQuote, tmux, workspaceName } from "./tmux";
 
-export const SIDEBAR_WIDTH = 34;
+export const SIDEBAR_WIDTH = 38;
 export const MAIN_WINDOW = "main";
 
 export interface PaneInfo {

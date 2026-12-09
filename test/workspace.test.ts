@@ -51,7 +51,7 @@ describe("tam ui", () => {
     runTam(repo.dir, ["ui", "--no-attach"], env);
     expect(mainRoles()).toEqual(["home", "sidebar"]);
     const sidebar = panes().find(([, r]) => r === "sidebar")?.[2] as string;
-    expect(tmux("display", "-p", "-t", sidebar, "#{pane_width}")).toBe("34");
+    expect(tmux("display", "-p", "-t", sidebar, "#{pane_width}")).toBe("38");
   });
 
   it("adopts a workspace created by `tam start` and keeps agents hidden", () => {

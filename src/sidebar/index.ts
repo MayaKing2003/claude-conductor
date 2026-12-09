@@ -54,13 +54,16 @@ export async function runSidebar(): Promise<void> {
 
   const props = { title: `tam · ${basename(root)}`, load, inView, open, history };
   let epoch = 0;
-  const app = render(createElement(App, { ...props, epoch }));
+  // One row short of the pane: a frame as tall as the terminal makes Ink clear the screen
+  // on every repaint (flicker).
+  const height = () => Math.max(10, (process.stdout.rows || 24) - 1);
+  const app = render(createElement(App, { ...props, epoch, height: height() }));
   // When tmux resizes the pane (layout changes, window resize), Ink can leave stale
   // frames behind; wipe the screen and repaint from scratch.
   process.stdout.on("resize", () => {
     app.clear();
     process.stdout.write("\x1b[2J\x1b[3J\x1b[H");
-    app.rerender(createElement(App, { ...props, epoch: ++epoch })); // new prop: forces a paint
+    app.rerender(createElement(App, { ...props, epoch: ++epoch, height: height() })); // new prop: forces a paint
   });
   await app.waitUntilExit();
   db.close();

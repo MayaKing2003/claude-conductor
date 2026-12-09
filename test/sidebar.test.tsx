@@ -7,12 +7,14 @@ import {
   createGoal,
   createTask,
   type Db,
+  endSession,
   openDb,
   recordSessionStatus,
   saveCheckpoint,
   setTaskLifecycle,
   shQuote,
   startSession,
+  submitHandoff,
   workspaceName,
 } from "../src/core";
 import { App } from "../src/sidebar/App";
@@ -52,6 +54,40 @@ describe("loadRows", () => {
     );
     expect(rows).toEqual(["G Ship OAuth", "#1 waiting", "  #2 null", "G Docs"]);
   });
+
+  it("draws subtask guides, counts goal progress, and gathers detail facts", () => {
+    const g = createGoal(db, { title: "g" }).id;
+    const p = createTask(db, { goalId: g, title: "p" });
+    const c1 = createTask(db, { goalId: g, title: "c1", parentTaskId: p.id });
+    createTask(db, { goalId: g, title: "c1a", parentTaskId: c1.id });
+    createTask(db, { goalId: g, title: "c2", parentTaskId: p.id });
+    createTask(db, { goalId: g, title: "c2a", parentTaskId: 4 });
+    const done = createTask(db, { goalId: g, title: "done" });
+    setTaskLifecycle(db, done.id, "closed");
+    const gone = createTask(db, { goalId: g, title: "gone" });
+    setTaskLifecycle(db, gone.id, "archived");
+    const s = startSession(db, { taskId: c1.id, cwd: "/r" });
+    endSession(db, s.id, null);
+    startSession(db, { taskId: c1.id, cwd: "/r" });
+    saveCheckpoint(db, { taskId: c1.id, nextSteps: ["x"] });
+    submitHandoff(db, { childTaskId: c1.id, outcome: "completed", summary: "ok" });
+
+    const rows = loadRows(db);
+    expect(rows[0]).toMatchObject({ kind: "goal", done: 1, total: 6 }); // archived not counted
+    const tasks = rows.flatMap((r) => (r.kind === "task" ? [r] : []));
+    expect(tasks.map((r) => `${r.guide}${r.task.title}`)).toEqual([
+      "p",
+      "├─ c1",
+      "│  └─ c1a",
+      "└─ c2",
+      "   └─ c2a",
+    ]);
+    const c1row = tasks[1];
+    expect(c1row).toMatchObject({ sessionCount: 2, status: "starting", unreadHandoffs: 0 });
+    expect(c1row?.since).toEqual(expect.any(String));
+    expect(c1row?.checkpointAt).toEqual(expect.any(String));
+    expect(tasks[0]?.unreadHandoffs).toBe(1); // c1's handoff waits for p
+  });
 });
 
 describe("<App>", () => {
@@ -61,11 +97,16 @@ describe("<App>", () => {
     depth,
     status,
     sessionId: status ? `s${id}` : null,
-    task: { id, title: `task ${id}`, lifecycle: "open" } as any,
+    task: { id, title: `task ${id}`, lifecycle: "open", branch: null } as any,
+    guide: depth ? "└─ " : "",
     nextStep: null,
+    sessionCount: status ? 1 : 0,
+    since: null,
+    checkpointAt: null,
+    unreadHandoffs: 0,
   });
   const rows: Row[] = [
-    { kind: "goal", key: "g1", goalId: 1, title: "Ship OAuth" },
+    { kind: "goal", key: "g1", goalId: 1, title: "Ship OAuth", done: 1, total: 4 },
     task(1, "working"),
     task(2, "waiting", 1),
     task(3, null),
@@ -74,7 +115,11 @@ describe("<App>", () => {
   it("shows tasks with status badges and a needs-you count", () => {
     const { lastFrame } = render(<App title="tam · repo" load={() => rows} open={() => {}} />);
     const f = lastFrame() ?? "";
-    expect(f).toContain("1 need you");
+    expect(f).toMatch(/╭─+╮/); // header card
+    expect(f).toMatch(/tam · repo +active/);
+    expect(f).toContain("!1 needs you  ●1 working");
+    expect(f).toMatch(/Ship OAuth +1\/4/); // goal progress
+    expect(f).toMatch(/└─ #2 task 2/); // subtask guide
     expect(f).toMatch(/#1 task 1.*● working/);
     expect(f).toMatch(/#2 task 2.*! needs you/);
     expect(f).toMatch(/#3 task 3.*· no agent/);
@@ -120,11 +165,12 @@ describe("<App>", () => {
     const { stdin, lastFrame } = render(<App title="t" load={load} open={() => {}} />);
     await tick();
     expect(lastFrame()).not.toContain("task 4");
-    expect(lastFrame()).toContain("a show all");
+    expect(lastFrame()).toMatch(/a +show all/);
     stdin.write("a");
     await tick();
-    expect(lastFrame()).toMatch(/#4 task 4.*✓ closed/);
-    expect(lastFrame()).toContain("a active only");
+    expect(lastFrame()).toMatch(/#4 task 4.*✓ done/);
+    expect(lastFrame()).toMatch(/a +active only/);
+    expect(lastFrame()).toMatch(/│ t +all tasks │/);
     stdin.write("a");
     await tick();
     expect(lastFrame()).not.toContain("task 4");
@@ -145,7 +191,7 @@ describe("<App>", () => {
     await tick();
     expect(history).toHaveBeenCalledWith(1);
     const f = lastFrame() ?? "";
-    expect(f).toContain("History · #1 task 1");
+    expect(f).toMatch(/│ History +│\n│ #1 task 1 +│/);
     const lines = f.split("\n");
     const idx = (s: string) => lines.findIndex((l) => l.includes(s));
     expect(idx("09:07   ↩ #5 handed off")).toBeGreaterThan(-1);
@@ -154,6 +200,23 @@ describe("<App>", () => {
     stdin.write("h");
     await tick();
     expect(lastFrame()).toMatch(/#1 task 1.*● working/);
+  });
+
+  it("shows a detail card for the selected task", async () => {
+    const r = {
+      ...task(1, "idle"),
+      task: { id: 1, title: "task 1", lifecycle: "open", branch: "tam/1-x" } as any,
+      sessionCount: 3,
+      since: new Date(Date.now() - 12 * 60_000).toISOString(),
+      checkpointAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+      unreadHandoffs: 2,
+    } as Row;
+    const f = render(<App title="t" load={() => [r]} open={() => {}} />).lastFrame() ?? "";
+    expect(f).toContain("○ idle for 12m");
+    expect(f).toContain("3 sessions · saved 5m ago");
+    expect(f).toContain("⎇ tam/1-x");
+    expect(f).toContain("↩ 2 subtask results waiting");
+    expect(f).toMatch(/⏎ open +a +show all +↑↓\n/);
   });
 
   it("shows open errors instead of crashing", async () => {

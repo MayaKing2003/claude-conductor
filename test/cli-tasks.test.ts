@@ -15,9 +15,10 @@ describe("tam goal / task / list", () => {
     expect(runTam(repo.dir, ["task", "add", "Write tests", "--parent", "1"]).code).toBe(0);
 
     const out = runTam(repo.dir, ["list"]).stdout;
-    expect(out).toContain("Goal 1: Ship OAuth");
-    expect(out).toMatch(/^ {2}#1 {2}Login page {2}\[no agent\]$/m);
-    expect(out).toMatch(/^ {4}#2 {2}Write tests/m);
+    expect(out).toContain("Ship OAuth  goal 1 · 0/2 done");
+    expect(out).toMatch(/^ {2}#1 {2}Login page {2}· no agent$/m);
+    expect(out).toMatch(/^ {2}└─ #2 {2}Write tests/m);
+    expect(out).not.toContain("\x1b["); // no color when piped
 
     const { code, data } = tamJson(repo.dir, ["task", "show", "2"]);
     expect(code).toBe(0);

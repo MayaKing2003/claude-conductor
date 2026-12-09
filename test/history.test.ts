@@ -145,9 +145,9 @@ describe("tam history / tam session list", () => {
   it("lists live and ended sessions side by side", () => {
     const live = runTam(repo.dir, ["session", "list"]).stdout.trimEnd().split("\n");
     expect(live).toHaveLength(1);
-    expect(live[0]).toMatch(/^working +#1 parent {2}· {2}started .*, for .*, pane -/);
+    expect(live[0]).toMatch(/^● working +#1 parent {2}· started .*, for .*, pane - · /);
     const all = runTam(repo.dir, ["session", "list", "--all"]).stdout;
-    expect(all).toMatch(/^ended +#1 parent {2}· {2}started .*, ran 12m, pane gone/m);
+    expect(all).toMatch(/^■ ended +#1 parent {2}· started .*, ran 12m, pane gone · /m);
     expect(tamJson(repo.dir, ["session", "list"]).data[0]).toMatchObject({
       status: "working",
       taskTitle: "parent",

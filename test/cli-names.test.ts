@@ -27,7 +27,7 @@ describe("everyday command names", () => {
 
     expect(runTam(repo.dir, ["done", "2"]).stdout).toContain("Task #2 done");
     expect(tamJson(repo.dir, ["show", "2"]).data.lifecycle).toBe("closed");
-    expect(runTam(repo.dir, ["list"]).stdout).toMatch(/#1 {2}Login page {2}\[no agent\]/);
+    expect(runTam(repo.dir, ["list"]).stdout).toMatch(/#1 {2}Login page {2}· no agent/);
   });
 
   it("tam sessions is session list", () => {

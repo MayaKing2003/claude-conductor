@@ -22,9 +22,20 @@ import {
   type Session,
   shortTime,
   startTask,
+  statusBadge,
   type TaskHistory,
 } from "../core";
 import { action, EVERYDAY, MORE, parseId } from "./output";
+import { bold, colorFor, dim } from "./style";
+
+const KIND_COLOR: Record<HistoryEntry["kind"], keyof typeof colorFor> = {
+  created: "gray",
+  "session-start": "cyan",
+  "session-end": "gray",
+  live: "green",
+  checkpoint: "magenta",
+  handoff: "yellow",
+};
 
 /** How a person reads a session status ("stopped" is stored, "ended" is shown). */
 export const statusWord = (s: Session["status"]) => (s === "stopped" ? "ended" : s);
@@ -39,7 +50,8 @@ function formatSessions(ss: (Session & { taskTitle: string | null })[]): string 
         s.status === "stopped"
           ? `ran ${dur}${s.exitReason ? `, ${s.exitReason}` : ""}`
           : `for ${dur}, pane ${s.tmuxPane ?? "-"}`;
-      return `${statusWord(s.status).padEnd(8)} #${s.taskId} ${s.taskTitle ?? ""}  ·  started ${shortTime(s.startedAt)}, ${tail}  ·  ${s.id}`;
+      const b = statusBadge(s.status);
+      return `${colorFor[b.color](`${b.symbol} ${statusWord(s.status).padEnd(9)}`)} ${dim(`#${s.taskId}`)} ${s.taskTitle ?? ""}  ${dim(`· started ${shortTime(s.startedAt)}, ${tail} · ${s.id}`)}`;
     })
     .join("\n");
 }
@@ -62,9 +74,9 @@ export function formatHistory(h: TaskHistory, entries: HistoryEntry[]): string {
     .join(" · ");
   const lines = entries.map(
     (e) =>
-      `  ${shortTime(e.at)}  ${"  ".repeat(e.depth)}${HISTORY_SYMBOL[e.kind]} #${e.taskId}  ${e.text}`,
+      `  ${dim(shortTime(e.at))}  ${"  ".repeat(e.depth)}${colorFor[KIND_COLOR[e.kind]](HISTORY_SYMBOL[e.kind])} ${dim(`#${e.taskId}`)}  ${e.text}`,
   );
-  return [header, ...lines].join("\n");
+  return [bold(header), ...lines].join("\n");
 }
 
 interface OpenOpts {

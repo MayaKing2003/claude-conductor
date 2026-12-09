@@ -13,11 +13,13 @@ import {
   listTasks,
   type Session,
   setTaskLifecycle,
+  statusBadge,
   TamError,
   type Task,
   type TaskLifecycle,
 } from "../core";
 import { action, EVERYDAY, parseId, TASKS } from "./output";
+import { blue, bold, colorFor, dim } from "./style";
 
 const idArg = (v: string) => {
   try {
@@ -48,29 +50,38 @@ function withSession(db: Db, task: Task): TaskView {
   return { ...task, session: s ? { id: s.id, status: s.status, tmuxPane: s.tmuxPane } : null };
 }
 
-const taskLine = (t: TaskView, indent = "") => {
-  const state = t.lifecycle === "open" ? (t.session?.status ?? "no agent") : t.lifecycle;
-  return `${indent}#${t.id}  ${t.title}  [${state}]`;
+const taskLine = (t: TaskView, lead = "") => {
+  const b = statusBadge(t.session?.status ?? null, t.lifecycle);
+  const title = t.lifecycle === "open" ? t.title : dim(t.title);
+  return `${dim(lead)}${dim(`#${t.id}`)}  ${title}  ${colorFor[b.color](b.text)}`;
 };
 
-/** Tasks grouped by goal, children indented under their parent. */
-function formatTree(goals: Goal[], tasks: TaskView[]): string {
+type Progress = Record<number, { done: number; total: number }>;
+
+/** Tasks grouped by goal, subtasks under their parent with tree guides. */
+function formatTree(goals: Goal[], tasks: TaskView[], progress: Progress): string {
   if (goals.length === 0) return 'No goals yet. Create one with `tam goal new "<title>"`.';
   const lines: string[] = [];
   const childrenOf = (id: number | null) => tasks.filter((t) => t.parentTaskId === id);
-  const walk = (t: TaskView, depth: number) => {
-    lines.push(taskLine(t, "  ".repeat(depth + 1)));
-    for (const c of childrenOf(t.id)) walk(c, depth + 1);
+  const walk = (t: TaskView, lead: string, guide: string) => {
+    lines.push(taskLine(t, `${lead}${guide}`));
+    const kids = childrenOf(t.id);
+    const next = guide === "" ? lead : `${lead}${guide === "└─ " ? "   " : "│  "}`;
+    for (const [i, c] of kids.entries()) walk(c, next, i === kids.length - 1 ? "└─ " : "├─ ");
   };
-  for (const g of goals) {
-    lines.push(`Goal ${g.id}: ${g.title}`);
+  for (const [gi, g] of goals.entries()) {
+    if (gi > 0) lines.push("");
+    const p = progress[g.id];
+    lines.push(
+      `${bold(blue(g.title))}  ${dim(`goal ${g.id}${p ? ` · ${p.done}/${p.total} done` : ""}`)}`,
+    );
     const roots = tasks.filter(
       (t) =>
         t.goalId === g.id &&
         (t.parentTaskId === null || !tasks.some((p) => p.id === t.parentTaskId)),
     );
-    if (roots.length === 0) lines.push("  (no tasks)");
-    for (const t of roots) walk(t, 0);
+    if (roots.length === 0) lines.push(dim("  (no tasks)"));
+    for (const t of roots) walk(t, "  ", "");
   }
   return lines.join("\n");
 }
@@ -81,9 +92,16 @@ function listAction(opts: { goal?: number; all?: boolean }) {
       const goals = listGoals(db).filter((g) => opts.goal === undefined || g.id === opts.goal);
       const lifecycles: TaskLifecycle[] = opts.all ? ["open", "closed", "archived"] : ["open"];
       const tasks = listTasks(db, { goalId: opts.goal, lifecycles }).map((t) => withSession(db, t));
-      return { goals, tasks };
+      const progress: Progress = {};
+      for (const t of listTasks(db, { goalId: opts.goal, lifecycles: ["open", "closed"] })) {
+        const p = progress[t.goalId] ?? { done: 0, total: 0 };
+        progress[t.goalId] = p;
+        p.total++;
+        if (t.lifecycle === "closed") p.done++;
+      }
+      return { goals, tasks, progress };
     },
-    ({ goals, tasks }) => formatTree(goals, tasks),
+    ({ goals, tasks, progress }) => formatTree(goals, tasks, progress),
   );
 }
 
@@ -161,9 +179,9 @@ export function registerTaskCommands(program: Command): void {
         (t) =>
           [
             taskLine(t),
-            `  goal: ${t.goalId}${t.parentTaskId ? `  parent: #${t.parentTaskId}` : ""}`,
-            t.instructions ? `  instructions: ${t.instructions}` : "",
-            t.branch ? `  branch: ${t.branch}  worktree: ${t.worktreePath}` : "",
+            `  ${dim("goal")} ${t.goalId}${t.parentTaskId ? `  ${dim("parent")} #${t.parentTaskId}` : ""}`,
+            t.instructions ? `  ${dim("instructions")} ${t.instructions}` : "",
+            t.branch ? `  ${dim("branch")} ${t.branch}  ${dim("worktree")} ${t.worktreePath}` : "",
           ]
             .filter(Boolean)
             .join("\n"),

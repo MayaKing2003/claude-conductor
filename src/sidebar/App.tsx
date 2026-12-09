@@ -1,8 +1,13 @@
 // The sidebar UI. All I/O is injected so it can be tested without a DB or tmux.
 import { Box, Text, useInput } from "ink";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { HISTORY_SYMBOL, type HistoryEntry } from "../core/history";
-import { badge, type Row, type RowFilter, type TaskRow } from "./model";
+import {
+  formatDuration,
+  HISTORY_SYMBOL,
+  type HistoryEntry,
+  type HistoryKind,
+} from "../core/history";
+import { badge, type GoalRow, type Row, type RowFilter, type TaskRow } from "./model";
 
 export interface SidebarProps {
   title: string;
@@ -17,6 +22,8 @@ export interface SidebarProps {
   intervalMs?: number;
   /** Bumped to force a repaint (e.g. after a terminal resize). */
   epoch?: number;
+  /** Rows available; when set, the detail card and key bar sit at the bottom. */
+  height?: number;
 }
 
 type View = { kind: "list" } | { kind: "history"; taskId: number; offset: number };
@@ -24,7 +31,15 @@ type View = { kind: "list" } | { kind: "history"; taskId: number; offset: number
 const isTask = (r: Row): r is TaskRow => r.kind === "task";
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-export function App({ title, load, inView, open, history, intervalMs = 500 }: SidebarProps) {
+export function App({
+  title,
+  load,
+  inView,
+  open,
+  history,
+  intervalMs = 500,
+  height,
+}: SidebarProps) {
   const [all, setAll] = useState(false);
   const allRef = useRef(all);
   const [rows, setRows] = useState<Row[]>(() => load({ all: false }));
@@ -106,44 +121,140 @@ export function App({ title, load, inView, open, history, intervalMs = 500 }: Si
 
   if (view.kind === "history") {
     const task = rows.find((r): r is TaskRow => isTask(r) && r.task.id === view.taskId);
-    const height = Math.max(5, (process.stdout.rows || 30) - 6);
     return (
-      <HistoryView
-        title={task ? `#${task.task.id} ${task.task.title}` : `#${view.taskId}`}
-        entries={entries}
-        offset={view.offset}
-        height={height}
-        message={message}
-      />
+      <Box flexDirection="column" height={height}>
+        <Card accent="magenta">
+          <Text bold color="magenta">
+            History
+          </Text>
+          <Text wrap="truncate">
+            {task ? `#${task.task.id} ${task.task.title}` : `#${view.taskId}`}
+          </Text>
+        </Card>
+        <HistoryList entries={entries} offset={view.offset} max={Math.max(5, (height ?? 30) - 8)} />
+        <KeyBar
+          keys={[
+            ["↑↓", "scroll"],
+            ["h", "back"],
+          ]}
+        />
+        {message && <Text color="yellow">{message}</Text>}
+      </Box>
     );
   }
 
-  const waiting = rows.filter((r) => isTask(r) && r.status === "waiting").length;
+  const tasks = rows.filter(isTask);
+  const count = (s: TaskRow["status"]) => tasks.filter((t) => t.status === s).length;
+  const current = tasks.find((t) => t.task.id === selected);
 
   return (
-    <Box flexDirection="column">
-      <Text bold>{title}</Text>
-      {waiting > 0 ? <Text color="red">{waiting} need you</Text> : <Text> </Text>}
-      {rows.length === 0 && <Text dimColor>No goals yet. Run: tam goal new "…"</Text>}
-      {rows.map((r) =>
-        r.kind === "goal" ? (
-          <Text key={r.key} bold wrap="truncate">
-            {r.title}
-          </Text>
-        ) : (
-          <TaskLine
-            key={r.key}
-            row={r}
-            selected={r.task.id === selected}
-            inView={r.sessionId !== null && r.sessionId === viewing}
-          />
-        ),
+    <Box flexDirection="column" height={height}>
+      <Header
+        title={title}
+        filter={all ? "all tasks" : "active"}
+        waiting={count("waiting")}
+        working={count("working") + count("starting")}
+        idle={count("idle")}
+      />
+      <Box flexDirection="column" flexGrow={1} flexShrink={1} overflow="hidden">
+        {rows.length === 0 && (
+          <Box flexDirection="column" paddingX={1}>
+            <Text dimColor>No goals yet. In a shell:</Text>
+            <Text color="cyan">tam goal new "…"</Text>
+            <Text color="cyan">tam new "…"</Text>
+          </Box>
+        )}
+        {rows.map((r) =>
+          r.kind === "goal" ? (
+            <GoalLine key={r.key} row={r} />
+          ) : (
+            <TaskLine
+              key={r.key}
+              row={r}
+              selected={r.task.id === selected}
+              inView={r.sessionId !== null && r.sessionId === viewing}
+            />
+          ),
+        )}
+      </Box>
+      {current && <Detail row={current} />}
+      <KeyBar
+        keys={[
+          ["⏎", "open"],
+          ...(history ? [["h", "history"] as [string, string]] : []),
+          ["a", all ? "active only" : "show all"],
+          ["↑↓", ""],
+        ]}
+      />
+      {message && (
+        <Text color="yellow" wrap="truncate">
+          {message}
+        </Text>
       )}
-      <Text> </Text>
-      <Text dimColor>
-        ↑↓ move · ⏎ open{history ? " · h history" : ""} · a {all ? "active only" : "show all"}
+    </Box>
+  );
+}
+
+function Card({ accent = "gray", children }: { accent?: string; children: React.ReactNode }) {
+  return (
+    <Box
+      flexDirection="column"
+      borderStyle="round"
+      borderColor={accent}
+      paddingX={1}
+      flexShrink={0}
+    >
+      {children}
+    </Box>
+  );
+}
+
+function Header(props: {
+  title: string;
+  filter: string;
+  waiting: number;
+  working: number;
+  idle: number;
+}) {
+  const { waiting, working, idle } = props;
+  const none = waiting + working + idle === 0;
+  return (
+    <Card accent={waiting > 0 ? "red" : "gray"}>
+      <Box justifyContent="space-between">
+        <Text bold wrap="truncate">
+          {props.title}
+        </Text>
+        <Text dimColor>{props.filter}</Text>
+      </Box>
+      <Box>
+        {none && <Text dimColor>no agents running</Text>}
+        {waiting > 0 && (
+          <Text color="red" bold>
+            !{waiting} need{waiting === 1 ? "s" : ""} you{"  "}
+          </Text>
+        )}
+        {working > 0 && (
+          <Text color="green">
+            ●{working} working{"  "}
+          </Text>
+        )}
+        {idle > 0 && <Text color="yellow">○{idle} idle</Text>}
+      </Box>
+    </Card>
+  );
+}
+
+function GoalLine({ row }: { row: GoalRow }) {
+  return (
+    <Box marginTop={1} paddingX={1} justifyContent="space-between">
+      <Text bold color="blue" wrap="truncate">
+        {row.title}
       </Text>
-      {message && <Text color="yellow">{message}</Text>}
+      <Box flexShrink={0} marginLeft={1}>
+        <Text dimColor>
+          {row.done}/{row.total}
+        </Text>
+      </Box>
     </Box>
   );
 }
@@ -151,32 +262,101 @@ export function App({ title, load, inView, open, history, intervalMs = 500 }: Si
 function TaskLine({ row, selected, inView }: { row: TaskRow; selected: boolean; inView: boolean }) {
   const b = badge(row.status, row.task.lifecycle);
   const inactive = row.task.lifecycle !== "open";
+  const fg = selected ? "whiteBright" : undefined;
   return (
     <Box flexDirection="column">
-      <Box>
-        <Text color={selected ? "cyan" : undefined}>{selected ? "›" : " "}</Text>
-        <Box flexGrow={1} flexShrink={1} marginLeft={row.depth * 2} overflow="hidden">
-          <Text wrap="truncate" bold={inView} inverse={selected} dimColor={inactive && !selected}>
-            #{row.task.id} {row.task.title}
+      <Box backgroundColor={selected ? "blue" : undefined}>
+        <Text color={inView ? "cyan" : fg}>{inView ? "▶" : " "}</Text>
+        <Box flexGrow={1} flexShrink={1} overflow="hidden">
+          <Text
+            wrap="truncate"
+            color={fg}
+            bold={selected || inView}
+            dimColor={inactive && !selected}
+          >
+            <Text dimColor={!selected}>{row.guide}</Text>#{row.task.id} {row.task.title}
           </Text>
         </Box>
         {/* the badge never shrinks or wraps; the title gives way */}
-        <Box flexShrink={0} marginLeft={1}>
-          <Text color={b.color} wrap="truncate">
+        <Box flexShrink={0} marginLeft={1} marginRight={1}>
+          <Text color={selected ? fg : b.color} bold={b.color === "red"} wrap="truncate">
             {b.text}
           </Text>
         </Box>
       </Box>
       {row.nextStep && !inactive && (
-        <Box marginLeft={row.depth * 2 + 3}>
+        <Box marginLeft={row.guide.length + 1}>
           <Text dimColor wrap="truncate">
-            → {row.nextStep}
+            {row.depth > 0 ? "   " : "  "}→ {row.nextStep}
           </Text>
         </Box>
       )}
     </Box>
   );
 }
+
+const ago = (iso: string) => formatDuration(iso, new Date().toISOString());
+
+/** Facts about the selected task. */
+function Detail({ row }: { row: TaskRow }) {
+  const b = badge(row.status, row.task.lifecycle);
+  const state = row.status
+    ? `${b.text}${row.since ? ` for ${ago(row.since)}` : ""}`
+    : row.task.lifecycle !== "open"
+      ? b.text
+      : row.since
+        ? `· last agent ended ${ago(row.since)} ago`
+        : "· never started";
+  const sessions = `${row.sessionCount} session${row.sessionCount === 1 ? "" : "s"}`;
+  const checkpoint = row.checkpointAt ? `saved ${ago(row.checkpointAt)} ago` : "no checkpoint yet";
+  return (
+    <Card>
+      <Text bold wrap="truncate">
+        #{row.task.id} {row.task.title}
+      </Text>
+      <Text color={b.color} wrap="truncate">
+        {state}
+      </Text>
+      <Text dimColor wrap="truncate">
+        {sessions} · {checkpoint}
+      </Text>
+      {row.task.branch && (
+        <Text color="magenta" wrap="truncate">
+          ⎇ {row.task.branch}
+        </Text>
+      )}
+      {row.unreadHandoffs > 0 && (
+        <Text color="yellow" wrap="truncate">
+          ↩ {row.unreadHandoffs} subtask result{row.unreadHandoffs === 1 ? "" : "s"} waiting
+        </Text>
+      )}
+    </Card>
+  );
+}
+
+function KeyBar({ keys }: { keys: [string, string][] }) {
+  return (
+    <Box paddingX={1} flexShrink={0} flexWrap="wrap">
+      {keys.map(([k, label]) => (
+        <Box key={k} marginRight={2}>
+          <Text color="cyan" bold>
+            {k}
+          </Text>
+          {label && <Text dimColor> {label}</Text>}
+        </Box>
+      ))}
+    </Box>
+  );
+}
+
+const KIND_COLOR: Record<HistoryKind, string> = {
+  created: "gray",
+  "session-start": "cyan",
+  "session-end": "gray",
+  live: "green",
+  checkpoint: "magenta",
+  handoff: "yellow",
+};
 
 const day = (iso: string) => {
   const d = new Date(iso);
@@ -188,31 +368,27 @@ const clock = (iso: string) => {
 };
 
 /** A task's history, newest first, with a date line whenever the day changes. */
-function HistoryView({
-  title,
+function HistoryList({
   entries,
   offset,
-  height,
-  message,
+  max,
 }: {
-  title: string;
   entries: HistoryEntry[];
   offset: number;
-  height: number;
-  message: string;
+  max: number;
 }) {
   const newest = [...entries].reverse().slice(offset);
   const lines: { key: string; el: React.ReactNode }[] = [];
   let lastDay = "";
   for (const [i, e] of newest.entries()) {
-    if (lines.length >= height) break;
+    if (lines.length >= max) break;
     const d = day(e.at);
     if (d !== lastDay) {
       lastDay = d;
       lines.push({
         key: `d${i}`,
         el: (
-          <Text dimColor bold>
+          <Text bold color="blue">
             {d}
           </Text>
         ),
@@ -224,24 +400,18 @@ function HistoryView({
         <Text wrap="truncate">
           <Text dimColor>{clock(e.at)} </Text>
           {"  ".repeat(e.depth)}
-          {HISTORY_SYMBOL[e.kind]} <Text dimColor>#{e.taskId}</Text> {e.text}
+          <Text color={KIND_COLOR[e.kind]}>{HISTORY_SYMBOL[e.kind]}</Text>{" "}
+          <Text dimColor>#{e.taskId}</Text> {e.text}
         </Text>
       ),
     });
   }
   return (
-    <Box flexDirection="column">
-      <Text bold wrap="truncate">
-        History · {title}
-      </Text>
-      <Text> </Text>
+    <Box flexDirection="column" flexGrow={1} flexShrink={1} overflow="hidden" paddingX={1}>
       {entries.length === 0 && <Text dimColor>Nothing yet.</Text>}
-      {lines.slice(0, height).map((l) => (
+      {lines.slice(0, max).map((l) => (
         <Box key={l.key}>{l.el}</Box>
       ))}
-      <Text> </Text>
-      <Text dimColor>↑↓ scroll · h back</Text>
-      {message && <Text color="yellow">{message}</Text>}
     </Box>
   );
 }

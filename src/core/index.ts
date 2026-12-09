@@ -16,6 +16,7 @@ export * from "./launch";
 export * from "./recap";
 export * from "./schema";
 export * from "./sessions";
+export * from "./status";
 export * from "./switch";
 export * from "./tasks";
 export * from "./tmux";
