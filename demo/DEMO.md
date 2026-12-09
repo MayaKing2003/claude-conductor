@@ -45,9 +45,11 @@ Working in the alpha:
   `tam open` (continue the last conversation, or `--fresh` from the brief)
 - `delegate_task` → child task + worktree + agent; `submit_handoff`; delivery on the
   parent's next prompt
+- Drift nudges (save a checkpoint after 3+ unsaved commits) and an automatic snapshot
+  when a session ends with unsaved work; `tam why` search over every task's record
 
 Placeholders / not yet built:
-- `tam done` doesn't yet require a recent checkpoint; there's no automatic Stop-hook snapshot
+- `tam done` doesn't yet require a recent checkpoint
 - No `/checkpoint` slash command; ask the agent in words
 - Delegation: no 4-child limit, no clean-worktree enforcement, no conversation fork,
   no worktree cleanup command; merging a child's branch is manual

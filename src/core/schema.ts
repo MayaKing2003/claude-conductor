@@ -17,6 +17,51 @@ export const CHECKPOINT_KINDS = ["manual", "auto"] as const;
 
 const list = (values: readonly string[]) => values.map((v) => `'${v}'`).join(", ");
 
+// Every checkpoint item and handoff summary is a row in record_fts (section says which),
+// kept in step by triggers so `tam why` never sees a stale index.
+const CHECKPOINT_SECTIONS: [string, string][] = [
+  ["completed", "completed"],
+  ["decision", "decisions"],
+  ["blocker", "blockers"],
+  ["next", "next_steps"],
+];
+const checkpointRows = (row: string) =>
+  [
+    ...CHECKPOINT_SECTIONS.map(
+      ([section, col]) =>
+        `INSERT INTO record_fts (text, section, task_id, source_id, created_at)
+         SELECT value, '${section}', ${row}.task_id, ${row}.id, ${row}.created_at FROM json_each(${row}.${col});`,
+    ),
+    `INSERT INTO record_fts (text, section, task_id, source_id, created_at)
+     SELECT ${row}.notes, 'note', ${row}.task_id, ${row}.id, ${row}.created_at WHERE ${row}.notes IS NOT NULL;`,
+  ].join("\n");
+const handoffRows = (row: string) =>
+  `INSERT INTO record_fts (text, section, task_id, source_id, created_at)
+   VALUES (${row}.summary, 'handoff', ${row}.child_task_id, ${row}.id, ${row}.created_at);`;
+const ftsIndex = (kind: "checkpoint" | "handoff") => {
+  const table = `${kind}s`;
+  const section = kind === "checkpoint" ? "section <> 'handoff'" : "section = 'handoff'";
+  return `
+  CREATE TRIGGER ${kind}s_fts_insert AFTER INSERT ON ${table} BEGIN
+    ${kind === "checkpoint" ? checkpointRows("new") : handoffRows("new")}
+  END;
+  CREATE TRIGGER ${kind}s_fts_delete AFTER DELETE ON ${table} BEGIN
+    DELETE FROM record_fts WHERE source_id = old.id AND ${section};
+  END;`;
+};
+const ftsBackfill = `
+  INSERT INTO record_fts (text, section, task_id, source_id, created_at)
+    SELECT j.value, s.section, c.task_id, c.id, c.created_at
+    FROM checkpoints c
+    JOIN (SELECT 'completed' AS section UNION ALL SELECT 'decision' UNION ALL SELECT 'blocker'
+          UNION ALL SELECT 'next') s
+    JOIN json_each(CASE s.section WHEN 'completed' THEN c.completed WHEN 'decision' THEN c.decisions
+                   WHEN 'blocker' THEN c.blockers ELSE c.next_steps END) j;
+  INSERT INTO record_fts (text, section, task_id, source_id, created_at)
+    SELECT notes, 'note', task_id, id, created_at FROM checkpoints WHERE notes IS NOT NULL;
+  INSERT INTO record_fts (text, section, task_id, source_id, created_at)
+    SELECT summary, 'handoff', child_task_id, id, created_at FROM handoffs;`;
+
 export const MIGRATIONS: readonly string[] = [
   // 1: initial schema
   `
@@ -107,5 +152,16 @@ export const MIGRATIONS: readonly string[] = [
   CREATE INDEX handoffs_child ON handoffs(child_task_id);
   ALTER TABLE sessions ADD COLUMN status_changed_at TEXT;
   UPDATE sessions SET status_changed_at = updated_at;
+  `,
+  // 4: drift nudges (throttled per session) and full-text search over the task record
+  `
+  ALTER TABLE sessions ADD COLUMN last_nudge_at TEXT;
+
+  CREATE VIRTUAL TABLE record_fts USING fts5(
+    text, section UNINDEXED, task_id UNINDEXED, source_id UNINDEXED, created_at UNINDEXED
+  );
+  ${ftsIndex("checkpoint")}
+  ${ftsIndex("handoff")}
+  ${ftsBackfill}
   `,
 ];

@@ -18,10 +18,13 @@ import {
   livePaneIds,
   mainRepoRoot,
   openTask,
+  type RecordHit,
   removeLaunchConfig,
   resolveDbPath,
   type Session,
+  searchRecord,
   shortTime,
+  snapshotOnEnd,
   startTask,
   statusBadge,
   type TaskHistory,
@@ -223,6 +226,20 @@ export function registerSessionCommands(program: Command): void {
         ).call(this);
       });
 
+  program
+    .command("why <terms...>")
+    .helpGroup(EVERYDAY)
+    .description("Search every task's record (decisions first) for words or a file path")
+    .option("-n, --limit <n>", "most results to show", "20")
+    .action(
+      action(
+        ({ db }, terms: string[], opts: { limit: string }) => ({
+          hits: searchRecord(db, terms, Math.max(1, Number.parseInt(opts.limit, 10) || 20)),
+        }),
+        (r) => formatHits(r.hits),
+      ),
+    );
+
   listSessionsCommand(
     program
       .command("sessions")
@@ -240,9 +257,24 @@ export function registerSessionCommands(program: Command): void {
     .description("Mark a session stopped after its agent process exits")
     .action(
       action(({ db }, id: string, code?: string) => {
+        try {
+          snapshotOnEnd(db, id); // if SessionEnd didn't run (killed agent), save unsaved work now
+        } catch {
+          // best effort
+        }
         const updated = endSession(db, id, `process exited${code ? ` (code ${code})` : ""}`);
         removeLaunchConfig(resolveDbPath(), id); // only needed while the agent ran
         return { updated };
       }),
     );
+}
+
+export function formatHits(hits: RecordHit[]): string {
+  if (hits.length === 0) return "nothing in the record matches";
+  return hits
+    .map(
+      (h) =>
+        `${bold(`#${h.taskId}`)} ${h.taskTitle} ${dim(`· ${h.section} · ${shortTime(h.createdAt)}`)}\n  ${h.text}`,
+    )
+    .join("\n");
 }

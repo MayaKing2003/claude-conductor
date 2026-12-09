@@ -20,7 +20,7 @@ export function buildProgram(): Command {
   registerHookCommand(program);
   registerMcpCommand(program);
   // Help lists commands in registration order; show the everyday ones in the order you use them.
-  const order = ["ui", "new", "list", "open", "show", "history", "recap", "done"];
+  const order = ["ui", "new", "list", "open", "show", "history", "recap", "why", "done"];
   const rank = (c: Command) => {
     const i = order.indexOf(c.name());
     return i === -1 ? order.length : i;

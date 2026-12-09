@@ -8,6 +8,10 @@ session, and every new agent picks up from it.
   verification, blockers, next steps, plus git state). Any new session starts from that
   brief, so you never re-explain. `tam history` shows every session, live or ended, and
   every subtask; `tam recap` turns the whole record into Markdown for a PR or standup.
+- **The record keeps up with the code.** When commits pile up past the last checkpoint,
+  the agent is nudged to save one; if a session ends with unsaved work, tam snapshots it
+  automatically. `tam why src/auth.ts` searches every task's decisions, blockers and
+  notes, so months later you can still find out why the code is the way it is.
 - **Agents delegate, results come back on their own.** An agent can hand a subtask to a
   child agent in its own branch and worktree; the child's result arrives in the parent's
   next prompt, with nothing copied by hand.
@@ -23,6 +27,7 @@ session, and every new agent picks up from it.
 | When an agent exits | its context is gone | the next one starts from the last checkpoint |
 | Subtasks | you split work and copy results back | the agent delegates; the handoff arrives in its next prompt |
 | Looking back | scrollback | `tam history` timeline and `tam recap` summary |
+| "Why is it like this?" | git blame, then guess | `tam why <file or words>` finds the decision |
 
 No background server and no API key: state lives in SQLite inside the repo's git
 directory, and only Claude Code talks to the model. The earlier web-dashboard prototype
@@ -59,6 +64,7 @@ creates a sandbox repo).
 | `tam open <task> [--fresh] [--background]` | Bring its agent into view. No agent running? Continues the last conversation, or starts from the saved brief. `--fresh`: new conversation from the brief. `--background`: don't switch the view |
 | `tam show <task>` | One task's details |
 | `tam history <task>` | Timeline of the task and its subtasks: sessions (running and ended), checkpoints, handoffs |
+| `tam why <words…>` | Search every task's record for words or a file path; decisions rank first |
 | `tam recap <task>` | Markdown summary of the task's record (done, decisions, subtasks, next steps) for a PR or standup |
 | `tam done <task> [--force]` | Mark it done (history is kept) |
 
@@ -84,7 +90,7 @@ Older names still work: `tam start`, `switch`, `resume`, `task add`, `goal add`,
 Every command takes `--json`; errors are `{error: {code, message, hint}}` with exit code 1.
 
 Tools the agent gets over MCP: `get_task_context`, `save_checkpoint`, `delegate_task`,
-`submit_handoff`.
+`submit_handoff`, `search_record` (the same search as `tam why`).
 
 ## How it works
 
