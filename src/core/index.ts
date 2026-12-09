@@ -25,6 +25,7 @@ export * from "./status";
 export * from "./switch";
 export * from "./tasks";
 export * from "./tmux";
+export * from "./tracker";
 export * from "./types";
 export * from "./verify";
 export * from "./views";

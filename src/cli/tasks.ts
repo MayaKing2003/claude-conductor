@@ -12,10 +12,14 @@ import {
   type Goal,
   getActiveSession,
   getTask,
+  importIssues,
   type LandingPreview,
   landTask,
   listGoals,
   listTasks,
+  openPr,
+  planPr,
+  postRecap,
   previewLanding,
   removeDependencies,
   resolveDbPath,
@@ -28,7 +32,7 @@ import {
   type Task,
   type TaskLifecycle,
 } from "../core";
-import { action, EVERYDAY, parseId, TASKS } from "./output";
+import { action, EVERYDAY, MORE, parseId, TASKS } from "./output";
 import { blue, bold, colorFor, dim } from "./style";
 
 /** "3,5" or "#3 #5" → [3, 5]. */
@@ -255,12 +259,90 @@ export function registerTaskCommands(program: Command): void {
     .description(
       "Summarize a task's whole record (done, decisions, subtasks, next steps) as Markdown for a PR or standup",
     )
+    .option("--post", "also post it as a comment on the GitHub issue the task came from")
     .action(
       action(
-        ({ db }, id: string) => ({ markdown: buildRecap(db, parseId(id)) }),
-        (r) => r.markdown,
+        ({ db }, id: string, opts: { post?: boolean }) => {
+          const taskId = parseId(id);
+          const markdown = buildRecap(db, taskId);
+          return opts.post
+            ? { markdown, posted: postRecap(db, taskId, process.cwd()) }
+            : { markdown };
+        },
+        (r) =>
+          "posted" in r && r.posted
+            ? `Posted the recap on ${r.posted.url}${r.posted.comment ? `\n${r.posted.comment}` : ""}`
+            : r.markdown,
       ),
     );
+
+  program
+    .command("import <source>")
+    .helpGroup(TASKS)
+    .description("Turn open GitHub issues into tasks: tam import gh (each issue once)")
+    .option("-g, --goal <id>", "goal for the new tasks (default: the only goal)", idArg)
+    .option("-l, --label <label>", "only issues with this label")
+    .option("-s, --search <query>", "only issues matching this GitHub search")
+    .option("-n, --limit <n>", "most issues to import", "30")
+    .action(function (
+      this: Command,
+      source: string,
+      opts: { goal?: number; label?: string; search?: string; limit: string },
+    ) {
+      return action(
+        ({ db }) => {
+          if (source !== "gh" && source !== "github") {
+            throw new TamError("INVALID_INPUT", `unknown source: ${source}`, "tam import gh");
+          }
+          const goalId =
+            opts.goal ??
+            (listGoals(db).length === 0
+              ? createGoal(db, { title: "GitHub issues" }).id
+              : resolveGoalId(db, undefined));
+          return importIssues(db, {
+            cwd: process.cwd(),
+            goalId,
+            label: opts.label,
+            search: opts.search,
+            limit: Math.max(1, Number.parseInt(opts.limit, 10) || 30),
+          });
+        },
+        (r) =>
+          [
+            ...r.created.map((t) => `Created task #${t.id}: ${t.title}`),
+            r.skipped.length ? dim(`${r.skipped.length} already imported`) : "",
+            r.created.length === 0 && r.skipped.length === 0 ? "No open issues matched" : "",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+      ).call(this);
+    });
+
+  program
+    .command("pr <task>")
+    .helpGroup(MORE)
+    .description("Push a subtask's branch and open a pull request with its recap as the body")
+    .option(
+      "-b, --base <branch>",
+      "branch to merge into (default: the parent's branch, else the repo default)",
+    )
+    .option("--dry-run", "show the title and body without pushing")
+    .action(function (this: Command, id: string, opts: { base?: string; dryRun?: boolean }) {
+      return action(
+        ({ db }) => {
+          const taskId = parseId(id);
+          return opts.dryRun ? planPr(db, taskId, opts) : openPr(db, taskId, opts);
+        },
+        (r) =>
+          "url" in r
+            ? `Opened ${r.url}`
+            : [
+                `${bold(r.title)}  ${dim(`${r.branch} → ${r.base ?? "default branch"}`)}`,
+                "",
+                r.body,
+              ].join("\n"),
+      ).call(this);
+    });
 
   const lifecycle = (name: string, to: TaskLifecycle, verb: string) =>
     task

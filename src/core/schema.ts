@@ -212,4 +212,14 @@ export const MIGRATIONS: readonly string[] = [
     value TEXT NOT NULL
   );
   `,
+  // 10: links from tasks to tracker items (the GitHub issue a task came from, its PR)
+  `
+  CREATE TABLE task_links (
+    task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    kind    TEXT NOT NULL CHECK (kind IN ('issue', 'pr')),
+    url     TEXT NOT NULL,
+    PRIMARY KEY (task_id, kind),
+    UNIQUE (kind, url)
+  );
+  `,
 ];

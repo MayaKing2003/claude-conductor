@@ -30,6 +30,10 @@ session, and every new agent picks up from it.
   the task with another coding agent from its saved brief. Codex also gets the tam MCP
   tools. Neither has Claude Code's hooks, so their status shows as working and "needs
   you" isn't detected; when they exit, tam snapshots their commits into the record.
+- **Issues in, recaps out.** `tam import gh` turns open GitHub issues into tasks (once
+  each). `tam recap 3 --post` comments the recap on the issue, and `tam pr 4` pushes a
+  subtask's branch and opens a PR whose body is its recap. It all goes through your
+  signed-in `gh`, so tam stores no tokens.
 - **Coming back takes one glance.** tam remembers when you last looked at each task;
   `tam open` and the sidebar show what happened since (checkpoints, results from
   subtasks, ended sessions), and `tam inbox` puts everything waiting on you in order.
@@ -89,7 +93,9 @@ creates a sandbox repo).
 | `tam history <task>` | Timeline of the task and its subtasks: sessions (running and ended), checkpoints, handoffs |
 | `tam verify <task>` | Re-run the last checkpoint's test commands in the task's checkout (`--dry-run` lists them); exits 1 if a claim fails |
 | `tam why <words…>` | Search every task's record for words or a file path; decisions rank first |
-| `tam recap <task>` | Markdown summary of the task's record (done, decisions, subtasks, next steps) for a PR or standup |
+| `tam import gh [--label l] [--search q]` | Create tasks from open GitHub issues, linked so each is imported once |
+| `tam pr <task> [--base b] [--dry-run]` | Push a subtask's branch and open a PR with its recap as the body |
+| `tam recap <task> [--post]` | Markdown summary of the task's record (done, decisions, subtasks, next steps); `--post` comments it on the linked GitHub issue |
 | `tam done <task> [--force]` | Mark it done (history is kept) |
 
 **Tasks and goals, and more**
