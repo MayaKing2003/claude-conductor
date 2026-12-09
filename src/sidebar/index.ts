@@ -4,6 +4,8 @@ import { render } from "ink";
 import { createElement } from "react";
 import {
   ensureWorkspace,
+  getTaskHistory,
+  historyEntries,
   mainRepoRoot,
   openDb,
   openTask,
@@ -13,7 +15,7 @@ import {
   workspaceName,
 } from "../core";
 import { App } from "./App";
-import { loadRows } from "./model";
+import { loadRows, type RowFilter } from "./model";
 
 /** How often to check tmux (dead panes, layout) — less often than the DB poll. */
 const TMUX_CHECK_MS = 2000;
@@ -25,7 +27,7 @@ export async function runSidebar(): Promise<void> {
   const name = workspaceName(root);
 
   let lastTmuxCheck = 0;
-  const load = () => {
+  const load = (filter: RowFilter) => {
     if (Date.now() - lastTmuxCheck > TMUX_CHECK_MS) {
       lastTmuxCheck = Date.now();
       try {
@@ -35,7 +37,7 @@ export async function runSidebar(): Promise<void> {
         // tmux hiccup; try again next time
       }
     }
-    return loadRows(db);
+    return loadRows(db, filter);
   };
   const inView = () => {
     try {
@@ -48,7 +50,9 @@ export async function runSidebar(): Promise<void> {
     openTask(db, taskId, { root, dbPath, start: "resume" });
   };
 
-  const props = { title: `tam · ${basename(root)}`, load, inView, open };
+  const history = (taskId: number) => historyEntries(getTaskHistory(db, taskId));
+
+  const props = { title: `tam · ${basename(root)}`, load, inView, open, history };
   let epoch = 0;
   const app = render(createElement(App, { ...props, epoch }));
   // When tmux resizes the pane (layout changes, window resize), Ink can leave stale

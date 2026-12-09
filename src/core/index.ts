@@ -11,6 +11,7 @@ export * from "./delegate";
 export * from "./errors";
 export * from "./git";
 export * from "./handoffs";
+export * from "./history";
 export * from "./launch";
 export * from "./schema";
 export * from "./sessions";

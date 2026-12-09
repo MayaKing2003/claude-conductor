@@ -6,6 +6,7 @@ import {
   listTasks,
   type SessionStatus,
   type Task,
+  type TaskLifecycle,
 } from "../core";
 
 export interface GoalRow {
@@ -24,9 +25,16 @@ export interface TaskRow {
 }
 export type Row = GoalRow | TaskRow;
 
-/** Goals with their open tasks, children nested under parents, in display order. */
-export function loadRows(db: Db): Row[] {
-  const tasks = listTasks(db, { lifecycles: ["open"] });
+export interface RowFilter {
+  /** Include closed and archived tasks (default: open tasks only). */
+  all?: boolean;
+}
+
+/** Goals with their tasks, children nested under parents, in display order. */
+export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
+  const tasks = listTasks(db, {
+    lifecycles: filter.all ? ["open", "closed", "archived"] : ["open"],
+  });
   const ids = new Set(tasks.map((t) => t.id));
   const rows: Row[] = [];
   const add = (t: Task, depth: number) => {
@@ -55,8 +63,13 @@ export interface Badge {
   color: string;
 }
 
-/** How a session status is shown. "waiting" is the one that needs the user. */
-export function badge(status: SessionStatus | null): Badge {
+/**
+ * How a task's state is shown: its live session's status, or its lifecycle if it isn't
+ * open. "waiting" is the one that needs the user.
+ */
+export function badge(status: SessionStatus | null, lifecycle: TaskLifecycle = "open"): Badge {
+  if (lifecycle === "closed") return { text: "✓ closed", color: "gray" };
+  if (lifecycle === "archived") return { text: "▪ archived", color: "gray" };
   switch (status) {
     case "waiting":
       return { text: "! needs you", color: "red" };

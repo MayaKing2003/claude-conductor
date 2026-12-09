@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { render } from "ink-testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { HistoryEntry } from "../src/core";
 import {
   createGoal,
   createTask,
@@ -87,6 +88,51 @@ describe("<App>", () => {
     await tick();
     expect(open).toHaveBeenLastCalledWith(2);
     expect(lastFrame()).not.toContain("opening");
+  });
+
+  it("toggles between active and all tasks with `a`", async () => {
+    const closed = {
+      ...task(4, null),
+      task: { id: 4, title: "task 4", lifecycle: "closed" } as any,
+    } as Row;
+    const load = vi.fn((f: { all?: boolean }) => (f.all ? [...rows, closed] : rows));
+    const { stdin, lastFrame } = render(<App title="t" load={load} open={() => {}} />);
+    await tick();
+    expect(lastFrame()).not.toContain("task 4");
+    expect(lastFrame()).toContain("a show all");
+    stdin.write("a");
+    await tick();
+    expect(lastFrame()).toMatch(/#4 task 4.*✓ closed/);
+    expect(lastFrame()).toContain("a active only");
+    stdin.write("a");
+    await tick();
+    expect(lastFrame()).not.toContain("task 4");
+  });
+
+  it("shows the selected task's history with `h`, newest first, and goes back", async () => {
+    const at = (m: number) => new Date(2026, 0, 1, 9, m).toISOString();
+    const history = vi.fn((): HistoryEntry[] => [
+      { at: at(0), taskId: 1, depth: 0, kind: "created", text: "created: task 1" },
+      { at: at(5), taskId: 1, depth: 0, kind: "session-end", text: "session 1 ended after 5m" },
+      { at: at(7), taskId: 5, depth: 1, kind: "handoff", text: "handed off to #1: completed" },
+    ]);
+    const { stdin, lastFrame } = render(
+      <App title="t" load={() => rows} open={() => {}} history={history} />,
+    );
+    await tick();
+    stdin.write("h");
+    await tick();
+    expect(history).toHaveBeenCalledWith(1);
+    const f = lastFrame() ?? "";
+    expect(f).toContain("History · #1 task 1");
+    const lines = f.split("\n");
+    const idx = (s: string) => lines.findIndex((l) => l.includes(s));
+    expect(idx("09:07   ↩ #5 handed off")).toBeGreaterThan(-1);
+    expect(idx("handed off")).toBeLessThan(idx("session 1 ended"));
+    expect(idx("session 1 ended")).toBeLessThan(idx("created: task 1"));
+    stdin.write("h");
+    await tick();
+    expect(lastFrame()).toMatch(/#1 task 1.*● working/);
   });
 
   it("shows open errors instead of crashing", async () => {

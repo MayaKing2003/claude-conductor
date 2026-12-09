@@ -26,6 +26,7 @@ cd ~/your-project                     # any git repo
 tam goal add "Ship OAuth login"
 tam task add "Login page" -i "Build the login form and wire it to /auth/start."
 tam ui                                # sidebar + agent panes; Enter on a task starts it
+                                      # in the sidebar: h = history, a = show closed tasks too
 ```
 
 See [demo/DEMO.md](demo/DEMO.md) for a guided walkthrough (`demo/setup-demo.sh`
@@ -43,7 +44,8 @@ creates a sandbox repo).
 | `tam start <task>` | Launch an agent for a task (hidden pane) |
 | `tam switch <task> [--start]` | Bring a task's agent into view |
 | `tam resume <task> [--new]` | Continue the last conversation, or start fresh from the brief |
-| `tam session list [--all]` | Sessions |
+| `tam history <task>` | Timeline of a task and its subtasks: sessions (live and ended), checkpoints, handoffs |
+| `tam session list [--all]` | Sessions, live and (with `--all`) ended |
 
 Every command takes `--json`; errors are `{error: {code, message, hint}}` with exit code 1.
 

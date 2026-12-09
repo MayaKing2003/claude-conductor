@@ -1,16 +1,68 @@
 // `tam start` and `tam session ...`.
 import type { Command } from "commander";
 import {
+  agentTime,
   endSession,
+  findTask,
+  formatDuration,
+  formatMs,
   getTask,
+  getTaskHistory,
+  HISTORY_SYMBOL,
+  type HistoryEntry,
+  historyEntries,
   launchSession,
   listSessions,
   mainRepoRoot,
   openTask,
   resolveDbPath,
+  type Session,
+  shortTime,
   startTask,
+  type TaskHistory,
 } from "../core";
 import { action, parseId } from "./output";
+
+/** How a person reads a session status ("stopped" is stored, "ended" is shown). */
+export const statusWord = (s: Session["status"]) => (s === "stopped" ? "ended" : s);
+
+function formatSessions(ss: (Session & { taskTitle: string | null })[]): string {
+  if (ss.length === 0) return "No sessions.";
+  const now = new Date().toISOString();
+  return ss
+    .map((s) => {
+      const dur = formatDuration(s.startedAt, s.endedAt ?? now);
+      const tail =
+        s.status === "stopped"
+          ? `ran ${dur}${s.exitReason ? `, ${s.exitReason}` : ""}`
+          : `for ${dur}, pane ${s.tmuxPane ?? "-"}`;
+      return `${statusWord(s.status).padEnd(8)} #${s.taskId} ${s.taskTitle ?? ""}  ·  started ${shortTime(s.startedAt)}, ${tail}  ·  ${s.id}`;
+    })
+    .join("\n");
+}
+
+const countAll = (h: TaskHistory, f: (n: TaskHistory) => number): number =>
+  f(h) + h.children.reduce((n, c) => n + countAll(c, f), 0);
+
+export function formatHistory(h: TaskHistory, entries: HistoryEntry[]): string {
+  const t = h.task;
+  const sessions = h.sessions.length;
+  const subtasks = countAll(h, (n) => n.children.length);
+  const header = [
+    `#${t.id} ${t.title}`,
+    t.lifecycle,
+    `${sessions} session${sessions === 1 ? "" : "s"}`,
+    sessions ? `${formatMs(agentTime(h.sessions))} agent time` : null,
+    subtasks ? `${subtasks} subtask${subtasks === 1 ? "" : "s"}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const lines = entries.map(
+    (e) =>
+      `  ${shortTime(e.at)}  ${"  ".repeat(e.depth)}${HISTORY_SYMBOL[e.kind]} #${e.taskId}  ${e.text}`,
+  );
+  return [header, ...lines].join("\n");
+}
 
 export function registerSessionCommands(program: Command): void {
   program
@@ -77,6 +129,21 @@ export function registerSessionCommands(program: Command): void {
       ).call(this);
     });
 
+  program
+    .command("history <task>")
+    .description(
+      "Show everything that happened on a task and its subtasks: sessions, checkpoints, handoffs",
+    )
+    .action(
+      action(
+        ({ db }, taskArg: string) => {
+          const history = getTaskHistory(db, parseId(taskArg));
+          return { history, entries: historyEntries(history) };
+        },
+        (r) => formatHistory(r.history, r.entries),
+      ),
+    );
+
   const session = program.command("session").description("Inspect agent sessions");
   session
     .command("list")
@@ -89,16 +156,8 @@ export function registerSessionCommands(program: Command): void {
           listSessions(db, {
             taskId: opts.task === undefined ? undefined : parseId(opts.task),
             live: !opts.all,
-          }),
-        (ss) =>
-          ss.length
-            ? ss
-                .map(
-                  (s) =>
-                    `${s.id}  task #${s.taskId}  ${s.status}  pane ${s.tmuxPane ?? "-"}${s.exitReason ? `  (${s.exitReason})` : ""}`,
-                )
-                .join("\n")
-            : "No sessions.",
+          }).map((s) => ({ ...s, taskTitle: findTask(db, s.taskId)?.title ?? null })),
+        (ss) => formatSessions(ss),
       ).call(this);
     });
 
