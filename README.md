@@ -18,6 +18,10 @@ session, and every new agent picks up from it.
 - **Agents delegate, results come back on their own.** An agent can hand a subtask to a
   child agent in its own branch and worktree; the child's result arrives in the parent's
   next prompt, with nothing copied by hand.
+- **Chains run themselves.** `tam new "Docs" --after 5` (or `delegate_task` with
+  `after`) makes a task wait; when #5 finishes (a completed handoff, or `tam done`), its
+  agent starts by itself with #5's result in its brief. A chained subtask branches from
+  the finished sibling's commit, so it builds on that work.
 - **Coming back takes one glance.** tam remembers when you last looked at each task;
   `tam open` and the sidebar show what happened since (checkpoints, results from
   subtasks, ended sessions), and `tam inbox` puts everything waiting on you in order.
@@ -69,6 +73,7 @@ creates a sandbox repo).
 | `tam` (or `tam ui`) | Open the workspace: task sidebar on the left, the selected agent on the right |
 | `tam new <title> [-i text] [-p parent] [-g goal]` | Create a task (`-p` makes it a subtask; `-g` only needed with several goals) |
 | `tam list [--all]` | Open tasks and what their agents are doing (`--all`: closed and archived too) |
+| `tam chain <task> --after <ids>` | Make a task wait for others and start by itself when they finish (`--clear` to stop); `tam new --after` does the same at creation |
 | `tam inbox` | What wants you, in order: agents waiting on you, failed checks, news since you last looked |
 | `tam open <task> [--fresh] [--background]` | Prints what happened since you last looked, then brings its agent into view. No agent running? Continues the last conversation, or starts from the saved brief. `--fresh`: new conversation from the brief. `--background`: don't switch the view |
 | `tam show <task>` | One task's details |

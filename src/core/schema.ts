@@ -187,4 +187,17 @@ export const MIGRATIONS: readonly string[] = [
   );
   INSERT INTO task_views (task_id, viewed_at) SELECT id, ${now} FROM tasks;
   `,
+  // 7: task chains: a task that starts by itself once the tasks it waits for finish
+  `
+  CREATE TABLE task_deps (
+    task_id       INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    after_task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    fired_at      TEXT,
+    -- delegated subtasks: create the worktree at start, from the finished sibling's commit
+    worktree      INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (task_id, after_task_id),
+    CHECK (task_id != after_task_id)
+  );
+  CREATE INDEX task_deps_after ON task_deps(after_task_id);
+  `,
 ];

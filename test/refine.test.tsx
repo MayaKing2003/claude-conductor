@@ -191,6 +191,7 @@ describe("sidebar navigation", () => {
       checkpointAt: null,
       verdict: null,
       unseen: 0,
+      waitsFor: [],
       unreadHandoffs: 0,
       ...extra,
     }) as unknown as Row;

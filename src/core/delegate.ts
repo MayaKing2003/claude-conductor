@@ -1,4 +1,5 @@
 // Delegating a subtask to a child agent in its own worktree.
+import { addDependency, startReadyTasks } from "./chains";
 import type { Db } from "./db";
 import { TamError } from "./errors";
 import { launchSession, mainRepoRoot } from "./launch";
@@ -14,15 +15,20 @@ export interface DelegateInput {
   /** Where the parent agent works (its worktree or the main checkout). */
   parentCwd: string;
   dbPath: string;
+  /** Sibling subtasks to wait for: the child starts when they all complete. */
+  after?: number[];
 }
 
 export interface DelegateResult {
   childTaskId: number;
-  sessionId: string;
-  worktreePath: string;
-  branch: string;
-  baseRef: string;
+  /** Null while the child waits for its `after` siblings. */
+  sessionId: string | null;
+  worktreePath: string | null;
+  branch: string | null;
+  baseRef: string | null;
   warnings: string[];
+  /** Siblings it is still waiting for. */
+  waitsFor?: number[];
 }
 
 export const childKickoff = (title: string) =>
@@ -39,12 +45,46 @@ export function delegateTask(db: Db, input: DelegateInput): DelegateResult {
     input.instructions.trim(),
     files.length ? `\nRelevant files:\n${files.map((f) => `- ${f}`).join("\n")}` : "",
   ].join("");
+  const after = [...new Set(input.after ?? [])];
+  for (const id of after) {
+    if (getTask(db, id).parentTaskId !== parent.id) {
+      throw new TamError(
+        "INVALID_INPUT",
+        `#${id} isn't one of your subtasks`,
+        "after takes ids from your earlier delegate_task results",
+      );
+    }
+  }
   const child = createTask(db, {
     goalId: parent.goalId,
     parentTaskId: parent.id,
     title: input.title,
     instructions,
   });
+  if (after.length) {
+    // wait for those siblings; the worktree and agent come when they finish (chains.ts)
+    for (const id of after) addDependency(db, child.id, id, { worktree: true });
+    const started = startReadyTasks(db, {
+      root: mainRepoRoot(input.parentCwd),
+      dbPath: input.dbPath,
+    });
+    const now = started.find((s) => s.taskId === child.id);
+    if (now?.error) throw new TamError("INTERNAL", now.error);
+    const t = getTask(db, child.id);
+    return {
+      childTaskId: child.id,
+      sessionId: now?.sessionId ?? null,
+      worktreePath: t.worktreePath,
+      branch: t.branch,
+      baseRef: t.baseRef,
+      warnings: now
+        ? []
+        : [
+            `waits for ${after.map((id) => `#${id}`).join(", ")}; it starts by itself when they hand back completed results`,
+          ],
+      waitsFor: now ? [] : after,
+    };
+  }
   const wt = createWorktree(db, child.id, { parentCwd: input.parentCwd, baseRef: input.baseRef });
   const { session } = launchSession(db, child.id, {
     root: mainRepoRoot(input.parentCwd),

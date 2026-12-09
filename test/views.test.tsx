@@ -163,6 +163,7 @@ describe("<App> news", () => {
     verdict: null,
     unreadHandoffs: 0,
     unseen: 0,
+    waitsFor: [],
     ...over,
   });
 

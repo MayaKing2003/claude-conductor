@@ -1,4 +1,5 @@
 // The task context and the concise brief a new session starts from.
+import { type Dependency, dependenciesOf } from "./chains";
 import { getLatestCheckpoint } from "./checkpoints";
 import type { Db } from "./db";
 import { listHandoffs } from "./handoffs";
@@ -22,6 +23,8 @@ export interface TaskContext {
   latestCheckpoint: Checkpoint | null;
   /** tam's latest re-run of that checkpoint's verification commands, if any. */
   latestVerification: Verification | null;
+  /** Tasks this one waited for (a chain), with their results. */
+  after: Dependency[];
   /** Child results not yet delivered to this task. Reading them does not deliver them. */
   pendingHandoffs: Handoff[];
   worktree: { path: string; branch: string | null; baseRef: string | null } | null;
@@ -47,6 +50,7 @@ export function getTaskContext(db: Db, taskId: number): TaskContext {
     })),
     latestCheckpoint: cp,
     latestVerification: cp ? (latestVerification(db, cp.id) ?? null) : null,
+    after: dependenciesOf(db, task.id),
     pendingHandoffs: listHandoffs(db, task.id, { unreadOnly: true }),
     worktree: task.worktreePath
       ? { path: task.worktreePath, branch: task.branch, baseRef: task.baseRef }
@@ -94,7 +98,7 @@ export function formatHandoff(h: Handoff, childTitle?: string): string {
 
 export function buildBrief(ctx: Omit<TaskContext, "brief">): string {
   const { task, goal, parent, children, latestCheckpoint, pendingHandoffs, worktree } = ctx;
-  const { latestVerification: verification } = ctx;
+  const { latestVerification: verification, after } = ctx;
   const lines = [`# tam task #${task.id}: ${task.title}`, `Goal: ${goal.title}`];
   if (parent) {
     lines.push(
@@ -112,6 +116,17 @@ export function buildBrief(ctx: Omit<TaskContext, "brief">): string {
     lines.push(`Worktree: ${worktree.path}${extra ? ` (${extra})` : ""}`);
   }
   if (task.instructions.trim()) lines.push("", "## Instructions", task.instructions.trim());
+  if (after.length) {
+    lines.push(
+      "",
+      "## Started after",
+      ...after.map((d) =>
+        d.handoff
+          ? formatHandoff(d.handoff, d.task.title).replace("- Child ", "- ")
+          : `- #${d.task.id} "${d.task.title}" — ${d.done ? "done" : "not finished yet"}`,
+      ),
+    );
+  }
   lines.push("");
   if (latestCheckpoint) lines.push(...formatCheckpoint(latestCheckpoint));
   if (verification) lines.push("", ...verificationBrief(verification));

@@ -6,6 +6,7 @@ import {
   gitState,
   HANDOFF_OUTCOMES,
   saveCheckpoint,
+  startReadyTasksFrom,
   submitHandoff,
 } from "../core";
 import { defineTool } from "./server";
@@ -27,7 +28,7 @@ export const submitHandoffTool = defineTool({
   run: (ctx, { outcome, summary, checkpoint }) => {
     const session = getSession(ctx.db, ctx.sessionId);
     const git = gitState(session.cwd);
-    return ctx.db.transaction(() => {
+    const result = ctx.db.transaction(() => {
       const cp = checkpoint
         ? saveCheckpoint(ctx.db, {
             ...checkpoint,
@@ -55,5 +56,9 @@ export const submitHandoffTool = defineTool({
         warnings,
       };
     })();
+    // a completed result may be what a waiting sibling or other task needs to start
+    const started =
+      outcome === "completed" ? startReadyTasksFrom(ctx.db, session.cwd, ctx.dbPath) : [];
+    return started.length ? { ...result, started } : result;
   },
 });

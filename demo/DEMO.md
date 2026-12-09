@@ -51,6 +51,8 @@ Working in the alpha:
   show in the sidebar and the next brief
 - "Since you last looked": news markers in the sidebar, a catch-up in `tam open`, and
   `tam inbox`
+- Task chains: `tam new --after`, `tam chain`, `delegate_task` `after`; the waiting task
+  starts when its dependencies finish
 
 Placeholders / not yet built:
 - `tam done` doesn't yet require a recent checkpoint

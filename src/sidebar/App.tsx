@@ -549,8 +549,19 @@ function GoalLine({ row }: { row: GoalRow }) {
   );
 }
 
+/** "⧗ after #5" for a task waiting on a chain, else its status badge. */
+function rowBadge(row: TaskRow) {
+  if (!row.status && row.task.lifecycle === "open" && row.waitsFor.length) {
+    return {
+      text: `⧗ after ${row.waitsFor.map((id) => `#${id}`).join(" ")}`,
+      color: "gray" as const,
+    };
+  }
+  return badge(row.status, row.task.lifecycle);
+}
+
 function TaskLine({ row, selected, inView }: { row: TaskRow; selected: boolean; inView: boolean }) {
-  const b = badge(row.status, row.task.lifecycle);
+  const b = rowBadge(row);
   const inactive = row.task.lifecycle !== "open";
   const fg = selected ? "whiteBright" : undefined;
   return (
@@ -609,7 +620,9 @@ function Detail({ row, news }: { row: TaskRow; news: HistoryEntry[] }) {
       ? b.text
       : row.since
         ? `· last agent ended ${ago(row.since)} ago`
-        : "· never started";
+        : row.waitsFor.length
+          ? `⧗ starts when ${row.waitsFor.map((id) => `#${id}`).join(", ")} finish${row.waitsFor.length === 1 ? "es" : ""}`
+          : "· never started";
   const sessions = `${row.sessionCount} session${row.sessionCount === 1 ? "" : "s"}`;
   const checkpoint = row.checkpointAt ? `saved ${ago(row.checkpointAt)} ago` : "no checkpoint yet";
   return (

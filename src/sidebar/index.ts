@@ -16,6 +16,7 @@ import {
   pruneLaunchConfigs,
   reconcileSessions,
   resolveDbPath,
+  startReadyTasks,
   workspaceName,
 } from "../core";
 import { App, type CreateInput } from "./App";
@@ -44,6 +45,8 @@ export async function runSidebar(): Promise<void> {
     lastTmuxCheck = Date.now();
     try {
       if (reconcileSessions(db).length) rows.invalidate();
+      // chains whose wait ended while no hook or command was around to start them
+      if (startReadyTasks(db, { root, dbPath }).length) rows.invalidate();
       ensureWorkspace(root);
       viewing = paneInView(name)?.sessionId || undefined;
     } catch {

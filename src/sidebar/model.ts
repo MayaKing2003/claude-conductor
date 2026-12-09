@@ -9,6 +9,7 @@ import {
   statusBadge,
   type Task,
   type TaskLifecycle,
+  unmetDependencies,
   unseenCounts,
 } from "../core";
 import { parseJsonArray } from "../core/sql";
@@ -47,6 +48,8 @@ export interface TaskRow {
   unreadHandoffs: number;
   /** Events (checkpoints, handoffs, ended sessions…) since the user last looked. */
   unseen: number;
+  /** Unfinished tasks this one waits for before starting by itself (a chain). */
+  waitsFor: number[];
 }
 export type Row = GoalRow | TaskRow;
 
@@ -116,6 +119,7 @@ export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
   }
 
   const unseen = unseenCounts(db);
+  const waits = unmetDependencies(db);
   const ids = new Set(tasks.map((t) => t.id));
   const rows: Row[] = [];
   const add = (t: Task, depth: number, lead: string, last: boolean) => {
@@ -138,6 +142,7 @@ export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
       verdict: cp?.verdict ?? null,
       unreadHandoffs: unread.get(t.id) ?? 0,
       unseen: unseen.get(t.id) ?? 0,
+      waitsFor: waits.get(t.id) ?? [],
     });
     const kids = children.get(t.id) ?? [];
     const childLead = depth === 0 ? "" : `${lead}${last ? "   " : "│  "}`;

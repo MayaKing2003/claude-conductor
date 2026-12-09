@@ -1,18 +1,24 @@
 // `tam new / list / show / recap / done`, `tam goal ...`, and `tam task ...`.
 import { type Command, InvalidArgumentError } from "commander";
 import {
+  addDependency,
   buildRecap,
+  type ChainStart,
   createGoal,
   createTask,
   type Db,
   deleteTask,
+  dependenciesOf,
   type Goal,
   getActiveSession,
   getTask,
   listGoals,
   listTasks,
+  removeDependencies,
+  resolveDbPath,
   type Session,
   setTaskLifecycle,
+  startReadyTasksFrom,
   statusBadge,
   TamError,
   type Task,
@@ -20,6 +26,28 @@ import {
 } from "../core";
 import { action, EVERYDAY, parseId, TASKS } from "./output";
 import { blue, bold, colorFor, dim } from "./style";
+
+/** "3,5" or "#3 #5" → [3, 5]. */
+const idList = (v: string, prev: number[] = []) => [
+  ...prev,
+  ...v
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .map((x) => idArg(x)),
+];
+
+/** Start any task whose chain this command just completed. */
+const startedNow = (db: Db) => startReadyTasksFrom(db, process.cwd(), resolveDbPath());
+
+export function startedText(started: ChainStart[]): string {
+  return started
+    .map((s) =>
+      s.error
+        ? `Couldn't start waiting task #${s.taskId}: ${s.error} (tam open ${s.taskId})`
+        : `Started waiting task #${s.taskId} (tam open ${s.taskId} to watch)`,
+    )
+    .join("\n");
+}
 
 const idArg = (v: string) => {
   try {
@@ -141,10 +169,15 @@ export function registerTaskCommands(program: Command): void {
       .option("-g, --goal <id>", "goal id (optional when there's only one goal)", idArg)
       .option("-i, --instructions <text>", "what the agent should do", "")
       .option("-p, --parent <id>", "make it a subtask of this task", idArg)
+      .option(
+        "-a, --after <ids>",
+        "start its agent by itself once these tasks finish (comma-separated)",
+        idList,
+      )
       .action(function (
         this: Command,
         title: string,
-        opts: { goal?: number; instructions: string; parent?: number },
+        opts: { goal?: number; instructions: string; parent?: number; after?: number[] },
       ) {
         return action(
           ({ db }) => {
@@ -152,14 +185,28 @@ export function registerTaskCommands(program: Command): void {
               opts.parent !== undefined && opts.goal === undefined
                 ? getTask(db, opts.parent).goalId
                 : resolveGoalId(db, opts.goal);
-            return createTask(db, {
-              goalId,
-              title,
-              instructions: opts.instructions,
-              parentTaskId: opts.parent,
-            });
+            const t = db.transaction(() => {
+              const created = createTask(db, {
+                goalId,
+                title,
+                instructions: opts.instructions,
+                parentTaskId: opts.parent,
+              });
+              for (const id of opts.after ?? []) addDependency(db, created.id, id);
+              return created;
+            })();
+            const started = opts.after?.length ? startedNow(db) : [];
+            return { ...t, after: opts.after ?? [], started };
           },
-          (t) => `Created task #${t.id}: ${t.title}  (start it: tam open ${t.id})`,
+          (t) =>
+            [
+              t.after.length && !t.started.some((s) => s.taskId === t.id)
+                ? `Created task #${t.id}: ${t.title}  (starts by itself after ${t.after.map((id) => `#${id}`).join(", ")})`
+                : `Created task #${t.id}: ${t.title}${t.after.length ? "" : `  (start it: tam open ${t.id})`}`,
+              startedText(t.started),
+            ]
+              .filter(Boolean)
+              .join("\n"),
         ).call(this);
       });
   newTask(program.command("new <title>").helpGroup(EVERYDAY).description("Create a task"));
@@ -222,8 +269,39 @@ export function registerTaskCommands(program: Command): void {
     .option("-f, --force", "stop its running agent instead of refusing")
     .action(function (this: Command, id: string, opts: { force?: boolean }) {
       return action(
-        ({ db }) => setTaskLifecycle(db, parseId(id), "closed", { force: opts.force }),
-        (t) => `Task #${t.id} done`,
+        ({ db }) => {
+          const t = setTaskLifecycle(db, parseId(id), "closed", { force: opts.force });
+          return { ...t, started: startedNow(db) };
+        },
+        (t) => [`Task #${t.id} done`, startedText(t.started)].filter(Boolean).join("\n"),
+      ).call(this);
+    });
+  program
+    .command("chain <task>")
+    .helpGroup(TASKS)
+    .description(
+      "Make a task wait for others and start by itself when they finish: tam chain 7 --after 5",
+    )
+    .option("-a, --after <ids>", "tasks to wait for (comma-separated)", idList)
+    .option("--clear", "stop waiting")
+    .action(function (this: Command, id: string, opts: { after?: number[]; clear?: boolean }) {
+      return action(
+        ({ db }) => {
+          const taskId = parseId(id);
+          if (opts.clear) removeDependencies(db, taskId);
+          for (const a of opts.after ?? []) addDependency(db, taskId, a);
+          const started = opts.after?.length ? startedNow(db) : [];
+          return { taskId, after: dependenciesOf(db, taskId), started };
+        },
+        (r) =>
+          [
+            r.after.length
+              ? `#${r.taskId} starts after ${r.after.map((d) => `#${d.task.id}${d.done ? " (done)" : ""}`).join(", ")}`
+              : `#${r.taskId} doesn't wait for anything`,
+            startedText(r.started),
+          ]
+            .filter(Boolean)
+            .join("\n"),
       ).call(this);
     });
   lifecycle("archive", "archived", "archive");
