@@ -164,6 +164,7 @@ describe("<App> news", () => {
     unreadHandoffs: 0,
     unseen: 0,
     waitsFor: [],
+    readyToLand: false,
     ...over,
   });
 

@@ -22,6 +22,10 @@ session, and every new agent picks up from it.
   `after`) makes a task wait; when #5 finishes (a completed handoff, or `tam done`), its
   agent starts by itself with #5's result in its brief. A chained subtask branches from
   the finished sibling's commit, so it builds on that work.
+- **Finished subtasks land in one step.** `tam land 4` previews merging the subtask's
+  branch into its parent (commits, files, conflicts, its result and checks);
+  `tam land 4 --merge` merges it and marks it done. The sidebar marks subtasks ⇡ ready
+  to land.
 - **Coming back takes one glance.** tam remembers when you last looked at each task;
   `tam open` and the sidebar show what happened since (checkpoints, results from
   subtasks, ended sessions), and `tam inbox` puts everything waiting on you in order.
@@ -73,6 +77,7 @@ creates a sandbox repo).
 | `tam` (or `tam ui`) | Open the workspace: task sidebar on the left, the selected agent on the right |
 | `tam new <title> [-i text] [-p parent] [-g goal]` | Create a task (`-p` makes it a subtask; `-g` only needed with several goals) |
 | `tam list [--all]` | Open tasks and what their agents are doing (`--all`: closed and archived too) |
+| `tam land <task> [--merge]` | Preview merging a subtask's branch into its parent's checkout; `--merge` merges (no fast-forward) and closes the subtask |
 | `tam chain <task> --after <ids>` | Make a task wait for others and start by itself when they finish (`--clear` to stop); `tam new --after` does the same at creation |
 | `tam inbox` | What wants you, in order: agents waiting on you, failed checks, news since you last looked |
 | `tam open <task> [--fresh] [--background]` | Prints what happened since you last looked, then brings its agent into view. No agent running? Continues the last conversation, or starts from the saved brief. `--fresh`: new conversation from the brief. `--background`: don't switch the view |

@@ -53,12 +53,13 @@ Working in the alpha:
   `tam inbox`
 - Task chains: `tam new --after`, `tam chain`, `delegate_task` `after`; the waiting task
   starts when its dependencies finish
+- `tam land`: preview and merge a finished subtask's branch
 
 Placeholders / not yet built:
 - `tam done` doesn't yet require a recent checkpoint
 - No `/checkpoint` slash command; ask the agent in words
 - Delegation: no 4-child limit, no clean-worktree enforcement, no conversation fork,
-  no worktree cleanup command; merging a child's branch is manual
+  no worktree cleanup command
 - Claude Code only (no second agent yet)
 
 ## Rehearsal

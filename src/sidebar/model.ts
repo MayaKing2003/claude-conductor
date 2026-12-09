@@ -50,6 +50,8 @@ export interface TaskRow {
   unseen: number;
   /** Unfinished tasks this one waits for before starting by itself (a chain). */
   waitsFor: number[];
+  /** A subtask whose latest handoff is a completed result, with no agent running: land it. */
+  readyToLand: boolean;
 }
 export type Row = GoalRow | TaskRow;
 
@@ -120,6 +122,17 @@ export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
 
   const unseen = unseenCounts(db);
   const waits = unmetDependencies(db);
+  const landable = new Set(
+    (
+      db
+        .prepare(
+          `SELECT h.child_task_id FROM handoffs h
+           WHERE h.id IN (SELECT max(id) FROM handoffs GROUP BY child_task_id)
+             AND h.outcome = 'completed'`,
+        )
+        .all() as { child_task_id: number }[]
+    ).map((r) => r.child_task_id),
+  );
   const ids = new Set(tasks.map((t) => t.id));
   const rows: Row[] = [];
   const add = (t: Task, depth: number, lead: string, last: boolean) => {
@@ -143,6 +156,7 @@ export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
       unreadHandoffs: unread.get(t.id) ?? 0,
       unseen: unseen.get(t.id) ?? 0,
       waitsFor: waits.get(t.id) ?? [],
+      readyToLand: landable.has(t.id) && !s && t.lifecycle === "open" && t.branch !== null,
     });
     const kids = children.get(t.id) ?? [];
     const childLead = depth === 0 ? "" : `${lead}${last ? "   " : "│  "}`;
@@ -167,7 +181,7 @@ export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
   return rows;
 }
 
-export type InboxReason = "needs-you" | "checks-fail" | "news";
+export type InboxReason = "needs-you" | "checks-fail" | "land" | "news";
 export interface InboxItem {
   row: TaskRow;
   reason: InboxReason;
@@ -175,7 +189,8 @@ export interface InboxItem {
 
 /**
  * Everything that wants the user, in the order to deal with it: agents waiting on you
- * (longest first), then checkpoints whose claims didn't hold, then tasks with news since
+ * (longest first), then checkpoints whose claims didn't hold, then subtasks ready to
+ * land, then tasks with news since
  * you last looked (most news first). Open tasks only; each task appears once.
  */
 export function inboxQueue(rows: Row[]): InboxItem[] {
@@ -185,12 +200,14 @@ export function inboxQueue(rows: Row[]): InboxItem[] {
     .sort((a, b) => (a.statusSince ?? "").localeCompare(b.statusSince ?? ""));
   const rest = open.filter((r) => r.status !== "waiting");
   const failing = rest.filter((r) => r.verdict === "contradicted");
+  const land = rest.filter((r) => r.verdict !== "contradicted" && r.readyToLand);
   const news = rest
-    .filter((r) => r.verdict !== "contradicted" && r.unseen > 0)
+    .filter((r) => r.verdict !== "contradicted" && !r.readyToLand && r.unseen > 0)
     .sort((a, b) => b.unseen - a.unseen);
   return [
     ...waiting.map((row) => ({ row, reason: "needs-you" as const })),
     ...failing.map((row) => ({ row, reason: "checks-fail" as const })),
+    ...land.map((row) => ({ row, reason: "land" as const })),
     ...news.map((row) => ({ row, reason: "news" as const })),
   ];
 }

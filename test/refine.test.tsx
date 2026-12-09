@@ -192,6 +192,7 @@ describe("sidebar navigation", () => {
       verdict: null,
       unseen: 0,
       waitsFor: [],
+      readyToLand: false,
       unreadHandoffs: 0,
       ...extra,
     }) as unknown as Row;

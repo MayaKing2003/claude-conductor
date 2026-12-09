@@ -107,6 +107,7 @@ describe("<App>", () => {
     verdict: null,
     unseen: 0,
     waitsFor: [],
+    readyToLand: false,
     unreadHandoffs: 0,
   });
   const rows: Row[] = [

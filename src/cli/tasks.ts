@@ -12,8 +12,11 @@ import {
   type Goal,
   getActiveSession,
   getTask,
+  type LandingPreview,
+  landTask,
   listGoals,
   listTasks,
+  previewLanding,
   removeDependencies,
   resolveDbPath,
   type Session,
@@ -304,6 +307,31 @@ export function registerTaskCommands(program: Command): void {
             .join("\n"),
       ).call(this);
     });
+  program
+    .command("land <task>")
+    .helpGroup(EVERYDAY)
+    .description(
+      "Preview merging a subtask's branch into its parent (commits, files, conflicts); --merge to merge it and mark it done",
+    )
+    .option("-m, --merge", "merge it (no fast-forward) and close the subtask")
+    .action(function (this: Command, id: string, opts: { merge?: boolean }) {
+      return action(
+        ({ db }) => {
+          const taskId = parseId(id);
+          if (!opts.merge) return { preview: previewLanding(db, taskId, process.cwd()) };
+          return landTask(db, taskId, { cwd: process.cwd(), dbPath: resolveDbPath() });
+        },
+        (r) =>
+          "commit" in r
+            ? [
+                `Landed #${r.preview.child.id} into ${r.preview.into.branch} (${r.commit.slice(0, 7)}); #${r.preview.child.id} is done`,
+                startedText(r.started),
+              ]
+                .filter(Boolean)
+                .join("\n")
+            : formatLanding(r.preview),
+      ).call(this);
+    });
   lifecycle("archive", "archived", "archive");
   lifecycle("reopen", "open", "reopen");
 
@@ -331,4 +359,29 @@ export function registerTaskCommands(program: Command): void {
     .action(function (this: Command, opts: { goal?: number; all?: boolean }) {
       return listAction(opts).call(this);
     });
+}
+
+export function formatLanding(p: LandingPreview): string {
+  const lines = [
+    `${bold(`#${p.child.id} ${p.child.title}`)}  ${dim(`${p.child.branch} → ${p.into.branch ?? "HEAD"} (#${p.parent.id}'s checkout)`)}`,
+  ];
+  if (p.handoff) lines.push(`  ${dim("result")} ${p.handoff.outcome}: ${p.handoff.summary}`);
+  if (p.verdict) {
+    lines.push(
+      `  ${dim("checks")} ${p.verdict === "verified" ? colorFor.green("✓ verified") : colorFor.red("✗ contradicted (tam verify)")}`,
+    );
+  }
+  if (p.commits.length) {
+    lines.push(`  ${dim(`${p.commits.length} commit${p.commits.length === 1 ? "" : "s"}`)}`);
+    for (const c of p.commits.slice(0, 10)) lines.push(`    ${c}`);
+    if (p.commits.length > 10) lines.push(dim(`    … ${p.commits.length - 10} more`));
+  }
+  if (p.diffstat) lines.push(`  ${dim(p.diffstat)}`);
+  for (const f of p.conflicts) lines.push(`  ${colorFor.red(`conflict: ${f}`)}`);
+  lines.push(
+    p.blockers.length
+      ? colorFor.yellow(`Not ready: ${p.blockers.join("; ")}`)
+      : colorFor.green(`Ready to land: tam land ${p.child.id} --merge`),
+  );
+  return lines.join("\n");
 }

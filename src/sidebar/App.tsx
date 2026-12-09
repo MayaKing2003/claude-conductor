@@ -557,6 +557,7 @@ function rowBadge(row: TaskRow) {
       color: "gray" as const,
     };
   }
+  if (!row.status && row.readyToLand) return { text: "⇡ ready to land", color: "green" as const };
   return badge(row.status, row.task.lifecycle);
 }
 
@@ -653,6 +654,11 @@ function Detail({ row, news }: { row: TaskRow; news: HistoryEntry[] }) {
       {row.unreadHandoffs > 0 && (
         <Text color="yellow" wrap="truncate">
           ↩ {row.unreadHandoffs} subtask result{row.unreadHandoffs === 1 ? "" : "s"} waiting
+        </Text>
+      )}
+      {row.readyToLand && (
+        <Text color="green" wrap="truncate">
+          ⇡ ready to land: tam land {row.task.id}
         </Text>
       )}
       {row.unseen > 0 && (

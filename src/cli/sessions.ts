@@ -291,7 +291,7 @@ export function registerSessionCommands(program: Command): void {
     .command("inbox")
     .helpGroup(EVERYDAY)
     .description(
-      "What wants you, in order: agents waiting on you, failed checks, then news since you last looked",
+      "What wants you, in order: agents waiting on you, failed checks, subtasks to land, then news",
     )
     .action(
       action(
@@ -450,6 +450,9 @@ export function formatInbox(
       if (i.reason === "needs-you") {
         const wait = i.waitingSince ? ` for ${formatDuration(i.waitingSince, now)}` : "";
         return `${colorFor.red("!")} ${bold(head)}  ${colorFor.red(`needs you${wait}`)}  ${dim(`tam open ${i.taskId}`)}`;
+      }
+      if (i.reason === "land") {
+        return `${colorFor.green("⇡")} ${bold(head)}  ${colorFor.green("ready to land")}  ${dim(`tam land ${i.taskId}`)}`;
       }
       if (i.reason === "checks-fail") {
         return `${colorFor.red("✗")} ${bold(head)}  ${colorFor.red("checks fail")}  ${dim(`tam verify ${i.taskId}`)}`;
