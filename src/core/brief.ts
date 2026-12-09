@@ -122,7 +122,7 @@ export function buildBrief(ctx: Omit<TaskContext, "brief">): string {
     lines.push(
       "",
       "## Child tasks",
-      ...active.map((c) => `- #${c.id} ${c.title} [${c.status ?? "no session"}]`),
+      ...active.map((c) => `- #${c.id} ${c.title} [${c.status ?? "no agent"}]`),
     );
   }
   return lines.join("\n");

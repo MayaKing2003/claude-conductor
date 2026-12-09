@@ -113,7 +113,7 @@ describe("tam switch", () => {
   it("requires a live session unless --start", () => {
     const r = tamJson(repo.dir, ["switch", "3"]);
     expect(r.code).toBe(1);
-    expect(r.data.error).toMatchObject({ code: "NOT_FOUND", hint: "start one with `tam start 3`" });
+    expect(r.data.error).toMatchObject({ code: "NOT_FOUND", hint: "open it with `tam open 3`" });
     const ok = runTam(repo.dir, ["--json", "switch", "3", "--start"], env);
     expect(ok.code).toBe(0);
     expect(inView()[2]).toBe(sessionPane(3));

@@ -65,7 +65,7 @@ export function openTask(db: Db, taskId: number, opts: SwitchOptions): OpenResul
       throw new TamError(
         "NOT_FOUND",
         `task #${task.id} has no live session`,
-        `start one with \`tam start ${task.id}\``,
+        `open it with \`tam open ${task.id}\``,
       );
     }
     ({ session, resumed } = startTask(db, task.id, { ...opts, mode: opts.start }));

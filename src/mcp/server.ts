@@ -43,7 +43,7 @@ export function contextFromEnv(env: NodeJS.ProcessEnv = process.env): Omit<ToolC
     throw new TamError(
       "INVALID_INPUT",
       "tam MCP server needs TAM_DB, TAM_TASK_ID and TAM_SESSION_ID",
-      "it is started by `tam start`; don't run it by hand",
+      "it is started by `tam open`; don't run it by hand",
     );
   }
   return { dbPath, taskId, sessionId };

@@ -16,7 +16,7 @@ describe("tam goal / task / list", () => {
 
     const out = runTam(repo.dir, ["list"]).stdout;
     expect(out).toContain("Goal 1: Ship OAuth");
-    expect(out).toMatch(/^ {2}#1 {2}Login page {2}\[no session\]$/m);
+    expect(out).toMatch(/^ {2}#1 {2}Login page {2}\[no agent\]$/m);
     expect(out).toMatch(/^ {4}#2 {2}Write tests/m);
 
     const { code, data } = tamJson(repo.dir, ["task", "show", "2"]);

@@ -1,11 +1,13 @@
-// `tam start` and `tam session ...`.
+// `tam open`, `tam history`, `tam sessions` (and the older start / switch / resume / session list).
 import type { Command } from "commander";
 import {
   agentTime,
+  type Db,
   endSession,
   findTask,
   formatDuration,
   formatMs,
+  getActiveSession,
   getTask,
   getTaskHistory,
   HISTORY_SYMBOL,
@@ -15,13 +17,14 @@ import {
   listSessions,
   mainRepoRoot,
   openTask,
+  reconcileSessions,
   resolveDbPath,
   type Session,
   shortTime,
   startTask,
   type TaskHistory,
 } from "../core";
-import { action, parseId } from "./output";
+import { action, EVERYDAY, MORE, parseId } from "./output";
 
 /** How a person reads a session status ("stopped" is stored, "ended" is shown). */
 export const statusWord = (s: Session["status"]) => (s === "stopped" ? "ended" : s);
@@ -64,10 +67,68 @@ export function formatHistory(h: TaskHistory, entries: HistoryEntry[]): string {
   return [header, ...lines].join("\n");
 }
 
+interface OpenOpts {
+  fresh?: boolean;
+  background?: boolean;
+}
+
+interface OpenOutcome {
+  session: Session;
+  /** A new agent process was started (false: an existing one was shown/found). */
+  launched: boolean;
+  /** The launch continued the previous conversation. */
+  resumed: boolean;
+  /** The agent was brought into view. */
+  shown: boolean;
+}
+
+/** `tam open`: show the task's agent, starting one (continuing its last conversation) if needed. */
+function openCommand(db: Db, taskId: number, opts: OpenOpts): OpenOutcome {
+  const ctx = { root: mainRepoRoot(process.cwd()), dbPath: resolveDbPath() };
+  if (opts.background) {
+    reconcileSessions(db);
+    const live = getActiveSession(db, taskId);
+    if (live) return { session: live, launched: false, resumed: false, shown: false };
+    const r = startTask(db, taskId, { ...ctx, mode: opts.fresh ? "new" : "resume" });
+    return { ...r, launched: true, shown: false };
+  }
+  if (opts.fresh) {
+    const { session } = startTask(db, taskId, { ...ctx, mode: "new" });
+    openTask(db, taskId, ctx);
+    return { session, launched: true, resumed: false, shown: true };
+  }
+  return { ...openTask(db, taskId, { ...ctx, start: "resume" }), shown: true };
+}
+
+function openText(r: OpenOutcome): string {
+  const id = r.session.taskId;
+  const where = r.shown ? "" : ` in the background; \`tam open ${id}\` to watch it`;
+  if (!r.launched) return `#${id} already has an agent running${r.shown ? "; showing it" : where}`;
+  return r.resumed
+    ? `Continued #${id}'s last conversation${where}`
+    : `Started a new agent on #${id} from its saved brief${where}`;
+}
+
 export function registerSessionCommands(program: Command): void {
   program
-    .command("start <task>")
-    .description("Start an agent session for a task in the tmux workspace")
+    .command("open <task>")
+    .helpGroup(EVERYDAY)
+    .description(
+      "Bring a task's agent into view; if it has none, continue its last conversation (or start from its saved brief)",
+    )
+    .option("-f, --fresh", "start a new conversation from the saved brief instead of continuing")
+    .option("-b, --background", "start the agent without bringing it into view")
+    .action(function (this: Command, taskArg: string, opts: OpenOpts) {
+      return action(({ db }) => openCommand(db, parseId(taskArg), opts), openText).call(this);
+    });
+
+  // ---- older names, kept working but hidden from help ----
+
+  program
+    .command("start <task>", { hidden: true })
+    .description(
+      "Start a new agent for a task without showing it (now: tam open --background --fresh)",
+    )
     .action(
       action(
         ({ db }, taskArg: string) => {
@@ -81,15 +142,15 @@ export function registerSessionCommands(program: Command): void {
         (r) =>
           [
             `Started session ${r.session.id} for task #${r.task.id} (pane ${r.paneId})`,
-            `  view it: tmux attach -t ${r.tmuxSession}`,
+            `  view it: tam open ${r.task.id}`,
           ].join("\n"),
       ),
     );
 
   program
-    .command("switch <task>")
-    .description("Bring a task's agent into view in the workspace")
-    .option("-s, --start", "if it has no session, resume its last conversation or start one")
+    .command("switch <task>", { hidden: true })
+    .description("Bring a task's agent into view (now: tam open)")
+    .option("-s, --start", "if it has no agent, resume its last conversation or start one")
     .action(function (this: Command, taskArg: string, opts: { start?: boolean }) {
       return action(
         ({ db }) =>
@@ -103,34 +164,19 @@ export function registerSessionCommands(program: Command): void {
     });
 
   program
-    .command("resume <task>")
-    .description(
-      "Continue a task: resume its last conversation (or start fresh from its saved brief), and show it",
-    )
+    .command("resume <task>", { hidden: true })
+    .description("Continue a task's last conversation, or --new from its brief (now: tam open)")
     .option("-n, --new", "start a new conversation seeded with the task brief")
     .action(function (this: Command, taskArg: string, opts: { new?: boolean }) {
       return action(
-        ({ db }) => {
-          const taskId = parseId(taskArg);
-          const ctx = { root: mainRepoRoot(process.cwd()), dbPath: resolveDbPath() };
-          if (opts.new) {
-            const { session } = startTask(db, taskId, { ...ctx, mode: "new" });
-            openTask(db, taskId, ctx);
-            return { session, launched: true, resumed: false };
-          }
-          return openTask(db, taskId, { ...ctx, start: "resume" });
-        },
-        (r) =>
-          !r.launched
-            ? `Task #${r.session.taskId} already has a live session; showing it`
-            : r.resumed
-              ? `Resumed task #${r.session.taskId}'s last conversation (pane ${r.session.tmuxPane})`
-              : `Started task #${r.session.taskId} fresh from its saved brief (pane ${r.session.tmuxPane})`,
+        ({ db }) => openCommand(db, parseId(taskArg), { fresh: opts.new }),
+        openText,
       ).call(this);
     });
 
   program
     .command("history <task>")
+    .helpGroup(EVERYDAY)
     .description(
       "Show everything that happened on a task and its subtasks: sessions, checkpoints, handoffs",
     )
@@ -144,22 +190,31 @@ export function registerSessionCommands(program: Command): void {
       ),
     );
 
-  const session = program.command("session").description("Inspect agent sessions");
-  session
-    .command("list")
-    .description("List sessions (live only unless --all)")
-    .option("-t, --task <id>", "only this task")
-    .option("-a, --all", "include stopped sessions")
-    .action(function (this: Command, opts: { task?: string; all?: boolean }) {
-      return action(
-        ({ db }) =>
-          listSessions(db, {
-            taskId: opts.task === undefined ? undefined : parseId(opts.task),
-            live: !opts.all,
-          }).map((s) => ({ ...s, taskTitle: findTask(db, s.taskId)?.title ?? null })),
-        (ss) => formatSessions(ss),
-      ).call(this);
-    });
+  const listSessionsCommand = (cmd: Command) =>
+    cmd
+      .option("-t, --task <id>", "only this task")
+      .option("-a, --all", "include ended sessions")
+      .action(function (this: Command, opts: { task?: string; all?: boolean }) {
+        return action(
+          ({ db }) =>
+            listSessions(db, {
+              taskId: opts.task === undefined ? undefined : parseId(opts.task),
+              live: !opts.all,
+            }).map((s) => ({ ...s, taskTitle: findTask(db, s.taskId)?.title ?? null })),
+          (ss) => formatSessions(ss),
+        ).call(this);
+      });
+
+  listSessionsCommand(
+    program
+      .command("sessions")
+      .helpGroup(MORE)
+      .description("List agent sessions: running ones, or with --all ended ones too"),
+  );
+  const session = program
+    .command("session", { hidden: true })
+    .description("Agent sessions (see tam sessions)");
+  listSessionsCommand(session.command("list").description("List sessions (same as tam sessions)"));
 
   // Internal: run in the pane after the agent process exits, however it exits.
   session

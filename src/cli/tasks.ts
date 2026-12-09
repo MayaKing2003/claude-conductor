@@ -1,4 +1,4 @@
-// `tam goal ...`, `tam task ...`, and `tam list`.
+// `tam new / list / show / recap / done`, `tam goal ...`, and `tam task ...`.
 import { type Command, InvalidArgumentError } from "commander";
 import {
   buildRecap,
@@ -17,7 +17,7 @@ import {
   type Task,
   type TaskLifecycle,
 } from "../core";
-import { action, parseId } from "./output";
+import { action, EVERYDAY, parseId, TASKS } from "./output";
 
 const idArg = (v: string) => {
   try {
@@ -35,7 +35,7 @@ function resolveGoalId(db: Db, goal: number | undefined): number {
   throw new TamError(
     "INVALID_INPUT",
     goals.length === 0 ? "no goals yet" : `${goals.length} goals exist; say which one`,
-    goals.length === 0 ? 'create one with `tam goal add "<title>"`' : "pass --goal <id>",
+    goals.length === 0 ? 'create one with `tam goal new "<title>"`' : "pass --goal <id>",
   );
 }
 
@@ -49,13 +49,13 @@ function withSession(db: Db, task: Task): TaskView {
 }
 
 const taskLine = (t: TaskView, indent = "") => {
-  const state = t.lifecycle === "open" ? (t.session?.status ?? "no session") : t.lifecycle;
+  const state = t.lifecycle === "open" ? (t.session?.status ?? "no agent") : t.lifecycle;
   return `${indent}#${t.id}  ${t.title}  [${state}]`;
 };
 
 /** Tasks grouped by goal, children indented under their parent. */
 function formatTree(goals: Goal[], tasks: TaskView[]): string {
-  if (goals.length === 0) return 'No goals yet. Create one with `tam goal add "<title>"`.';
+  if (goals.length === 0) return 'No goals yet. Create one with `tam goal new "<title>"`.';
   const lines: string[] = [];
   const childrenOf = (id: number | null) => tasks.filter((t) => t.parentTaskId === id);
   const walk = (t: TaskView, depth: number) => {
@@ -88,9 +88,13 @@ function listAction(opts: { goal?: number; all?: boolean }) {
 }
 
 export function registerTaskCommands(program: Command): void {
-  const goal = program.command("goal").description("Manage goals");
+  const goal = program
+    .command("goal")
+    .helpGroup(TASKS)
+    .description("Goals group tasks: tam goal new <title>, tam goal list");
   goal
-    .command("add <title>")
+    .command("new <title>")
+    .alias("add")
     .description("Create a goal")
     .action(
       action(
@@ -108,34 +112,40 @@ export function registerTaskCommands(program: Command): void {
       ),
     );
 
-  const task = program.command("task").description("Manage tasks");
-  task
-    .command("add <title>")
-    .description("Create a task (in the only goal, unless --goal is given)")
-    .option("-g, --goal <id>", "goal id", idArg)
-    .option("-i, --instructions <text>", "instructions for the agent", "")
-    .option("-p, --parent <id>", "parent task id", idArg)
-    .action(function (
-      this: Command,
-      title: string,
-      opts: { goal?: number; instructions: string; parent?: number },
-    ) {
-      return action(
-        ({ db }) => {
-          const goalId =
-            opts.parent !== undefined && opts.goal === undefined
-              ? getTask(db, opts.parent).goalId
-              : resolveGoalId(db, opts.goal);
-          return createTask(db, {
-            goalId,
-            title,
-            instructions: opts.instructions,
-            parentTaskId: opts.parent,
-          });
-        },
-        (t) => `Created task #${t.id}: ${t.title}`,
-      ).call(this);
-    });
+  const task = program
+    .command("task")
+    .helpGroup(TASKS)
+    .description(
+      "More task commands: archive, reopen, delete (and the long forms of new, show, done)",
+    );
+  const newTask = (cmd: Command) =>
+    cmd
+      .option("-g, --goal <id>", "goal id (optional when there's only one goal)", idArg)
+      .option("-i, --instructions <text>", "what the agent should do", "")
+      .option("-p, --parent <id>", "make it a subtask of this task", idArg)
+      .action(function (
+        this: Command,
+        title: string,
+        opts: { goal?: number; instructions: string; parent?: number },
+      ) {
+        return action(
+          ({ db }) => {
+            const goalId =
+              opts.parent !== undefined && opts.goal === undefined
+                ? getTask(db, opts.parent).goalId
+                : resolveGoalId(db, opts.goal);
+            return createTask(db, {
+              goalId,
+              title,
+              instructions: opts.instructions,
+              parentTaskId: opts.parent,
+            });
+          },
+          (t) => `Created task #${t.id}: ${t.title}  (start it: tam open ${t.id})`,
+        ).call(this);
+      });
+  newTask(program.command("new <title>").helpGroup(EVERYDAY).description("Create a task"));
+  newTask(task.command("add <title>").alias("new").description("Create a task (same as tam new)"));
   task
     .command("list")
     .description("List tasks grouped by goal")
@@ -144,10 +154,8 @@ export function registerTaskCommands(program: Command): void {
     .action(function (this: Command, opts: { goal?: number; all?: boolean }) {
       return listAction(opts).call(this);
     });
-  task
-    .command("show <id>")
-    .description("Show one task")
-    .action(
+  const showTask = (cmd: Command) =>
+    cmd.action(
       action(
         ({ db }, id: string) => withSession(db, getTask(db, parseId(id))),
         (t) =>
@@ -161,9 +169,12 @@ export function registerTaskCommands(program: Command): void {
             .join("\n"),
       ),
     );
+  showTask(program.command("show <task>").helpGroup(EVERYDAY).description("Show one task"));
+  showTask(task.command("show <id>").description("Show one task (same as tam show)"));
 
   program
     .command("recap <task>")
+    .helpGroup(EVERYDAY)
     .description(
       "Summarize a task's whole record (done, decisions, subtasks, next steps) as Markdown for a PR or standup",
     )
@@ -178,7 +189,7 @@ export function registerTaskCommands(program: Command): void {
     task
       .command(`${name} <id>`)
       .description(`${verb[0]?.toUpperCase()}${verb.slice(1)} a task`)
-      .option("-f, --force", "stop its live session instead of refusing")
+      .option("-f, --force", "stop its running agent instead of refusing")
       .action(function (this: Command, id: string, opts: { force?: boolean }) {
         return action(
           ({ db }) => setTaskLifecycle(db, parseId(id), to, { force: opts.force }),
@@ -186,13 +197,24 @@ export function registerTaskCommands(program: Command): void {
         ).call(this);
       });
   lifecycle("close", "closed", "close");
+  program
+    .command("done <task>")
+    .helpGroup(EVERYDAY)
+    .description("Mark a task done (closes it; its history is kept)")
+    .option("-f, --force", "stop its running agent instead of refusing")
+    .action(function (this: Command, id: string, opts: { force?: boolean }) {
+      return action(
+        ({ db }) => setTaskLifecycle(db, parseId(id), "closed", { force: opts.force }),
+        (t) => `Task #${t.id} done`,
+      ).call(this);
+    });
   lifecycle("archive", "archived", "archive");
   lifecycle("reopen", "open", "reopen");
 
   task
     .command("delete <id>")
     .description("Delete a task and its history (its git branch/worktree are kept)")
-    .option("-f, --force", "delete even if it has a live session")
+    .option("-f, --force", "delete even if its agent is running")
     .action(function (this: Command, id: string, opts: { force?: boolean }) {
       return action(
         ({ db }) => {
@@ -206,7 +228,8 @@ export function registerTaskCommands(program: Command): void {
 
   program
     .command("list")
-    .description("List open tasks with session status (same as `task list`)")
+    .helpGroup(EVERYDAY)
+    .description("List open tasks and what their agents are doing (--all: closed ones too)")
     .option("-g, --goal <id>", "only this goal", idArg)
     .option("-a, --all", "include closed and archived tasks")
     .action(function (this: Command, opts: { goal?: number; all?: boolean }) {

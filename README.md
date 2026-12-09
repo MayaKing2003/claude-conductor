@@ -38,10 +38,10 @@ npm install
 npm link                              # puts `tam` on your PATH (new shells and tmux panes too)
 
 cd ~/your-project                     # any git repo
-tam goal add "Ship OAuth login"
-tam task add "Login page" -i "Build the login form and wire it to /auth/start."
-tam ui                                # sidebar + agent panes; Enter on a task starts it
-                                      # in the sidebar: h = history, a = show closed tasks too
+tam goal new "Ship OAuth login"
+tam new "Login page" -i "Build the login form and wire it to /auth/start."
+tam                                   # opens the workspace: sidebar + agent panes
+                                      # sidebar keys: ⏎ open · h history · a show closed tasks
 ```
 
 See [demo/DEMO.md](demo/DEMO.md) for a guided walkthrough (`demo/setup-demo.sh`
@@ -49,19 +49,32 @@ creates a sandbox repo).
 
 ## Commands
 
+**Everyday**
+
 | Command | |
 |---|---|
-| `tam goal add <title>` / `tam goal list` | Goals |
-| `tam task add <title> [-i text] [-g goal] [-p parent]` | Create a task (`--goal` optional when there's one goal) |
-| `tam list [--all]` | Tasks by goal with live session status |
-| `tam task show\|close\|archive\|reopen\|delete <id> [--force]` | Task lifecycle (refuses with a live session unless forced) |
-| `tam ui [--no-attach]` | Open the tmux workspace |
-| `tam start <task>` | Launch an agent for a task (hidden pane) |
-| `tam switch <task> [--start]` | Bring a task's agent into view |
-| `tam resume <task> [--new]` | Continue the last conversation, or start fresh from the brief |
-| `tam recap <task>` | Markdown summary of the task's record (done, decisions, subtasks, next steps) |
-| `tam history <task>` | Timeline of a task and its subtasks: sessions (live and ended), checkpoints, handoffs |
-| `tam session list [--all]` | Sessions, live and (with `--all`) ended |
+| `tam` (or `tam ui`) | Open the workspace: task sidebar on the left, the selected agent on the right |
+| `tam new <title> [-i text] [-p parent] [-g goal]` | Create a task (`-p` makes it a subtask; `-g` only needed with several goals) |
+| `tam list [--all]` | Open tasks and what their agents are doing (`--all`: closed and archived too) |
+| `tam open <task> [--fresh] [--background]` | Bring its agent into view. No agent running? Continues the last conversation, or starts from the saved brief. `--fresh`: new conversation from the brief. `--background`: don't switch the view |
+| `tam show <task>` | One task's details |
+| `tam history <task>` | Timeline of the task and its subtasks: sessions (running and ended), checkpoints, handoffs |
+| `tam recap <task>` | Markdown summary of the task's record (done, decisions, subtasks, next steps) for a PR or standup |
+| `tam done <task> [--force]` | Mark it done (history is kept) |
+
+**Tasks and goals, and more**
+
+| Command | |
+|---|---|
+| `tam goal new <title>` / `tam goal list` | Goals group tasks |
+| `tam task archive\|reopen\|delete <id> [--force]` | Lifecycle (refuses while an agent is running unless forced; `delete` erases history) |
+| `tam sessions [--all] [--task <id>]` | Agent sessions: running, or with `--all` ended ones too |
+
+Statuses: **needs you** (waiting on a permission prompt) · working · idle · starting ·
+no agent · ended.
+
+Older names still work: `tam start`, `switch`, `resume`, `task add`, `goal add`,
+`session list`.
 
 Every command takes `--json`; errors are `{error: {code, message, hint}}` with exit code 1.
 
@@ -81,7 +94,7 @@ test/           Vitest (temp git repos, a fake agent, a private tmux server)
 demo/           demo script, sandbox setup, automated rehearsal + captures
 ```
 
-`tam start` runs `claude --session-id … --settings <hooks> --mcp-config <tam> …` in a
+`tam open` runs `claude --session-id … --settings <hooks> --mcp-config <tam> …` in a
 tmux pane, so nothing is installed globally and hooks fire only for managed sessions.
 The DB is `<git common dir>/tam/tam.db`, shared by every worktree.
 

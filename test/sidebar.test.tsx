@@ -77,7 +77,7 @@ describe("<App>", () => {
     expect(f).toContain("1 need you");
     expect(f).toMatch(/#1 task 1.*● working/);
     expect(f).toMatch(/#2 task 2.*! needs you/);
-    expect(f).toMatch(/#3 task 3.*· no session/);
+    expect(f).toMatch(/#3 task 3.*· no agent/);
   });
 
   it("moves the selection and opens the selected task on Enter", async () => {
@@ -220,7 +220,7 @@ describe("tam sidebar in tmux (end to end)", () => {
     };
 
     await until(() => screen().includes("#1 Login page"), "task row");
-    expect(screen()).toContain("· no session");
+    expect(screen()).toContain("· no agent");
 
     tmux("send-keys", "-t", sidebar, "Enter");
     await until(() => /starting|idle|working/.test(screen()), "session to start");
@@ -229,7 +229,7 @@ describe("tam sidebar in tmux (end to end)", () => {
     expect(inView).toContain(`${pane} agent`);
 
     tmux("kill-pane", "-t", pane);
-    await until(() => screen().includes("· no session"), "dead pane to be noticed");
+    await until(() => screen().includes("· no agent"), "dead pane to be noticed");
     expect(tamJson(repo.dir, ["session", "list", "--all"]).data[0].exitReason).toBe("pane gone");
     // and the layout healed: something is back on the right
     expect(tmux("list-panes", "-t", `=${name}:main`, "-F", "#{@tam_role}")).toContain("home");

@@ -49,3 +49,8 @@ export function parseId(value: string): number {
   }
   return n;
 }
+
+/** `tam --help` sections. */
+export const EVERYDAY = "Everyday:";
+export const TASKS = "Tasks and goals:";
+export const MORE = "More:";

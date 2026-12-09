@@ -86,6 +86,6 @@ export function badge(status: SessionStatus | null, lifecycle: TaskLifecycle = "
     case "unknown":
       return { text: "? unknown", color: "gray" };
     default:
-      return { text: "· no session", color: "gray" };
+      return { text: "· no agent", color: "gray" };
   }
 }

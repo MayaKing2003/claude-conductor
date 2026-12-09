@@ -124,7 +124,7 @@ export function App({ title, load, inView, open, history, intervalMs = 500 }: Si
     <Box flexDirection="column">
       <Text bold>{title}</Text>
       {waiting > 0 ? <Text color="red">{waiting} need you</Text> : <Text> </Text>}
-      {rows.length === 0 && <Text dimColor>No goals yet. Run: tam goal add "…"</Text>}
+      {rows.length === 0 && <Text dimColor>No goals yet. Run: tam goal new "…"</Text>}
       {rows.map((r) =>
         r.kind === "goal" ? (
           <Text key={r.key} bold wrap="truncate">

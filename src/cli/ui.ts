@@ -1,24 +1,31 @@
 // `tam ui` and `tam sidebar`.
 import type { Command } from "commander";
 import { attachWorkspace, ensureWorkspace, mainRepoRoot, toTamError } from "../core";
+import { EVERYDAY } from "./output";
+
+/** Open (creating if needed) the workspace and attach to it. */
+export function openWorkspace(opts: { attach: boolean }): void {
+  try {
+    const name = ensureWorkspace(mainRepoRoot(process.cwd()));
+    if (opts.attach) attachWorkspace(name);
+    else process.stdout.write(`${name}\n`);
+  } catch (err) {
+    const e = toTamError(err);
+    process.stderr.write(`error [${e.code}]: ${e.message}\n`);
+    if (e.hint) process.stderr.write(`  hint: ${e.hint}\n`);
+    process.exitCode = 1;
+  }
+}
 
 export function registerUiCommands(program: Command): void {
   program
     .command("ui")
-    .description("Open the tmux workspace: sidebar on the left, the selected agent on the right")
+    .helpGroup(EVERYDAY)
+    .description(
+      "Open the workspace: task sidebar on the left, the selected agent on the right (same as plain `tam`)",
+    )
     .option("--no-attach", "set up the workspace without attaching")
-    .action((opts: { attach: boolean }) => {
-      try {
-        const name = ensureWorkspace(mainRepoRoot(process.cwd()));
-        if (opts.attach) attachWorkspace(name);
-        else process.stdout.write(`${name}\n`);
-      } catch (err) {
-        const e = toTamError(err);
-        process.stderr.write(`error [${e.code}]: ${e.message}\n`);
-        if (e.hint) process.stderr.write(`  hint: ${e.hint}\n`);
-        process.exitCode = 1;
-      }
-    });
+    .action((opts: { attach: boolean }) => openWorkspace(opts));
 
   program
     .command("sidebar", { hidden: true })
