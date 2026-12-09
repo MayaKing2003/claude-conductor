@@ -216,7 +216,7 @@ describe("<App>", () => {
     expect(f).toContain("3 sessions · saved 5m ago");
     expect(f).toContain("⎇ tam/1-x");
     expect(f).toContain("↩ 2 subtask results waiting");
-    expect(f).toMatch(/⏎ open +a +show all +↑↓\n/);
+    expect(f).toMatch(/⏎ open +a +show all +↑↓ *$/m);
   });
 
   it("shows open errors instead of crashing", async () => {
