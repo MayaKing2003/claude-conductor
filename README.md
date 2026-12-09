@@ -104,7 +104,9 @@ In the sidebar, `n` walks your inbox: tasks waiting on you (longest wait first),
 checkpoints whose checks failed, then tasks with news. A cyan • marks a task with news
 since you last looked (opened it, or watched its agent); select it and the detail card
 lists what happened. The header shows how long the oldest wait has been. A terminal bell rings when another task
-starts needing you (tmux flags the window; `TAM_BELL=0` turns it off). `/` filters,
+starts needing you (tmux flags the window; `TAM_BELL=0` turns it off). Away from the
+keyboard? `tam notify https://ntfy.sh/<your-topic>` pings your phone when an agent
+needs you or a subtask hands back (any other URL gets a JSON webhook; `--test`, `--off`). `/` filters,
 `c`/`C` create a task or subtask in place, `h` shows history, `?` lists every key.
 
 Statuses: **needs you** (waiting on a permission prompt) · working · idle · starting ·

@@ -16,11 +16,13 @@ import {
   findSession,
   findTask,
   formatHandoff,
+  getTask,
   getTaskContext,
   HOOK_EVENTS,
   recordSessionStatus,
   type Session,
   type SessionStatus,
+  sendPing,
   setClaudeSessionId,
   setTranscriptPath,
   snapshotOnEnd,
@@ -180,6 +182,22 @@ export function handleHook(
   }
   const status = statusFor(event, input);
   if (status) recordSessionStatus(db, session.id, status);
+  if (status === "waiting" && session.status !== "waiting") {
+    try {
+      const task = getTask(db, session.taskId);
+      const why = input.tool_name
+        ? `wants permission to use ${input.tool_name}`
+        : "is waiting for you";
+      sendPing(db, {
+        kind: "needs-you",
+        taskId: task.id,
+        title: task.title,
+        message: `The agent ${why}.`,
+      });
+    } catch {
+      // a ping is never worth breaking the agent
+    }
+  }
 
   if (event === "SessionStart" || event === "UserPromptSubmit") {
     const parts = contextProviders

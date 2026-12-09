@@ -205,4 +205,11 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE tasks ADD COLUMN agent TEXT NOT NULL DEFAULT 'claude';
   ALTER TABLE sessions ADD COLUMN agent TEXT NOT NULL DEFAULT 'claude';
   `,
+  // 9: per-repo settings (e.g. where to send phone notifications)
+  `
+  CREATE TABLE settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+  `,
 ];

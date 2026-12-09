@@ -22,12 +22,15 @@ import {
   livePaneIds,
   mainRepoRoot,
   markViewed,
+  notifyUrl,
   openTask,
   type RecordHit,
   removeLaunchConfig,
   resolveDbPath,
   type Session,
   searchRecord,
+  sendPing,
+  setNotifyUrl,
   setTaskAgent,
   shortTime,
   snapshotOnEnd,
@@ -325,6 +328,39 @@ export function registerSessionCommands(program: Command): void {
           })),
         }),
         (r) => formatInbox(r.items),
+      ),
+    );
+
+  program
+    .command("notify [url]")
+    .helpGroup(MORE)
+    .description(
+      "Ping your phone when an agent needs you or a subtask hands back: tam notify https://ntfy.sh/<topic> (--off, --test)",
+    )
+    .option("--off", "stop sending pings")
+    .option("--test", "send a test ping")
+    .action(
+      action(
+        ({ db }, url: string | undefined, opts: { off?: boolean; test?: boolean }) => {
+          if (opts.off) setNotifyUrl(db, null);
+          else if (url) setNotifyUrl(db, url);
+          const sent = opts.test
+            ? sendPing(db, {
+                kind: "test",
+                taskId: 0,
+                title: "test",
+                message: "Pings from tam work.",
+              })
+            : false;
+          return { url: notifyUrl(db) ?? null, sent };
+        },
+        (r) =>
+          [
+            r.url ? `Pings go to ${r.url}` : "Pings are off (tam notify <url> to turn them on)",
+            r.sent ? "Sent a test ping" : "",
+          ]
+            .filter(Boolean)
+            .join("\n"),
       ),
     );
 
