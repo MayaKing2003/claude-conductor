@@ -104,6 +104,7 @@ describe("findbugs: sidebar in a short pane", () => {
       sessionCount: 0,
       since: null,
       checkpointAt: null,
+      verdict: null,
       unreadHandoffs: 0,
     }) as unknown as Row;
   const rows: Row[] = [
@@ -163,6 +164,7 @@ describe("findbugs: detail card durations", () => {
       sessionCount: 1,
       since: started,
       checkpointAt: null,
+      verdict: null,
       unreadHandoffs: 0,
     } as unknown as Row;
     // There's no record of when it became idle, so the card says how long the agent has run.
@@ -199,6 +201,7 @@ describe("findbugs: keys that arrive together", () => {
             sessionCount: 0,
             since: null,
             checkpointAt: null,
+            verdict: null,
             unreadHandoffs: 0,
           }) as unknown as Row,
       ),
@@ -230,6 +233,7 @@ describe("findbugs: keys that arrive together", () => {
           sessionCount: 0,
           since: null,
           checkpointAt: null,
+          verdict: null,
           unreadHandoffs: 0,
         }) as unknown as Row,
     );

@@ -104,6 +104,7 @@ describe("<App>", () => {
     since: null,
     statusSince: null,
     checkpointAt: null,
+    verdict: null,
     unreadHandoffs: 0,
   });
   const rows: Row[] = [
@@ -124,6 +125,20 @@ describe("<App>", () => {
     expect(f).toMatch(/#1 task 1.*● working/);
     expect(f).toMatch(/#2 task 2.*! needs you/);
     expect(f).toMatch(/#3 task 3.*· no agent/);
+  });
+
+  it("flags a task whose checkpoint claims didn't hold up", () => {
+    const bad = {
+      ...task(1, "idle"),
+      verdict: "contradicted" as const,
+      checkpointAt: new Date().toISOString(),
+    };
+    const { lastFrame } = render(
+      <App title="t" load={() => [rows[0] as Row, bad]} open={() => {}} />,
+    );
+    const f = lastFrame() ?? "";
+    expect(f).toMatch(/#1 task 1.*✗ ○ idle/);
+    expect(f).toContain("· ✗ checks fail");
   });
 
   it("moves the selection and opens the selected task on Enter", async () => {

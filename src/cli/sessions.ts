@@ -2,12 +2,14 @@
 import type { Command } from "commander";
 import {
   agentTime,
+  commandsToVerify,
   type Db,
   endSession,
   findTask,
   formatDuration,
   formatMs,
   getActiveSession,
+  getLatestCheckpoint,
   getTask,
   getTaskHistory,
   HISTORY_SYMBOL,
@@ -28,6 +30,8 @@ import {
   startTask,
   statusBadge,
   type TaskHistory,
+  type Verification,
+  verifyTask,
 } from "../core";
 import { action, EVERYDAY, MORE, parseId } from "./output";
 import { bold, colorFor, dim } from "./style";
@@ -38,6 +42,7 @@ const KIND_COLOR: Record<HistoryEntry["kind"], keyof typeof colorFor> = {
   "session-end": "gray",
   live: "green",
   checkpoint: "magenta",
+  verify: "blue",
   handoff: "yellow",
 };
 
@@ -240,6 +245,41 @@ export function registerSessionCommands(program: Command): void {
       ),
     );
 
+  program
+    .command("verify <task>")
+    .helpGroup(EVERYDAY)
+    .description(
+      "Re-run the test commands the agent recorded in its last checkpoint, and record what really happened",
+    )
+    .option("-t, --timeout <seconds>", "time limit per command", "300")
+    .option("--dry-run", "list the commands without running them")
+    .action(
+      action(
+        ({ db, json }, taskArg: string, opts: { timeout: string; dryRun?: boolean }) => {
+          const taskId = parseId(taskArg);
+          if (opts.dryRun) {
+            const cp = getLatestCheckpoint(db, taskId);
+            return { dryRun: true as const, commands: cp ? commandsToVerify(cp) : [] };
+          }
+          const seconds = Number.parseFloat(opts.timeout);
+          const v = verifyTask(db, taskId, {
+            timeoutMs: (Number.isFinite(seconds) && seconds > 0 ? seconds : 300) * 1000,
+            onStart: json
+              ? undefined
+              : (item, i, n) => process.stderr.write(dim(`[${i + 1}/${n}] ${item.command}\n`)),
+          });
+          if (v.verdict === "contradicted") process.exitCode = 1;
+          return v;
+        },
+        (r) =>
+          "dryRun" in r
+            ? r.commands.length
+              ? r.commands.map((c) => `${c.command}  ${dim(`(recorded ${c.result})`)}`).join("\n")
+              : "nothing to verify"
+            : formatVerification(r),
+      ),
+    );
+
   listSessionsCommand(
     program
       .command("sessions")
@@ -277,4 +317,34 @@ export function formatHits(hits: RecordHit[]): string {
         `${bold(`#${h.taskId}`)} ${h.taskTitle} ${dim(`· ${h.section} · ${shortTime(h.createdAt)}`)}\n  ${h.text}`,
     )
     .join("\n");
+}
+
+const RESULT_MARK = { passed: "✓", failed: "✗", timed_out: "⧗" } as const;
+
+export function formatVerification(v: Verification): string {
+  const lines = v.results.map((r) => {
+    const color = r.result === "passed" ? colorFor.green : colorFor.red;
+    const claim =
+      r.claimed === r.result ? dim("as recorded") : bold(`checkpoint said ${r.claimed}`);
+    return `${color(`${RESULT_MARK[r.result]} ${r.result.replace("_", " ")}`)}  ${r.command}  ${dim(formatMs(r.durationMs))}  ${claim}`;
+  });
+  const bad = v.results.filter((r) => r.claimed === "passed" && r.result !== "passed");
+  for (const r of bad) {
+    if (r.output)
+      lines.push(
+        dim(
+          r.output
+            .split("\n")
+            .slice(-8)
+            .map((l) => `    ${l}`)
+            .join("\n"),
+        ),
+      );
+  }
+  lines.push(
+    v.verdict === "verified"
+      ? colorFor.green("✓ verified: the checkpoint's claims hold")
+      : colorFor.red("✗ contradicted: something the checkpoint says passed doesn't pass now"),
+  );
+  return lines.join("\n");
 }

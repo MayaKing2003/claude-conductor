@@ -554,6 +554,11 @@ function TaskLine({ row, selected, inView }: { row: TaskRow; selected: boolean; 
         </Box>
         {/* the badge never shrinks or wraps; the title gives way */}
         <Box flexShrink={0} marginLeft={1} marginRight={1}>
+          {row.verdict === "contradicted" && !inactive && (
+            <Text color={selected ? fg : "red"} bold>
+              ✗{" "}
+            </Text>
+          )}
           <Text color={selected ? fg : b.color} bold={b.color === "red"} wrap="truncate">
             {b.text}
           </Text>
@@ -592,8 +597,17 @@ function Detail({ row }: { row: TaskRow }) {
       <Text color={b.color} wrap="truncate">
         {state}
       </Text>
-      <Text dimColor wrap="truncate">
-        {sessions} · {checkpoint}
+      <Text wrap="truncate">
+        <Text dimColor>
+          {sessions} · {checkpoint}
+        </Text>
+        {row.verdict === "verified" && <Text color="green"> · ✓ verified</Text>}
+        {row.verdict === "contradicted" && (
+          <Text color="red" bold>
+            {" "}
+            · ✗ checks fail
+          </Text>
+        )}
       </Text>
       {row.task.branch && (
         <Text color="magenta" wrap="truncate">
@@ -633,6 +647,7 @@ const KIND_COLOR: Record<HistoryKind, string> = {
   "session-end": "gray",
   live: "green",
   checkpoint: "magenta",
+  verify: "blue",
   handoff: "yellow",
 };
 

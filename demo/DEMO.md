@@ -47,6 +47,8 @@ Working in the alpha:
   parent's next prompt
 - Drift nudges (save a checkpoint after 3+ unsaved commits) and an automatic snapshot
   when a session ends with unsaved work; `tam why` search over every task's record
+- `tam verify`: re-runs a checkpoint's recorded test commands; contradicted claims
+  show in the sidebar and the next brief
 
 Placeholders / not yet built:
 - `tam done` doesn't yet require a recent checkpoint

@@ -6,6 +6,7 @@ import { listHandoffsFrom } from "./handoffs";
 import { listSessions } from "./sessions";
 import { getTask, listTasks } from "./tasks";
 import type { Checkpoint, Handoff, Session, Task } from "./types";
+import { listVerifications, type Verification, verificationText } from "./verify";
 
 export interface TaskHistory {
   task: Task;
@@ -15,6 +16,8 @@ export interface TaskHistory {
   checkpoints: Checkpoint[];
   /** Handoffs this task submitted to its parent. */
   handoffs: Handoff[];
+  /** tam's re-runs of checkpoint verification commands, oldest first. */
+  verifications: Verification[];
   children: TaskHistory[];
 }
 
@@ -24,6 +27,7 @@ export type HistoryKind =
   | "session-end"
   | "live"
   | "checkpoint"
+  | "verify"
   | "handoff";
 
 export interface HistoryEntry {
@@ -44,6 +48,7 @@ export function getTaskHistory(db: Db, taskId: number): TaskHistory {
     sessions: listSessions(db, { taskId }),
     checkpoints: listAllCheckpoints(db, taskId),
     handoffs: listHandoffsFrom(db, taskId),
+    verifications: listVerifications(db, taskId),
     children: listTasks(db, { parentTaskId: taskId, lifecycles: [...ALL] }).map((c) =>
       getTaskHistory(db, c.id),
     ),
@@ -117,6 +122,7 @@ export function historyEntries(h: TaskHistory, now = new Date().toISOString()): 
       }
     });
     for (const cp of node.checkpoints) add(cp.createdAt, "checkpoint", checkpointText(cp));
+    for (const v of node.verifications) add(v.ranAt, "verify", verificationText(v));
     for (const hd of node.handoffs) {
       add(
         hd.createdAt,
@@ -141,6 +147,7 @@ export const HISTORY_SYMBOL: Record<HistoryKind, string> = {
   "session-end": "■",
   live: "●",
   checkpoint: "◆",
+  verify: "↻",
   handoff: "↩",
 };
 

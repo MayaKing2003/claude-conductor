@@ -27,7 +27,7 @@ import {
 import { migrate } from "../src/core/db";
 import { MIGRATIONS } from "../src/core/schema";
 import { handleHook } from "../src/hooks";
-import { git, runTam, tamJson, tempRepo } from "./helpers";
+import { git, runTam, tempRepo } from "./helpers";
 
 const commit = (dir: string, msg: string) =>
   git(dir, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", msg);
@@ -60,7 +60,7 @@ describe("checkpoint drift", () => {
 
   it("nudges at three commits, or when an old checkpoint has unsaved work", () => {
     const latest = getLatestCheckpoint(db, taskId) ?? null;
-    const at = (ms: number) => new Date(Date.parse(latest!.createdAt) + ms).toISOString();
+    const at = (ms: number) => new Date(Date.parse(latest?.createdAt ?? "") + ms).toISOString();
     const base = { dirty: false, head: "x", latest };
     expect(driftNudge({ ...base, commits: ["a", "b"] }, at(60_000))).toBeUndefined();
     expect(driftNudge({ ...base, commits: ["a", "b", "c"] }, at(60_000))).toMatch(

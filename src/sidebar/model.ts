@@ -11,6 +11,7 @@ import {
   type TaskLifecycle,
 } from "../core";
 import { parseJsonArray } from "../core/sql";
+import type { Verdict } from "../core/verify";
 
 export interface GoalRow {
   kind: "goal";
@@ -39,6 +40,8 @@ export interface TaskRow {
   /** When the live session entered its current status. */
   statusSince: string | null;
   checkpointAt: string | null;
+  /** tam's last re-run of the latest checkpoint's verification commands. */
+  verdict: Verdict | null;
   /** Child handoffs the task's agent hasn't received yet. */
   unreadHandoffs: number;
 }
@@ -75,11 +78,22 @@ export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
     (
       db
         .prepare(
-          `SELECT task_id, next_steps, created_at FROM checkpoints
-           WHERE id IN (SELECT max(id) FROM checkpoints GROUP BY task_id)`,
+          `SELECT c.task_id, c.next_steps, c.created_at,
+             (SELECT v.verdict FROM verifications v WHERE v.checkpoint_id = c.id
+              ORDER BY v.id DESC LIMIT 1) AS verdict
+           FROM checkpoints c
+           WHERE c.id IN (SELECT max(id) FROM checkpoints GROUP BY task_id)`,
         )
-        .all() as { task_id: number; next_steps: string; created_at: string }[]
-    ).map((r) => [r.task_id, { next: parseJsonArray(r.next_steps)[0] ?? null, at: r.created_at }]),
+        .all() as {
+        task_id: number;
+        next_steps: string;
+        created_at: string;
+        verdict: Verdict | null;
+      }[]
+    ).map((r) => [
+      r.task_id,
+      { next: parseJsonArray(r.next_steps)[0] ?? null, at: r.created_at, verdict: r.verdict },
+    ]),
   );
   const unread = new Map(
     (
@@ -117,6 +131,7 @@ export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
       since: s ? s.startedAt : (st?.lastEnded ?? null),
       statusSince: s ? s.statusChangedAt : null,
       checkpointAt: cp?.at ?? null,
+      verdict: cp?.verdict ?? null,
       unreadHandoffs: unread.get(t.id) ?? 0,
     });
     const kids = children.get(t.id) ?? [];

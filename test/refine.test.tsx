@@ -189,6 +189,7 @@ describe("sidebar navigation", () => {
       since: null,
       statusSince: null,
       checkpointAt: null,
+      verdict: null,
       unreadHandoffs: 0,
       ...extra,
     }) as unknown as Row;

@@ -164,4 +164,19 @@ export const MIGRATIONS: readonly string[] = [
   ${ftsIndex("handoff")}
   ${ftsBackfill}
   `,
+  // 5: tam re-runs a checkpoint's verification commands and keeps each run's results
+  `
+  CREATE TABLE verifications (
+    id            INTEGER PRIMARY KEY,
+    checkpoint_id INTEGER NOT NULL REFERENCES checkpoints(id) ON DELETE CASCADE,
+    task_id       INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    verdict       TEXT NOT NULL CHECK (verdict IN ('verified', 'contradicted')),
+    results       TEXT NOT NULL,
+    git_commit    TEXT,
+    git_dirty     INTEGER,
+    ran_at        TEXT NOT NULL DEFAULT ${now}
+  );
+  CREATE INDEX verifications_checkpoint ON verifications(checkpoint_id);
+  CREATE INDEX verifications_task ON verifications(task_id, ran_at);
+  `,
 ];

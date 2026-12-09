@@ -12,6 +12,9 @@ session, and every new agent picks up from it.
   the agent is nudged to save one; if a session ends with unsaved work, tam snapshots it
   automatically. `tam why src/auth.ts` searches every task's decisions, blockers and
   notes, so months later you can still find out why the code is the way it is.
+- **Claims get checked.** `tam verify` re-runs the test commands an agent says it ran
+  and records what really happened. If "tests pass" turns out false, the sidebar shows
+  ✗ and the next agent's brief says not to trust that checkpoint.
 - **Agents delegate, results come back on their own.** An agent can hand a subtask to a
   child agent in its own branch and worktree; the child's result arrives in the parent's
   next prompt, with nothing copied by hand.
@@ -27,6 +30,7 @@ session, and every new agent picks up from it.
 | When an agent exits | its context is gone | the next one starts from the last checkpoint |
 | Subtasks | you split work and copy results back | the agent delegates; the handoff arrives in its next prompt |
 | Looking back | scrollback | `tam history` timeline and `tam recap` summary |
+| "Tests pass," says the agent | you take its word | `tam verify` re-runs them and records the result |
 | "Why is it like this?" | git blame, then guess | `tam why <file or words>` finds the decision |
 
 No background server and no API key: state lives in SQLite inside the repo's git
@@ -64,6 +68,7 @@ creates a sandbox repo).
 | `tam open <task> [--fresh] [--background]` | Bring its agent into view. No agent running? Continues the last conversation, or starts from the saved brief. `--fresh`: new conversation from the brief. `--background`: don't switch the view |
 | `tam show <task>` | One task's details |
 | `tam history <task>` | Timeline of the task and its subtasks: sessions (running and ended), checkpoints, handoffs |
+| `tam verify <task>` | Re-run the last checkpoint's test commands in the task's checkout (`--dry-run` lists them); exits 1 if a claim fails |
 | `tam why <words…>` | Search every task's record for words or a file path; decisions rank first |
 | `tam recap <task>` | Markdown summary of the task's record (done, decisions, subtasks, next steps) for a PR or standup |
 | `tam done <task> [--force]` | Mark it done (history is kept) |
