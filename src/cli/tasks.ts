@@ -1,6 +1,7 @@
 // `tam goal ...`, `tam task ...`, and `tam list`.
 import { type Command, InvalidArgumentError } from "commander";
 import {
+  buildRecap,
   createGoal,
   createTask,
   type Db,
@@ -158,6 +159,18 @@ export function registerTaskCommands(program: Command): void {
           ]
             .filter(Boolean)
             .join("\n"),
+      ),
+    );
+
+  program
+    .command("recap <task>")
+    .description(
+      "Summarize a task's whole record (done, decisions, subtasks, next steps) as Markdown for a PR or standup",
+    )
+    .action(
+      action(
+        ({ db }, id: string) => ({ markdown: buildRecap(db, parseId(id)) }),
+        (r) => r.markdown,
       ),
     );
 

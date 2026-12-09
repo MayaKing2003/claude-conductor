@@ -1,13 +1,28 @@
-# Claude Conductor (`tam`): a terminal agent task manager
+# Claude Conductor (`tam`): agents come and go, the task keeps the thread
 
-Organizes Claude Code sessions around persistent goals and tasks:
+Most agent managers track *sessions*: you get a pane per agent, and when it exits, what it
+knew goes with it. tam tracks *tasks*. Every task keeps a record that outlives any one
+session, and every new agent picks up from it.
 
-- **A tmux sidebar** shows every task and whether its agent is working, idle, or
-  **needs you** (waiting on a permission prompt). Enter brings a task's agent into view.
-- **Checkpoints** record completed work, decisions, verification, blockers and next
-  steps (plus git state). Any new session for the task starts from that brief.
-- **Delegation**: an agent can hand a subtask to a child agent in its own git branch and
-  worktree; the child's result arrives in the parent's next prompt, with nothing copied by hand.
+- **The task remembers.** Agents save structured checkpoints (done, decisions,
+  verification, blockers, next steps, plus git state). Any new session starts from that
+  brief, so you never re-explain. `tam history` shows every session, live or ended, and
+  every subtask; `tam recap` turns the whole record into Markdown for a PR or standup.
+- **Agents delegate, results come back on their own.** An agent can hand a subtask to a
+  child agent in its own branch and worktree; the child's result arrives in the parent's
+  next prompt, with nothing copied by hand.
+- **One glance tells you who needs you.** A tmux sidebar lists every task with its live
+  status (working, idle, **needs you** on a permission prompt) and what it will do next.
+  Enter brings that agent into view.
+
+## How tam is different
+
+| | Typical agent manager | tam |
+|---|---|---|
+| Unit of work | a session / pane | a task, across any number of sessions |
+| When an agent exits | its context is gone | the next one starts from the last checkpoint |
+| Subtasks | you split work and copy results back | the agent delegates; the handoff arrives in its next prompt |
+| Looking back | scrollback | `tam history` timeline and `tam recap` summary |
 
 No background server and no API key: state lives in SQLite inside the repo's git
 directory, and only Claude Code talks to the model. The earlier web-dashboard prototype
@@ -44,6 +59,7 @@ creates a sandbox repo).
 | `tam start <task>` | Launch an agent for a task (hidden pane) |
 | `tam switch <task> [--start]` | Bring a task's agent into view |
 | `tam resume <task> [--new]` | Continue the last conversation, or start fresh from the brief |
+| `tam recap <task>` | Markdown summary of the task's record (done, decisions, subtasks, next steps) |
 | `tam history <task>` | Timeline of a task and its subtasks: sessions (live and ended), checkpoints, handoffs |
 | `tam session list [--all]` | Sessions, live and (with `--all`) ended |
 

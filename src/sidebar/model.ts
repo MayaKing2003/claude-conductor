@@ -2,6 +2,7 @@
 import {
   type Db,
   getActiveSession,
+  getLatestCheckpoint,
   listGoals,
   listTasks,
   type SessionStatus,
@@ -22,6 +23,8 @@ export interface TaskRow {
   depth: number;
   status: SessionStatus | null; // null: no live session
   sessionId: string | null;
+  /** First next step from the task's latest checkpoint: what it will do next. */
+  nextStep: string | null;
 }
 export type Row = GoalRow | TaskRow;
 
@@ -46,6 +49,7 @@ export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
       depth,
       status: s?.status ?? null,
       sessionId: s?.id ?? null,
+      nextStep: getLatestCheckpoint(db, t.id)?.nextSteps[0] ?? null,
     });
     for (const c of tasks.filter((x) => x.parentTaskId === t.id)) add(c, depth + 1);
   };

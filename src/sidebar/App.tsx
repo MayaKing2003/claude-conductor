@@ -152,19 +152,28 @@ function TaskLine({ row, selected, inView }: { row: TaskRow; selected: boolean; 
   const b = badge(row.status, row.task.lifecycle);
   const inactive = row.task.lifecycle !== "open";
   return (
-    <Box>
-      <Text color={selected ? "cyan" : undefined}>{selected ? "›" : " "}</Text>
-      <Box flexGrow={1} flexShrink={1} marginLeft={row.depth * 2} overflow="hidden">
-        <Text wrap="truncate" bold={inView} inverse={selected} dimColor={inactive && !selected}>
-          #{row.task.id} {row.task.title}
-        </Text>
+    <Box flexDirection="column">
+      <Box>
+        <Text color={selected ? "cyan" : undefined}>{selected ? "›" : " "}</Text>
+        <Box flexGrow={1} flexShrink={1} marginLeft={row.depth * 2} overflow="hidden">
+          <Text wrap="truncate" bold={inView} inverse={selected} dimColor={inactive && !selected}>
+            #{row.task.id} {row.task.title}
+          </Text>
+        </Box>
+        {/* the badge never shrinks or wraps; the title gives way */}
+        <Box flexShrink={0} marginLeft={1}>
+          <Text color={b.color} wrap="truncate">
+            {b.text}
+          </Text>
+        </Box>
       </Box>
-      {/* the badge never shrinks or wraps; the title gives way */}
-      <Box flexShrink={0} marginLeft={1}>
-        <Text color={b.color} wrap="truncate">
-          {b.text}
-        </Text>
-      </Box>
+      {row.nextStep && !inactive && (
+        <Box marginLeft={row.depth * 2 + 3}>
+          <Text dimColor wrap="truncate">
+            → {row.nextStep}
+          </Text>
+        </Box>
+      )}
     </Box>
   );
 }

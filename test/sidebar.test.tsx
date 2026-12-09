@@ -9,6 +9,7 @@ import {
   type Db,
   openDb,
   recordSessionStatus,
+  saveCheckpoint,
   setTaskLifecycle,
   shQuote,
   startSession,
@@ -26,6 +27,15 @@ describe("loadRows", () => {
     db = openDb(":memory:");
   });
   afterEach(() => db.close());
+
+  it("carries the latest checkpoint's first next step", () => {
+    const g = createGoal(db, { title: "g" }).id;
+    const t = createTask(db, { goalId: g, title: "t" });
+    saveCheckpoint(db, { taskId: t.id, nextSteps: ["old"] });
+    saveCheckpoint(db, { taskId: t.id, nextSteps: ["write docs", "ship"] });
+    const row = loadRows(db).find((r) => r.kind === "task");
+    expect(row).toMatchObject({ nextStep: "write docs" });
+  });
 
   it("nests open tasks under goals and parents, with live status", () => {
     const g1 = createGoal(db, { title: "Ship OAuth" }).id;
@@ -51,7 +61,8 @@ describe("<App>", () => {
     depth,
     status,
     sessionId: status ? `s${id}` : null,
-    task: { id, title: `task ${id}` } as any,
+    task: { id, title: `task ${id}`, lifecycle: "open" } as any,
+    nextStep: null,
   });
   const rows: Row[] = [
     { kind: "goal", key: "g1", goalId: 1, title: "Ship OAuth" },
@@ -88,6 +99,16 @@ describe("<App>", () => {
     await tick();
     expect(open).toHaveBeenLastCalledWith(2);
     expect(lastFrame()).not.toContain("opening");
+  });
+
+  it("shows each task's next step under its title", () => {
+    const withNext = [{ ...task(1, "idle"), nextStep: "add tests for div" } as Row, task(2, null)];
+    const lines = (
+      render(<App title="t" load={() => withNext} open={() => {}} />).lastFrame() ?? ""
+    ).split("\n");
+    const i = lines.findIndex((l) => l.includes("#1 task 1"));
+    expect(lines[i + 1]).toMatch(/^ {3}→ add tests for div/);
+    expect(lines[i + 2]).toContain("#2 task 2");
   });
 
   it("toggles between active and all tasks with `a`", async () => {

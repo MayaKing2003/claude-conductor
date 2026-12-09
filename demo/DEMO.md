@@ -1,6 +1,6 @@
 # tam alpha demo (≈4 minutes)
 
-What it shows: tasks that outlive sessions, live "needs you" status, resuming from a
+What it shows: tasks that outlive sessions (and remember them: history + recap), live "needs you" status, resuming from a
 saved checkpoint, and an agent delegating to a child agent whose result arrives in the
 parent's next prompt, with nothing copied by hand.
 
@@ -33,6 +33,7 @@ whether to trust the folder: answer yes before you start recording, or cut it ou
 | 7 | Type: *Use delegate_task to have a child agent add calc.test.mjs (node:assert) covering mul and div, including division by zero. It should run the tests, commit, and submit_handoff. Don't wait for it.* | Sidebar: child **#3** nested under #1, **● working**, in its own branch + worktree (`.tam/worktrees/3-…`). Optional: select #3 and Enter to watch it, then Enter on #1 to come back. |
 | 8 | When #3 goes **○ idle**, type in #1: *Any update on the subtask?* | The child's handoff (outcome, branch @ commit, summary) arrives with this prompt. The parent reports it and asks before merging. |
 | 9 | `tam list` | Tasks and status from the CLI (`--json` for scripts). |
+| 10 | `tam history 1`, then `tam recap 1` | Every session (the killed one too), the checkpoint and the child's handoff in one timeline; then the same record as a paste-ready Markdown summary. In the sidebar, `h` shows the same history. |
 
 ## Functional vs. not yet
 
@@ -46,7 +47,7 @@ Working in the alpha:
   parent's next prompt
 
 Placeholders / not yet built:
-- No checkpoint view or handoff badge in the sidebar yet; no creating tasks from the sidebar
+- No handoff badge in the sidebar yet; no creating tasks from the sidebar
 - `tam close` doesn't yet require a recent checkpoint; there's no automatic Stop-hook snapshot
 - No `/checkpoint` slash command; ask the agent in words
 - Delegation: no 4-child limit, no clean-worktree enforcement, no conversation fork,
