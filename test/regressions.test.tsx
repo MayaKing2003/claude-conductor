@@ -1,7 +1,7 @@
 // Regressions found by /find-bugs (2026-12-09): each case failed before its fix.
 import { execFileSync } from "node:child_process";
 import { render } from "ink-testing-library";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   openRepoDb,
   recordSessionStatus,
@@ -9,7 +9,7 @@ import {
   shQuote,
   startSession,
 } from "../src/core";
-import { App, scrollTop } from "../src/sidebar/App";
+import { App, moveBy, scrollTop } from "../src/sidebar/App";
 import type { Row } from "../src/sidebar/model";
 import { runTam, tempRepo } from "./helpers";
 
@@ -141,5 +141,75 @@ describe("findbugs: detail card durations", () => {
     const f = render(<App title="t" load={() => [r]} open={() => {}} />).lastFrame() ?? "";
     expect(f).not.toContain("idle for 1h");
     expect(f).toContain("○ idle · agent up 1h");
+  });
+});
+
+describe("findbugs: keys that arrive together", () => {
+  it("counts every j/k in a burst", () => {
+    expect(moveBy("jjj", {})).toBe(3);
+    expect(moveBy("jjk", {})).toBe(1);
+    expect(moveBy("k", {})).toBe(-1);
+    expect(moveBy("", { downArrow: true })).toBe(1);
+    expect(moveBy("ja", {})).toBe(0);
+    expect(moveBy("a", {})).toBe(0);
+  });
+
+  it("moves the selection once per key when several arrive in one read", async () => {
+    const rows: Row[] = [
+      { kind: "goal", key: "g", goalId: 1, title: "g", done: 0, total: 5 },
+      ...[1, 2, 3, 4, 5].map(
+        (id) =>
+          ({
+            kind: "task",
+            key: `t${id}`,
+            depth: 0,
+            guide: "",
+            status: null,
+            sessionId: null,
+            task: { id, title: `task ${id}`, lifecycle: "open", branch: null },
+            nextStep: null,
+            sessionCount: 0,
+            since: null,
+            checkpointAt: null,
+            unreadHandoffs: 0,
+          }) as unknown as Row,
+      ),
+    ];
+    const open = vi.fn();
+    const { stdin } = render(<App title="t" load={() => rows} open={open} />);
+    await new Promise((r) => setTimeout(r, 30));
+    stdin.write("jj"); // #1 → #3
+    await new Promise((r) => setTimeout(r, 30));
+    stdin.write("\u001B[B\u001B[B"); // two down arrows in one read
+    await new Promise((r) => setTimeout(r, 30));
+    stdin.write("\r");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(open).toHaveBeenCalledWith(5);
+  });
+
+  it("Enter right after moving opens the task just selected", async () => {
+    const rows: Row[] = [1, 2, 3].map(
+      (id) =>
+        ({
+          kind: "task",
+          key: `t${id}`,
+          depth: 0,
+          guide: "",
+          status: null,
+          sessionId: null,
+          task: { id, title: `task ${id}`, lifecycle: "open", branch: null },
+          nextStep: null,
+          sessionCount: 0,
+          since: null,
+          checkpointAt: null,
+          unreadHandoffs: 0,
+        }) as unknown as Row,
+    );
+    const open = vi.fn();
+    const { stdin } = render(<App title="t" load={() => rows} open={open} />);
+    await new Promise((r) => setTimeout(r, 30));
+    stdin.write("\u001B[B\u001B[B\r"); // down, down, Enter in one read
+    await new Promise((r) => setTimeout(r, 30));
+    expect(open).toHaveBeenCalledWith(3);
   });
 });

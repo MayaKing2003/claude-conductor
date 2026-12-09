@@ -30,6 +30,19 @@ type View = { kind: "list" } | { kind: "history"; taskId: number; offset: number
 
 const isTask = (r: Row): r is TaskRow => r.kind === "task";
 
+/**
+ * How far a keypress moves the selection. Keys that arrive together (a burst from key
+ * repeat or tmux send-keys) come in as one input like "jjj", so count every j and k.
+ */
+export function moveBy(input: string, key: { upArrow?: boolean; downArrow?: boolean }): number {
+  if (key.upArrow) return -1;
+  if (key.downArrow) return 1;
+  if (!/^[jk]+$/.test(input)) return 0;
+  let n = 0;
+  for (const c of input) n += c === "j" ? 1 : -1;
+  return n;
+}
+
 /** Lines a row takes in the list (goal headers have a blank line above them). */
 const rowHeight = (r: Row) =>
   r.kind === "goal" ? 2 : 1 + (r.nextStep && r.task.lifecycle === "open" ? 1 : 0);
@@ -66,7 +79,19 @@ export function App({
   const allRef = useRef(all);
   const [rows, setRows] = useState<Row[]>(() => load({ all: false }));
   const [viewing, setViewing] = useState<string | undefined>(() => inView?.());
-  const [selected, setSelected] = useState<number | undefined>(() => rows.find(isTask)?.task.id);
+  const [selected, setSelectedState] = useState<number | undefined>(
+    () => rows.find(isTask)?.task.id,
+  );
+  // Mirrored in a ref so keys handled before the next render (a fast "jj⏎") act on the
+  // selection they just made, not the one from the last render.
+  const selectedRef = useRef(selected);
+  const setSelected = useCallback(
+    (next: number | undefined | ((cur: number | undefined) => number | undefined)) => {
+      selectedRef.current = typeof next === "function" ? next(selectedRef.current) : next;
+      setSelectedState(selectedRef.current);
+    },
+    [],
+  );
   const [message, setMessage] = useState<string>("");
   const [view, setView] = useState<View>({ kind: "list" });
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
@@ -92,7 +117,7 @@ export function App({
     } catch (err) {
       setMessage(errText(err));
     }
-  }, [load, inView]);
+  }, [load, inView, setSelected]);
 
   useEffect(() => {
     const timer = setInterval(refresh, intervalMs);
@@ -116,32 +141,36 @@ export function App({
   }, [historyTask, history, intervalMs]);
 
   useInput((input, key) => {
+    const step = moveBy(input, key);
     if (view.kind === "history") {
       if (input === "h" || key.escape || input === "q") setView({ kind: "list" });
-      else if (key.upArrow || input === "k") {
-        setView({ ...view, offset: Math.max(0, view.offset - 1) });
-      } else if (key.downArrow || input === "j") {
-        setView({ ...view, offset: Math.min(Math.max(0, entries.length - 1), view.offset + 1) });
+      else if (step !== 0) {
+        // functional updates: several keys can be handled before React re-renders
+        const last = Math.max(0, entries.length - 1);
+        setView((v) =>
+          v.kind === "history" ? { ...v, offset: Math.min(last, Math.max(0, v.offset + step)) } : v,
+        );
       }
       return;
     }
-    const tasks = rows.filter(isTask);
-    const i = tasks.findIndex((t) => t.task.id === selected);
-    if (key.upArrow || input === "k") {
-      setSelected(tasks[Math.max(0, i - 1)]?.task.id);
-    } else if (key.downArrow || input === "j") {
-      setSelected(tasks[Math.min(tasks.length - 1, i + 1)]?.task.id);
+    if (step !== 0) {
+      const tasks = rows.filter(isTask);
+      setSelected((cur) => {
+        const i = tasks.findIndex((t) => t.task.id === cur);
+        return tasks[Math.min(tasks.length - 1, Math.max(0, i + step))]?.task.id;
+      });
     } else if (input === "a") {
       allRef.current = !allRef.current;
       setAll(allRef.current);
       refresh();
-    } else if (input === "h" && history && selected !== undefined) {
+    } else if (input === "h" && history && selectedRef.current !== undefined) {
       setEntries([]);
-      setView({ kind: "history", taskId: selected, offset: 0 });
-    } else if (key.return && selected !== undefined) {
+      setView({ kind: "history", taskId: selectedRef.current, offset: 0 });
+    } else if (key.return && selectedRef.current !== undefined) {
+      const id = selectedRef.current;
       try {
-        setMessage(`opening #${selected}…`);
-        open(selected);
+        setMessage(`opening #${id}…`);
+        open(id);
         setMessage("");
         refresh();
       } catch (err) {
