@@ -84,7 +84,7 @@ describe("task history", () => {
     const ended = es.find((e) => e.kind === "session-end");
     expect(ended?.text).toBe("session 1 ended after 12m (pane gone)");
     const live = es.find((e) => e.kind === "live");
-    expect(live?.text).toBe("session 2 live: working for 10m");
+    expect(live?.text).toBe("session 2 running 10m, now working");
     expect(es.find((e) => e.kind === "checkpoint")?.text).toBe(
       "checkpoint: wrote login (+1) · next: add tests",
     );

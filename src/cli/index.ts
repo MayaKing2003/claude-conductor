@@ -15,7 +15,6 @@ export function buildProgram(): Command {
     .version(VERSION)
     .option("--json", "machine-readable output (errors too)")
     // `tam` alone opens the workspace; anything unrecognized is still an error.
-    .allowExcessArguments(true)
     .action(function (this: Command) {
       if (this.args.length) {
         this.error(`error: unknown command '${this.args[0]}' (see tam --help)`);
@@ -27,6 +26,9 @@ export function buildProgram(): Command {
   registerSessionCommands(program);
   registerHookCommand(program);
   registerMcpCommand(program);
+  // Only now: subcommands copy this setting when they're created, and they must keep
+  // rejecting extra arguments. The root needs it so its action can name the unknown word.
+  program.allowExcessArguments(true);
   // Help lists commands in registration order; show the everyday ones in the order you use them.
   const order = ["ui", "new", "list", "open", "show", "history", "recap", "done"];
   const rank = (c: Command) => {

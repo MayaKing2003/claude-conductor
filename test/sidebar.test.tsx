@@ -212,7 +212,7 @@ describe("<App>", () => {
       unreadHandoffs: 2,
     } as Row;
     const f = render(<App title="t" load={() => [r]} open={() => {}} />).lastFrame() ?? "";
-    expect(f).toContain("○ idle for 12m");
+    expect(f).toContain("○ idle · agent up 12m");
     expect(f).toContain("3 sessions · saved 5m ago");
     expect(f).toContain("⎇ tam/1-x");
     expect(f).toContain("↩ 2 subtask results waiting");

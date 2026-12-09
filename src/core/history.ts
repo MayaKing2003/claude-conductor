@@ -109,7 +109,11 @@ export function historyEntries(h: TaskHistory, now = new Date().toISOString()): 
           `session ${n} ended after ${formatDuration(s.startedAt, end)}${s.exitReason ? ` (${s.exitReason})` : ""}`,
         );
       } else {
-        add(now, "live", `session ${n} live: ${s.status} for ${formatDuration(s.startedAt, now)}`);
+        add(
+          now,
+          "live",
+          `session ${n} running ${formatDuration(s.startedAt, now)}, now ${s.status}`,
+        );
       }
     });
     for (const cp of node.checkpoints) add(cp.createdAt, "checkpoint", checkpointText(cp));

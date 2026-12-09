@@ -1,5 +1,5 @@
 // The sidebar UI. All I/O is injected so it can be tested without a DB or tmux.
-import { Box, Text, useInput } from "ink";
+import { Box, type DOMElement, measureElement, Text, useInput } from "ink";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   formatDuration,
@@ -29,6 +29,28 @@ export interface SidebarProps {
 type View = { kind: "list" } | { kind: "history"; taskId: number; offset: number };
 
 const isTask = (r: Row): r is TaskRow => r.kind === "task";
+
+/** Lines a row takes in the list (goal headers have a blank line above them). */
+const rowHeight = (r: Row) =>
+  r.kind === "goal" ? 2 : 1 + (r.nextStep && r.task.lifecycle === "open" ? 1 : 0);
+
+/**
+ * First row to draw so the selected row fits in `space` lines: keep the previous top if
+ * possible, scroll up to the selection (and its goal header), or down until it fits.
+ */
+export function scrollTop(
+  rows: Row[],
+  selectedIdx: number,
+  prevTop: number,
+  space: number,
+): number {
+  if (selectedIdx < 0) return 0;
+  let top = Math.min(prevTop, selectedIdx);
+  if (selectedIdx < prevTop && top > 0 && rows[top - 1]?.kind === "goal") top--;
+  const used = (t: number) => rows.slice(t, selectedIdx + 1).reduce((n, r) => n + rowHeight(r), 0);
+  while (top < selectedIdx && used(top) > space) top++;
+  return top;
+}
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export function App({
@@ -48,6 +70,15 @@ export function App({
   const [message, setMessage] = useState<string>("");
   const [view, setView] = useState<View>({ kind: "list" });
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
+  // The list scrolls: measure the space it gets, and draw from `topRef` down.
+  const listRef = useRef<DOMElement>(null);
+  const [listSpace, setListSpace] = useState(Number.POSITIVE_INFINITY);
+  const topRef = useRef(0);
+  useEffect(() => {
+    if (!listRef.current) return;
+    const h = measureElement(listRef.current).height;
+    if (h > 0 && h !== listSpace) setListSpace(h);
+  });
 
   const refresh = useCallback(() => {
     try {
@@ -146,6 +177,9 @@ export function App({
   const tasks = rows.filter(isTask);
   const count = (s: TaskRow["status"]) => tasks.filter((t) => t.status === s).length;
   const current = tasks.find((t) => t.task.id === selected);
+  const selectedIdx = rows.findIndex((r) => isTask(r) && r.task.id === selected);
+  const top = scrollTop(rows, selectedIdx, topRef.current, listSpace);
+  topRef.current = top;
 
   return (
     <Box flexDirection="column" height={height}>
@@ -156,7 +190,7 @@ export function App({
         working={count("working") + count("starting")}
         idle={count("idle")}
       />
-      <Box flexDirection="column" flexGrow={1} flexShrink={1} overflow="hidden">
+      <Box ref={listRef} flexDirection="column" flexGrow={1} flexShrink={1} overflow="hidden">
         {rows.length === 0 && (
           <Box flexDirection="column" paddingX={1}>
             <Text dimColor>No goals yet. In a shell:</Text>
@@ -164,18 +198,20 @@ export function App({
             <Text color="cyan">tam new "…"</Text>
           </Box>
         )}
-        {rows.map((r) =>
-          r.kind === "goal" ? (
-            <GoalLine key={r.key} row={r} />
-          ) : (
-            <TaskLine
-              key={r.key}
-              row={r}
-              selected={r.task.id === selected}
-              inView={r.sessionId !== null && r.sessionId === viewing}
-            />
-          ),
-        )}
+        {rows
+          .slice(top)
+          .map((r) =>
+            r.kind === "goal" ? (
+              <GoalLine key={r.key} row={r} />
+            ) : (
+              <TaskLine
+                key={r.key}
+                row={r}
+                selected={r.task.id === selected}
+                inView={r.sessionId !== null && r.sessionId === viewing}
+              />
+            ),
+          )}
       </Box>
       {current && <Detail row={current} />}
       <KeyBar
@@ -246,7 +282,7 @@ function Header(props: {
 
 function GoalLine({ row }: { row: GoalRow }) {
   return (
-    <Box marginTop={1} paddingX={1} justifyContent="space-between">
+    <Box marginTop={1} paddingX={1} justifyContent="space-between" flexShrink={0}>
       <Text bold color="blue" wrap="truncate">
         {row.title}
       </Text>
@@ -264,7 +300,7 @@ function TaskLine({ row, selected, inView }: { row: TaskRow; selected: boolean; 
   const inactive = row.task.lifecycle !== "open";
   const fg = selected ? "whiteBright" : undefined;
   return (
-    <Box flexDirection="column">
+    <Box flexDirection="column" flexShrink={0}>
       <Box backgroundColor={selected ? "blue" : undefined}>
         <Text color={inView ? "cyan" : fg}>{inView ? "▶" : " "}</Text>
         <Box flexGrow={1} flexShrink={1} overflow="hidden">
@@ -301,7 +337,7 @@ const ago = (iso: string) => formatDuration(iso, new Date().toISOString());
 function Detail({ row }: { row: TaskRow }) {
   const b = badge(row.status, row.task.lifecycle);
   const state = row.status
-    ? `${b.text}${row.since ? ` for ${ago(row.since)}` : ""}`
+    ? `${b.text}${row.since ? ` · agent up ${ago(row.since)}` : ""}`
     : row.task.lifecycle !== "open"
       ? b.text
       : row.since

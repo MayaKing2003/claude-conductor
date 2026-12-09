@@ -26,7 +26,7 @@ whether to trust the folder: answer yes before you start recording, or cut it ou
 |---|----|-----------|
 | 1 | `tam` | Sidebar on the left: goal "Calculator v1", two tasks, **no agent**. Home shell on the right. |
 | 2 | In the sidebar, Enter on **#1 Add multiply and divide** | tam launches Claude for the task in the right pane, with hooks + MCP configured just for this launch. Badge: **starting → idle**. |
-| 3 | Type: *Implement this task now: edit calc.mjs, check it with a quick node one-liner, then commit.* | **● working**, then **! needs you** with a "1 need you" header the moment Claude asks to edit (PermissionRequest hook, ~100 ms). Approve the prompts. |
+| 3 | Type: *Implement this task now: edit calc.mjs, check it with a quick node one-liner, then commit.* | **● working**, then **! needs you** with a red "!1 needs you" header the moment Claude asks to edit (PermissionRequest hook, ~100 ms). Approve the prompts. |
 | 4 | Type: *Save a tam checkpoint of this task. The next step is a proper test file for mul and div.* | Claude calls `save_checkpoint` (completed / decisions / verification / next steps, plus git state). |
 | 5 | Kill the pane (`prefix x`, or close it) | Sidebar: **· no agent** within ~2 s. The home shell comes back on the right. The task is still there. |
 | 6 | In the home shell: `tam open 1 --fresh` | A **new** conversation opens. Ask: *Without calling tools: what's done and what's next?* It restates the checkpoint, injected at SessionStart. |

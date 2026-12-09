@@ -15,9 +15,9 @@ import {
   historyEntries,
   launchSession,
   listSessions,
+  livePaneIds,
   mainRepoRoot,
   openTask,
-  reconcileSessions,
   resolveDbPath,
   type Session,
   shortTime,
@@ -98,8 +98,13 @@ interface OpenOutcome {
 function openCommand(db: Db, taskId: number, opts: OpenOpts): OpenOutcome {
   const ctx = { root: mainRepoRoot(process.cwd()), dbPath: resolveDbPath() };
   if (opts.background) {
-    reconcileSessions(db);
-    const live = getActiveSession(db, taskId);
+    let live = getActiveSession(db, taskId);
+    // Same check as openTask: a "live" session whose pane is gone (or whose tmux server
+    // is gone, e.g. after a reboot) is really stopped.
+    if (live && (!live.tmuxPane || !livePaneIds().has(live.tmuxPane))) {
+      endSession(db, live.id, "pane gone");
+      live = undefined;
+    }
     if (live) return { session: live, launched: false, resumed: false, shown: false };
     const r = startTask(db, taskId, { ...ctx, mode: opts.fresh ? "new" : "resume" });
     return { ...r, launched: true, shown: false };
