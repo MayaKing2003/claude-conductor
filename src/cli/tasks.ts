@@ -134,7 +134,7 @@ export function registerTaskCommands(program: Command): void {
     .command("task")
     .helpGroup(TASKS)
     .description(
-      "More task commands: archive, reopen, delete (and the long forms of new, show, done)",
+      "More task commands: archive, reopen, delete (and the long forms add, show, close)",
     );
   const newTask = (cmd: Command) =>
     cmd

@@ -37,8 +37,8 @@ const KIND_COLOR: Record<HistoryEntry["kind"], keyof typeof colorFor> = {
   handoff: "yellow",
 };
 
-/** How a person reads a session status ("stopped" is stored, "ended" is shown). */
-export const statusWord = (s: Session["status"]) => (s === "stopped" ? "ended" : s);
+/** How a person reads a session status: the same words as the sidebar and `tam list`. */
+export const statusWord = (s: Session["status"]) => statusBadge(s).word;
 
 function formatSessions(ss: (Session & { taskTitle: string | null })[]): string {
   if (ss.length === 0) return "No sessions.";

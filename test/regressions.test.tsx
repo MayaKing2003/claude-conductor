@@ -28,10 +28,38 @@ describe("findbugs: CLI arguments", () => {
     expect(r.stderr).toContain("too many arguments");
   });
 
-  it("plain `tam` with an unknown word is an error", () => {
+  it("plain `tam` with an unknown word is an error, with a suggestion", () => {
     const r = runTam(repo.dir, ["lsit"]);
     expect(r.code).toBe(1);
     expect(r.stderr).toContain("unknown command 'lsit'");
+    expect(r.stderr).toContain("(Did you mean list?)");
+  });
+
+  it("`tam help` and `tam help <command>` work", () => {
+    const top = runTam(repo.dir, ["help"]);
+    expect(top.code).toBe(0);
+    expect(top.stdout).toContain("Everyday:");
+    const one = runTam(repo.dir, ["help", "open"]);
+    expect(one.code).toBe(0);
+    expect(one.stdout).toContain("Usage: tam open [options] <task>");
+  });
+
+  it("`tam task --help` only names commands that exist under `task`", () => {
+    const help = runTam(repo.dir, ["task", "--help"]).stdout;
+    const described = help.match(/long forms ([^)]*)\)/)?.[1] ?? "";
+    for (const name of described.split(/,\s*/)) {
+      expect(help).toMatch(new RegExp(`^ {2}(\\S+\\|)?${name}\\b`, "m"));
+    }
+  });
+
+  it("`tam sessions` uses the same words as everything else", () => {
+    const db = openRepoDb(repo.dir);
+    const s = startSession(db, { taskId: 1, cwd: repo.dir });
+    recordSessionStatus(db, s.id, "waiting");
+    db.close();
+    const out = runTam(repo.dir, ["sessions"]).stdout;
+    expect(out).toMatch(/^! needs you +#1 t/m);
+    expect(out).not.toContain("waiting");
   });
 });
 

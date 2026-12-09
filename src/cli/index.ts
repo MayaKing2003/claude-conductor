@@ -13,22 +13,12 @@ export function buildProgram(): Command {
       "Task manager for Claude Code agents: tasks keep their context across sessions.\nRun `tam` on its own to open the workspace.",
     )
     .version(VERSION)
-    .option("--json", "machine-readable output (errors too)")
-    // `tam` alone opens the workspace; anything unrecognized is still an error.
-    .action(function (this: Command) {
-      if (this.args.length) {
-        this.error(`error: unknown command '${this.args[0]}' (see tam --help)`);
-      }
-      openWorkspace({ attach: true });
-    });
+    .option("--json", "machine-readable output (errors too)");
   registerUiCommands(program); // first, so "Everyday" is the first help section
   registerTaskCommands(program);
   registerSessionCommands(program);
   registerHookCommand(program);
   registerMcpCommand(program);
-  // Only now: subcommands copy this setting when they're created, and they must keep
-  // rejecting extra arguments. The root needs it so its action can name the unknown word.
-  program.allowExcessArguments(true);
   // Help lists commands in registration order; show the everyday ones in the order you use them.
   const order = ["ui", "new", "list", "open", "show", "history", "recap", "done"];
   const rank = (c: Command) => {
@@ -42,5 +32,11 @@ export function buildProgram(): Command {
 }
 
 export async function main(argv: string[]): Promise<void> {
+  // `tam` on its own opens the workspace. Handled here rather than as a root action, so
+  // Commander keeps its `help` command and "Did you mean …?" for typos.
+  if (argv.length <= 2) {
+    openWorkspace({ attach: true });
+    return;
+  }
   await buildProgram().parseAsync(argv);
 }
