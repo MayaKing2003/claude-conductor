@@ -1,13 +1,13 @@
 // The sidebar UI. All I/O is injected so it can be tested without a DB or tmux.
 import { Box, type DOMElement, measureElement, Text, useInput } from "ink";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   formatDuration,
   HISTORY_SYMBOL,
   type HistoryEntry,
   type HistoryKind,
 } from "../core/history";
-import { badge, type GoalRow, type Row, type RowFilter, type TaskRow } from "./model";
+import { badge, type GoalRow, inboxQueue, type Row, type RowFilter, type TaskRow } from "./model";
 
 export interface SidebarProps {
   title: string;
@@ -26,6 +26,8 @@ export interface SidebarProps {
   height?: number;
   /** `c` / `C`: create a task (or subtask); returns its id. Enables those keys. */
   create?: (input: CreateInput) => number;
+  /** What happened on a task since the user last looked, oldest first (Detail shows it). */
+  catchUp?: (taskId: number) => HistoryEntry[];
   /** Called when another task starts needing the user (the sidebar rings the bell). */
   bell?: () => void;
 }
@@ -74,7 +76,7 @@ const errText = (err: unknown) => (err instanceof Error ? err.message : String(e
 export const KEYMAP: { keys: string; footer?: string; help: string }[] = [
   // help text fits one sidebar line (26 columns)
   { keys: "⏎", footer: "open", help: "open / continue its agent" },
-  { keys: "n", footer: "next", help: "next needing you (oldest)" },
+  { keys: "n", footer: "next", help: "next: needs you, then news" },
   { keys: "/", footer: "find", help: "filter by title or #id" },
   { keys: "c", footer: "new", help: "new task (same goal)" },
   { keys: "C", help: "new subtask of selected" },
@@ -127,6 +129,7 @@ export function App({
   inView,
   open,
   history,
+  catchUp,
   create,
   bell,
   intervalMs = 500,
@@ -171,6 +174,17 @@ export function App({
   const visible = filterRows(rows, query);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
+  // News for the selected task, recomputed only when its unseen count changes.
+  const selectedUnseen = rows.find(
+    (r): r is TaskRow => isTask(r) && r.task.id === selected,
+  )?.unseen;
+  const news = useMemo(
+    () =>
+      catchUp && selected !== undefined && selectedUnseen
+        ? catchUp(selected)
+        : ([] as HistoryEntry[]),
+    [catchUp, selected, selectedUnseen],
+  );
 
   const refresh = useCallback(() => {
     try {
@@ -297,10 +311,10 @@ export function App({
     } else if (input === "G") {
       selectTask((ts) => ts.at(-1));
     } else if (input === "n") {
-      const queue = waitingQueue(visibleRef.current);
+      const queue = inboxQueue(visibleRef.current).map((i) => i.row);
       if (queue.length === 0) setMessage("nothing needs you right now");
       else {
-        // longest-waiting first; pressing again moves to the next one
+        // longest-waiting first, then failed checks, then news; pressing again moves on
         const at = queue.findIndex((t) => t.task.id === selectedRef.current);
         setSelected(queue[(at + 1) % queue.length]?.task.id);
         setMessage("");
@@ -392,8 +406,9 @@ export function App({
   const selectedIdx = visible.findIndex((r) => isTask(r) && r.task.id === selected);
   const top = scrollTop(visible, selectedIdx, topRef.current, listSpace);
   topRef.current = top;
+  const inbox = inboxQueue(rows).length;
   const footer = KEYMAP.filter((k) => k.footer)
-    .filter((k) => (k.keys === "n" ? queue.length > 0 : k.keys === "c" ? Boolean(create) : true))
+    .filter((k) => (k.keys === "n" ? inbox > 0 : k.keys === "c" ? Boolean(create) : true))
     .map((k): [string, string] => [k.keys, k.footer as string]);
 
   return (
@@ -454,7 +469,7 @@ export function App({
           <Text dimColor>⏎ create · esc cancel</Text>
         </Card>
       ) : (
-        current && <Detail row={current} />
+        current && <Detail row={current} news={news} />
       )}
       <KeyBar keys={footer} />
       {message && (
@@ -554,6 +569,11 @@ function TaskLine({ row, selected, inView }: { row: TaskRow; selected: boolean; 
         </Box>
         {/* the badge never shrinks or wraps; the title gives way */}
         <Box flexShrink={0} marginLeft={1} marginRight={1}>
+          {row.unseen > 0 && !inactive && (
+            <Text color={selected ? fg : "cyan"} bold>
+              •{" "}
+            </Text>
+          )}
           {row.verdict === "contradicted" && !inactive && (
             <Text color={selected ? fg : "red"} bold>
               ✗{" "}
@@ -575,10 +595,13 @@ function TaskLine({ row, selected, inView }: { row: TaskRow; selected: boolean; 
   );
 }
 
+/** Most recent news lines shown in the detail card. */
+const NEWS_LINES = 3;
+
 const ago = (iso: string) => formatDuration(iso, new Date().toISOString());
 
 /** Facts about the selected task. */
-function Detail({ row }: { row: TaskRow }) {
+function Detail({ row, news }: { row: TaskRow; news: HistoryEntry[] }) {
   const b = badge(row.status, row.task.lifecycle);
   const state = row.status
     ? `${b.text}${row.statusSince ? ` for ${ago(row.statusSince)}` : ""}${row.since ? ` · up ${ago(row.since)}` : ""}`
@@ -619,6 +642,17 @@ function Detail({ row }: { row: TaskRow }) {
           ↩ {row.unreadHandoffs} subtask result{row.unreadHandoffs === 1 ? "" : "s"} waiting
         </Text>
       )}
+      {row.unseen > 0 && (
+        <Text color="cyan" bold wrap="truncate">
+          • {row.unseen} new since you looked
+        </Text>
+      )}
+      {news.slice(-NEWS_LINES).map((e) => (
+        <Text key={`${e.at}${e.kind}${e.taskId}${e.text}`} wrap="truncate">
+          <Text color={KIND_COLOR[e.kind]}>{HISTORY_SYMBOL[e.kind]}</Text>
+          {e.depth ? <Text dimColor> #{e.taskId}</Text> : null} {e.text}
+        </Text>
+      ))}
     </Card>
   );
 }

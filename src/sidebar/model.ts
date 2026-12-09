@@ -9,6 +9,7 @@ import {
   statusBadge,
   type Task,
   type TaskLifecycle,
+  unseenCounts,
 } from "../core";
 import { parseJsonArray } from "../core/sql";
 import type { Verdict } from "../core/verify";
@@ -44,6 +45,8 @@ export interface TaskRow {
   verdict: Verdict | null;
   /** Child handoffs the task's agent hasn't received yet. */
   unreadHandoffs: number;
+  /** Events (checkpoints, handoffs, ended sessions…) since the user last looked. */
+  unseen: number;
 }
 export type Row = GoalRow | TaskRow;
 
@@ -112,6 +115,7 @@ export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
     children.set(t.parentTaskId, list);
   }
 
+  const unseen = unseenCounts(db);
   const ids = new Set(tasks.map((t) => t.id));
   const rows: Row[] = [];
   const add = (t: Task, depth: number, lead: string, last: boolean) => {
@@ -133,6 +137,7 @@ export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
       checkpointAt: cp?.at ?? null,
       verdict: cp?.verdict ?? null,
       unreadHandoffs: unread.get(t.id) ?? 0,
+      unseen: unseen.get(t.id) ?? 0,
     });
     const kids = children.get(t.id) ?? [];
     const childLead = depth === 0 ? "" : `${lead}${last ? "   " : "│  "}`;
@@ -155,6 +160,34 @@ export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
     }
   }
   return rows;
+}
+
+export type InboxReason = "needs-you" | "checks-fail" | "news";
+export interface InboxItem {
+  row: TaskRow;
+  reason: InboxReason;
+}
+
+/**
+ * Everything that wants the user, in the order to deal with it: agents waiting on you
+ * (longest first), then checkpoints whose claims didn't hold, then tasks with news since
+ * you last looked (most news first). Open tasks only; each task appears once.
+ */
+export function inboxQueue(rows: Row[]): InboxItem[] {
+  const open = rows.filter((r): r is TaskRow => r.kind === "task" && r.task.lifecycle === "open");
+  const waiting = open
+    .filter((r) => r.status === "waiting")
+    .sort((a, b) => (a.statusSince ?? "").localeCompare(b.statusSince ?? ""));
+  const rest = open.filter((r) => r.status !== "waiting");
+  const failing = rest.filter((r) => r.verdict === "contradicted");
+  const news = rest
+    .filter((r) => r.verdict !== "contradicted" && r.unseen > 0)
+    .sort((a, b) => b.unseen - a.unseen);
+  return [
+    ...waiting.map((row) => ({ row, reason: "needs-you" as const })),
+    ...failing.map((row) => ({ row, reason: "checks-fail" as const })),
+    ...news.map((row) => ({ row, reason: "news" as const })),
+  ];
 }
 
 /**

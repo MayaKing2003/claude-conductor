@@ -18,6 +18,10 @@ session, and every new agent picks up from it.
 - **Agents delegate, results come back on their own.** An agent can hand a subtask to a
   child agent in its own branch and worktree; the child's result arrives in the parent's
   next prompt, with nothing copied by hand.
+- **Coming back takes one glance.** tam remembers when you last looked at each task;
+  `tam open` and the sidebar show what happened since (checkpoints, results from
+  subtasks, ended sessions), and `tam inbox` puts everything waiting on you in order.
+  With more than 5 agents running (`TAM_AGENT_LIMIT`), `tam open` suggests reviewing first.
 - **One glance tells you who needs you.** A tmux sidebar lists every task with its live
   status (working, idle, **needs you** on a permission prompt) and what it will do next.
   Enter brings that agent into view.
@@ -65,7 +69,8 @@ creates a sandbox repo).
 | `tam` (or `tam ui`) | Open the workspace: task sidebar on the left, the selected agent on the right |
 | `tam new <title> [-i text] [-p parent] [-g goal]` | Create a task (`-p` makes it a subtask; `-g` only needed with several goals) |
 | `tam list [--all]` | Open tasks and what their agents are doing (`--all`: closed and archived too) |
-| `tam open <task> [--fresh] [--background]` | Bring its agent into view. No agent running? Continues the last conversation, or starts from the saved brief. `--fresh`: new conversation from the brief. `--background`: don't switch the view |
+| `tam inbox` | What wants you, in order: agents waiting on you, failed checks, news since you last looked |
+| `tam open <task> [--fresh] [--background]` | Prints what happened since you last looked, then brings its agent into view. No agent running? Continues the last conversation, or starts from the saved brief. `--fresh`: new conversation from the brief. `--background`: don't switch the view |
 | `tam show <task>` | One task's details |
 | `tam history <task>` | Timeline of the task and its subtasks: sessions (running and ended), checkpoints, handoffs |
 | `tam verify <task>` | Re-run the last checkpoint's test commands in the task's checkout (`--dry-run` lists them); exits 1 if a claim fails |
@@ -81,8 +86,10 @@ creates a sandbox repo).
 | `tam task archive\|reopen\|delete <id> [--force]` | Lifecycle (refuses while an agent is running unless forced; `delete` erases history) |
 | `tam sessions [--all] [--task <id>]` | Agent sessions: running, or with `--all` ended ones too |
 
-In the sidebar, `n` walks the tasks waiting on you, longest wait first, and the
-header shows how long the oldest has waited. A terminal bell rings when another task
+In the sidebar, `n` walks your inbox: tasks waiting on you (longest wait first), then
+checkpoints whose checks failed, then tasks with news. A cyan • marks a task with news
+since you last looked (opened it, or watched its agent); select it and the detail card
+lists what happened. The header shows how long the oldest wait has been. A terminal bell rings when another task
 starts needing you (tmux flags the window; `TAM_BELL=0` turns it off). `/` filters,
 `c`/`C` create a task or subtask in place, `h` shows history, `?` lists every key.
 

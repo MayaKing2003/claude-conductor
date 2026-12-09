@@ -2,6 +2,8 @@
 import type { Command } from "commander";
 import {
   agentTime,
+  type CatchUp,
+  catchUp,
   commandsToVerify,
   type Db,
   endSession,
@@ -19,6 +21,7 @@ import {
   listSessions,
   livePaneIds,
   mainRepoRoot,
+  markViewed,
   openTask,
   type RecordHit,
   removeLaunchConfig,
@@ -33,6 +36,7 @@ import {
   type Verification,
   verifyTask,
 } from "../core";
+import { type InboxItem, inboxQueue, loadRows } from "../sidebar/model";
 import { action, EVERYDAY, MORE, parseId } from "./output";
 import { bold, colorFor, dim } from "./style";
 
@@ -101,10 +105,42 @@ interface OpenOutcome {
   resumed: boolean;
   /** The agent was brought into view. */
   shown: boolean;
+  /** What happened since you last looked (shown before the agent comes into view). */
+  news: CatchUp;
+  /** Set when more agents are running than one person can usually review. */
+  warning?: string;
+}
+
+/** Past this many running agents, `tam open` suggests reviewing first (TAM_AGENT_LIMIT). */
+export function agentLimit(): number {
+  const n = Number.parseInt(process.env.TAM_AGENT_LIMIT ?? "", 10);
+  return Number.isFinite(n) && n > 0 ? n : 5;
+}
+
+function withNews(
+  db: Db,
+  taskId: number,
+  shown: boolean,
+  r: Omit<OpenOutcome, "news" | "warning">,
+): OpenOutcome {
+  const news = catchUp(db, taskId);
+  if (shown) markViewed(db, taskId);
+  const running = listSessions(db, { live: true }).length;
+  const warning =
+    r.launched && running > agentLimit()
+      ? `${running} agents are running; most people can keep up with ${agentLimit()} at most. \`tam inbox\` shows what's waiting on you.`
+      : undefined;
+  return { ...r, news, ...(warning ? { warning } : {}) };
 }
 
 /** `tam open`: show the task's agent, starting one (continuing its last conversation) if needed. */
 function openCommand(db: Db, taskId: number, opts: OpenOpts): OpenOutcome {
+  const news = catchUp(db, taskId); // before anything new happens
+  const r = openOnly(db, taskId, opts);
+  return { ...withNews(db, taskId, r.shown, r), news };
+}
+
+function openOnly(db: Db, taskId: number, opts: OpenOpts): Omit<OpenOutcome, "news" | "warning"> {
   const ctx = { root: mainRepoRoot(process.cwd()), dbPath: resolveDbPath() };
   if (opts.background) {
     let live = getActiveSession(db, taskId);
@@ -127,6 +163,12 @@ function openCommand(db: Db, taskId: number, opts: OpenOpts): OpenOutcome {
 }
 
 function openText(r: OpenOutcome): string {
+  return [formatCatchUp(r.news), openLine(r), r.warning ? colorFor.yellow(r.warning) : ""]
+    .filter(Boolean)
+    .join("\n");
+}
+
+function openLine(r: OpenOutcome): string {
   const id = r.session.taskId;
   const where = r.shown ? "" : ` in the background; \`tam open ${id}\` to watch it`;
   if (!r.launched) return `#${id} already has an agent running${r.shown ? "; showing it" : where}`;
@@ -246,6 +288,25 @@ export function registerSessionCommands(program: Command): void {
     );
 
   program
+    .command("inbox")
+    .helpGroup(EVERYDAY)
+    .description(
+      "What wants you, in order: agents waiting on you, failed checks, then news since you last looked",
+    )
+    .action(
+      action(
+        ({ db }) => ({
+          items: inboxQueue(loadRows(db)).map((i) => ({
+            ...inboxJson(i),
+            latest:
+              i.reason === "news" ? (catchUp(db, i.row.task.id).entries.at(-1) ?? null) : null,
+          })),
+        }),
+        (r) => formatInbox(r.items),
+      ),
+    );
+
+  program
     .command("verify <task>")
     .helpGroup(EVERYDAY)
     .description(
@@ -347,4 +408,54 @@ export function formatVerification(v: Verification): string {
       : colorFor.red("✗ contradicted: something the checkpoint says passed doesn't pass now"),
   );
   return lines.join("\n");
+}
+
+/** "Since you last looked (2h ago):" and the news, or nothing when there's none. */
+export function formatCatchUp(c: CatchUp, now = new Date().toISOString()): string {
+  if (c.entries.length === 0) return "";
+  const when = c.viewedAt
+    ? `since you last looked (${formatDuration(c.viewedAt, now)} ago)`
+    : "since it was created";
+  const lines = c.entries
+    .slice(-12)
+    .map(
+      (e) =>
+        `  ${colorFor[KIND_COLOR[e.kind]](HISTORY_SYMBOL[e.kind])} ${dim(shortTime(e.at))} ${e.depth ? dim(`#${e.taskId} `) : ""}${e.text}`,
+    );
+  const more =
+    c.entries.length > 12
+      ? [dim(`  … ${c.entries.length - 12} earlier (tam history ${c.taskId})`)]
+      : [];
+  return [bold(`#${c.taskId}: ${c.entries.length} new ${when}`), ...more, ...lines].join("\n");
+}
+
+function inboxJson(i: InboxItem) {
+  return {
+    taskId: i.row.task.id,
+    title: i.row.task.title,
+    reason: i.reason,
+    waitingSince: i.reason === "needs-you" ? i.row.statusSince : null,
+    unseen: i.row.unseen,
+  };
+}
+
+export function formatInbox(
+  items: (ReturnType<typeof inboxJson> & { latest: HistoryEntry | null })[],
+  now = new Date().toISOString(),
+): string {
+  if (items.length === 0) return "Nothing needs you. Inbox zero.";
+  return items
+    .map((i) => {
+      const head = `#${i.taskId} ${i.title}`;
+      if (i.reason === "needs-you") {
+        const wait = i.waitingSince ? ` for ${formatDuration(i.waitingSince, now)}` : "";
+        return `${colorFor.red("!")} ${bold(head)}  ${colorFor.red(`needs you${wait}`)}  ${dim(`tam open ${i.taskId}`)}`;
+      }
+      if (i.reason === "checks-fail") {
+        return `${colorFor.red("✗")} ${bold(head)}  ${colorFor.red("checks fail")}  ${dim(`tam verify ${i.taskId}`)}`;
+      }
+      const latest = i.latest ? `\n    ${dim(`latest: ${i.latest.text}`)}` : "";
+      return `${colorFor.cyan("•")} ${bold(head)}  ${colorFor.cyan(`${i.unseen} new`)}  ${dim(`tam open ${i.taskId}`)}${latest}`;
+    })
+    .join("\n");
 }

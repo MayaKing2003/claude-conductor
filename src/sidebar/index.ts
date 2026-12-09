@@ -3,11 +3,13 @@ import { basename } from "node:path";
 import { render } from "ink";
 import { createElement } from "react";
 import {
+  catchUp,
   createTask,
   ensureWorkspace,
   getTaskHistory,
   historyEntries,
   mainRepoRoot,
+  markViewed,
   openDb,
   openTask,
   paneInView,
@@ -50,16 +52,26 @@ export async function runSidebar(): Promise<void> {
   };
   const load = (filter: RowFilter) => {
     if (Date.now() - lastTmuxCheck > TMUX_CHECK_MS) checkTmux();
+    const loaded = rows.load(filter);
+    // You're watching this agent, so whatever it just did isn't news to you.
+    const watched = viewing
+      ? loaded.find((r) => r.kind === "task" && r.sessionId === viewing && r.unseen > 0)
+      : undefined;
+    if (watched?.kind !== "task") return loaded;
+    markViewed(db, watched.task.id);
+    rows.invalidate();
     return rows.load(filter);
   };
   const inView = () => viewing;
   const open = (taskId: number) => {
     rows.invalidate();
     openTask(db, taskId, { root, dbPath, start: "resume" });
+    markViewed(db, taskId);
     checkTmux(); // the pane in view just changed
   };
 
   const history = (taskId: number) => historyEntries(getTaskHistory(db, taskId));
+  const catchUpFor = (taskId: number) => catchUp(db, taskId).entries;
 
   const create = (input: CreateInput) => {
     const task = createTask(db, input);
@@ -69,7 +81,16 @@ export async function runSidebar(): Promise<void> {
   // BEL makes tmux flag the window (and many terminals notify). TAM_BELL=0 turns it off.
   const bell = process.env.TAM_BELL === "0" ? undefined : () => process.stdout.write("\x07");
 
-  const props = { title: `tam · ${basename(root)}`, load, inView, open, history, create, bell };
+  const props = {
+    title: `tam · ${basename(root)}`,
+    load,
+    inView,
+    open,
+    history,
+    catchUp: catchUpFor,
+    create,
+    bell,
+  };
   let epoch = 0;
   // One row short of the pane: a frame as tall as the terminal makes Ink clear the screen
   // on every repaint (flicker).

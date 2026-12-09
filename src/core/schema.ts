@@ -179,4 +179,12 @@ export const MIGRATIONS: readonly string[] = [
   CREATE INDEX verifications_checkpoint ON verifications(checkpoint_id);
   CREATE INDEX verifications_task ON verifications(task_id, ran_at);
   `,
+  // 6: when the user last looked at each task, for "since you last looked"
+  `
+  CREATE TABLE task_views (
+    task_id   INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+    viewed_at TEXT NOT NULL
+  );
+  INSERT INTO task_views (task_id, viewed_at) SELECT id, ${now} FROM tasks;
+  `,
 ];

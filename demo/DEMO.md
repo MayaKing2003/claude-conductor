@@ -49,6 +49,8 @@ Working in the alpha:
   when a session ends with unsaved work; `tam why` search over every task's record
 - `tam verify`: re-runs a checkpoint's recorded test commands; contradicted claims
   show in the sidebar and the next brief
+- "Since you last looked": news markers in the sidebar, a catch-up in `tam open`, and
+  `tam inbox`
 
 Placeholders / not yet built:
 - `tam done` doesn't yet require a recent checkpoint

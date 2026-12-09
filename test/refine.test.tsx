@@ -190,6 +190,7 @@ describe("sidebar navigation", () => {
       statusSince: null,
       checkpointAt: null,
       verdict: null,
+      unseen: 0,
       unreadHandoffs: 0,
       ...extra,
     }) as unknown as Row;
@@ -282,7 +283,7 @@ describe("sidebar navigation", () => {
     await keys(stdin, "?");
     const f = lastFrame() ?? "";
     for (const k of ["⏎", "n", "/", "c", "C", "h", "a", "g G", "?"]) expect(f).toContain(k);
-    expect(f).toContain("next needing you (oldest)");
+    expect(f).toContain("next: needs you, then news");
     // every help line fits the 38-column sidebar on one line
     for (const k of KEYMAP) expect(k.keys.length <= 7 && k.help.length <= 26).toBe(true);
     await keys(stdin, "x");
