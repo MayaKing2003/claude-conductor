@@ -284,6 +284,7 @@ describe("tam sidebar in tmux (end to end)", () => {
       "TAM_AGENT_CMD",
       `FAKE_OUT=/dev/null ${shQuote(process.execPath)} ${shQuote(FAKE)}`,
     );
+    tmux("set-option", "-g", "remain-on-exit", "on"); // keep a crashed sidebar's output
     expect(runTam(repo.dir, ["ui", "--no-attach"], env).code).toBe(0);
     const name = workspaceName(repo.dir);
     const sidebar = tmux(
@@ -298,7 +299,15 @@ describe("tam sidebar in tmux (end to end)", () => {
     const screen = () => tmux("capture-pane", "-p", "-t", sidebar);
     const until = async (pred: () => boolean, what: string) => {
       for (let i = 0; i < 100 && !pred(); i++) await new Promise((r) => setTimeout(r, 100));
-      if (!pred()) throw new Error(`timed out waiting for ${what}:\n${screen()}`);
+      if (!pred()) {
+        const panes = tmux(
+          "list-panes",
+          "-a",
+          "-F",
+          "#{pane_id} dead=#{pane_dead} status=#{pane_dead_status} cmd=#{pane_current_command} #{pane_width}x#{pane_height}",
+        );
+        throw new Error(`timed out waiting for ${what}:\n${screen()}\n--- panes\n${panes}`);
+      }
     };
 
     await until(() => screen().includes("#1 Login page"), "task row");
