@@ -37,9 +37,12 @@ that flow exists, so the subtask builds and checks its part. Keep the rest yours
 Small or tightly connected tasks are faster done in order here.
 
 While subtasks run, Baton keeps everyone's writes apart:
-- A write can be refused with a reason ("being changed by #7", "your writes are
-  paused"). That is Baton's turn-taking, not an error. Work on other code, or finish what
-  you can and end your turn; Baton tells you when you can go on.
+- Each edit claims the top-level function, class or constant it falls in (or the import
+  block) until your work lands. Rewriting a whole existing file, or an edit spanning two
+  of them, claims the whole file, so prefer small Edits inside one declaration.
+- A write can be refused with a reason ("#7 is changing parse in src/x.ts", "your writes
+  are paused"). That is Baton's turn-taking, not an error. Work on other code, or finish
+  what you can and end your turn; Baton tells you when you can go on.
 - Never get around a refusal by writing the file another way (shell, scripts).
 - When told it's your turn, the landed work is already merged into your branch: re-read
   the files you're about to change before editing them.

@@ -8,6 +8,7 @@ export * from "./agents";
 export * from "./brief";
 export * from "./chains";
 export * from "./checkpoints";
+export * from "./chunks";
 export { type Db, migrate, openDb, openRepoDb, resolveDbPath } from "./db";
 export * from "./delegate";
 export * from "./drift";

@@ -1,14 +1,16 @@
-// Write leases: subtasks never change the same file at once, and a parent doesn't write
-// while its subtasks' work is unmerged.
+// Write leases: subtasks never change the same part of a file at once, and a parent
+// doesn't write while its subtasks' work is unmerged.
 //
-// A subtask's first write to a file (PreToolUse on Edit/Write/MultiEdit/NotebookEdit)
-// queues a lease on it; the oldest unreleased lease on a file is the one that may write.
+// A subtask's first write to a chunk of a file (PreToolUse on Edit/Write/MultiEdit/
+// NotebookEdit; chunks in chunks.ts) queues a lease on it. A lease may write once no other
+// task holds a conflicting one or asked for one earlier: first come, first served.
 // Leases last until the subtask's work lands in its parent (or it closes, hands back
 // without finishing, or `baton unlock`), so the next writer starts from merged code.
 // While any of a task's subtasks holds or waits for a lease, the task's own writes are
 // denied. Denied agents are remembered in write_waits and woken when the way is clear.
 import { execFileSync } from "node:child_process";
 import { isAbsolute, relative, resolve } from "node:path";
+import { chunksConflict, WHOLE_FILE } from "./chunks";
 import type { Db } from "./db";
 import { git } from "./git";
 import { getActiveSession } from "./sessions";
@@ -24,6 +26,8 @@ export interface Lease {
   id: number;
   taskId: number;
   path: string;
+  /** `decl:<name>`, `imports`, or `*` (the whole file). */
+  chunk: string;
   requestedAt: string;
   grantedAt: string | null;
   releasedAt: string | null;
@@ -33,6 +37,7 @@ interface LeaseRow {
   id: number;
   task_id: number;
   path: string;
+  chunk: string;
   requested_at: string;
   granted_at: string | null;
   released_at: string | null;
@@ -42,6 +47,7 @@ const toLease = (r: LeaseRow): Lease => ({
   id: r.id,
   taskId: r.task_id,
   path: r.path,
+  chunk: r.chunk,
   requestedAt: r.requested_at,
   grantedAt: r.granted_at,
   releasedAt: r.released_at,
@@ -106,9 +112,9 @@ function writingChildren(db: Db, taskId: number): { task: Task; paths: string[] 
        WHERE t.parent_task_id = ? AND l.released_at IS NULL ORDER BY l.id`,
     )
     .all(taskId) as { task_id: number; path: string }[];
-  const byTask = new Map<number, string[]>();
-  for (const r of rows) byTask.set(r.task_id, [...(byTask.get(r.task_id) ?? []), r.path]);
-  return [...byTask].map(([id, paths]) => ({ task: getTask(db, id), paths }));
+  const byTask = new Map<number, Set<string>>();
+  for (const r of rows) byTask.set(r.task_id, (byTask.get(r.task_id) ?? new Set()).add(r.path));
+  return [...byTask].map(([id, paths]) => ({ task: getTask(db, id), paths: [...paths] }));
 }
 
 const fileList = (paths: string[]) =>
@@ -125,8 +131,36 @@ function setWait(db: Db, taskId: number, label: string): void {
   ).run(taskId, label);
 }
 
-/** What stops `task` from writing `path` right now, without changing anything. */
-function blocker(db: Db, task: Task, path?: string): { reason: string; label: string } | undefined {
+/** "foo in src/x.ts", "the imports of src/x.ts", or "src/x.ts". */
+export function chunkLabel(path: string, chunk: string): string {
+  if (chunk === WHOLE_FILE) return path;
+  if (chunk === "imports") return `the imports of ${path}`;
+  return `${chunk.replace(/^decl:/, "")} in ${path}`;
+}
+
+/**
+ * The other task's lease that `lease` must wait for, if any: a conflicting lease that is
+ * granted, or was asked for earlier. Two exceptions keep tasks from waiting on each other
+ * forever: an earlier request that itself waits for one of our granted leases doesn't
+ * count, and when two tasks each hold part of the file and want the other's, the older
+ * request goes first (the landing merge sorts out the rest).
+ */
+function leaseBlocker(db: Db, lease: Lease): Lease | undefined {
+  const line = activeLeases(db, { path: lease.path });
+  const mine = line.filter((l) => l.taskId === lease.taskId && l.grantedAt !== null);
+  const waitsForMine = (l: Lease) =>
+    l.grantedAt === null && mine.some((m) => chunksConflict(m.chunk, l.chunk));
+  return line.find((other) => {
+    if (other.taskId === lease.taskId || !chunksConflict(other.chunk, lease.chunk)) return false;
+    if (other.grantedAt === null) return other.id < lease.id && !waitsForMine(other);
+    // granted: a deadlock if the holder waits for us; the older request wins
+    const theirWait = line.find((l) => l.taskId === other.taskId && waitsForMine(l));
+    return !(theirWait && lease.id < theirWait.id);
+  });
+}
+
+/** What stops `task` from writing (`lease`, if given) right now, without changing anything. */
+function blocker(db: Db, task: Task, lease?: Lease): { reason: string; label: string } | undefined {
   const kids = writingChildren(db, task.id);
   if (kids.length) {
     const who = kids.map((k) => `#${k.task.id} ("${k.task.title}")`).join(", ");
@@ -136,41 +170,60 @@ function blocker(db: Db, task: Task, path?: string): { reason: string; label: st
       reason: `[baton] Your writes are paused: your subtask ${who} is changing ${fileList(kids.flatMap((k) => k.paths))}. You can keep reading, planning, and talking with the user. When its work is merged into your checkout, Baton tells you and you can write again (starting from the merged code).`,
     };
   }
-  if (path === undefined || task.parentTaskId === null || !task.worktreePath) return undefined;
-  const line = activeLeases(db, { path });
-  const first = line[0];
-  if (!first || first.taskId === task.id) return undefined;
+  if (!lease || task.parentTaskId === null || !task.worktreePath) return undefined;
+  const first = leaseBlocker(db, lease);
+  if (!first) return undefined;
   const holder = getTask(db, first.taskId);
-  const place = line.findIndex((l) => l.taskId === task.id);
+  const what = chunkLabel(lease.path, lease.chunk);
+  const theirs = chunkLabel(first.path, first.chunk);
+  const ahead = activeLeases(db, { path: lease.path }).filter(
+    (l) => l.taskId !== task.id && l.id < lease.id && chunksConflict(l.chunk, lease.chunk),
+  ).length;
   return {
-    label: `waiting for ${path} (#${holder.id})`,
-    reason: `[baton] ${path} is being changed by #${holder.id} ("${holder.title}") until its work lands.${place > 0 ? ` You are number ${place} in line for it.` : ""} Work on other files meanwhile, or finish what you can and end your turn. Baton tells you when it's your turn, with #${holder.id}'s changes merged into your branch.`,
+    label: `waiting for ${what} (#${holder.id})`,
+    reason: `[baton] You can't change ${what} yet: #${holder.id} ("${holder.title}") ${first.grantedAt ? "is changing" : "asked first for"} ${theirs} until its work lands.${ahead > 1 ? ` ${ahead} tasks are ahead of you.` : ""} Work on other code meanwhile (other functions in this file are fine if they're free), or finish what you can and end your turn. Baton tells you when it's your turn, with #${holder.id}'s changes merged into your branch.`,
   };
 }
 
 /**
- * PreToolUse: may `task` write `path`? Queues (and grants) the task's lease on it when it
- * is a subtask. One immediate transaction, so two writers never both get the file.
+ * PreToolUse: may `task` write `chunk` of `path`? Queues (and grants) the task's lease on
+ * it when it is a subtask. One immediate transaction, so two writers never both get it.
  */
-export function checkWrite(db: Db, taskId: number, path: string): WriteDecision {
+export function checkWrite(
+  db: Db,
+  taskId: number,
+  path: string,
+  chunk: string = WHOLE_FILE,
+): WriteDecision {
   return db
     .transaction((): WriteDecision => {
       const task = getTask(db, taskId);
       const isChild = task.parentTaskId !== null && task.worktreePath !== null;
-      if (isChild && activeLeases(db, { taskId, path }).length === 0) {
-        db.prepare("INSERT INTO leases (task_id, path) VALUES (?, ?)").run(taskId, path);
+      if (!isChild) {
+        const b = blocker(db, task);
+        if (!b) return { allow: true };
+        setWait(db, taskId, b.label);
+        return { allow: false, ...b };
       }
-      const b = blocker(db, task, path);
+      const held = activeLeases(db, { taskId, path });
+      // holding the whole file covers every chunk of it
+      if (held.some((l) => l.chunk === WHOLE_FILE && l.grantedAt !== null)) return { allow: true };
+      if (!held.some((l) => l.chunk === chunk)) {
+        db.prepare("INSERT INTO leases (task_id, path, chunk) VALUES (?, ?, ?)").run(
+          taskId,
+          path,
+          chunk,
+        );
+      }
+      const lease = activeLeases(db, { taskId, path }).find((l) => l.chunk === chunk) as Lease;
+      const b = blocker(db, task, lease);
       if (b) {
         setWait(db, taskId, b.label);
         return { allow: false, ...b };
       }
-      if (isChild) {
-        db.prepare(
-          `UPDATE leases SET granted_at = ${NOW}
-           WHERE task_id = ? AND path = ? AND released_at IS NULL AND granted_at IS NULL`,
-        ).run(taskId, path);
-      }
+      db.prepare(`UPDATE leases SET granted_at = ${NOW} WHERE id = ? AND granted_at IS NULL`).run(
+        lease.id,
+      );
       return { allow: true };
     })
     .immediate();
@@ -178,7 +231,7 @@ export function checkWrite(db: Db, taskId: number, path: string): WriteDecision 
 
 /** Release the task's leases. Returns the files freed. */
 export function releaseLeases(db: Db, taskId: number): string[] {
-  const freed = activeLeases(db, { taskId }).map((l) => l.path);
+  const freed = [...new Set(activeLeases(db, { taskId }).map((l) => l.path))];
   db.prepare(
     `UPDATE leases SET released_at = ${NOW} WHERE task_id = ? AND released_at IS NULL`,
   ).run(taskId);
@@ -199,8 +252,8 @@ function unblocked(db: Db, taskId: number): boolean {
   const task = getTask(db, taskId);
   if (task.lifecycle !== "open") return true;
   if (blocker(db, task)) return false;
-  // a subtask waiting in line: every file it asked for must be its turn now
-  return activeLeases(db, { taskId }).every((l) => !blocker(db, task, l.path));
+  // a subtask waiting in line: every chunk it asked for must be its turn now
+  return activeLeases(db, { taskId }).every((l) => l.grantedAt !== null || !blocker(db, task, l));
 }
 
 export interface Wake {

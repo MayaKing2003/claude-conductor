@@ -513,7 +513,10 @@ export function registerTaskCommands(program: Command): void {
           const where = { cwd: process.cwd(), dbPath: resolveDbPath() };
           if (opts.auto) {
             const r = autoLand(db, taskId, where);
-            if (!r.result) return { notLanded: r.blockers };
+            if (!r.result)
+              return {
+                notLanded: r.sentBack ? [...r.blockers, "sent back to resolve"] : r.blockers,
+              };
             return r.result;
           }
           if (!opts.merge) return { preview: previewLanding(db, taskId, process.cwd()) };

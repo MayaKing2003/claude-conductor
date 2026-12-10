@@ -10,9 +10,12 @@
 // first Enter, like Claude just after startup), FAKE_OUTCOME (done|blocked), FAKE_OUTPUT,
 // FAKE_STEP_MS (time a step takes), FAKE_SKIP_FINISH=1 (never call finish_step).
 // A prompt asking for submit_handoff gets one (outcome completed).
-// Scripted work: "DO: EDIT <file> <text>; WAIT <ms>; HANDOFF" in a prompt (or in a delegated
-// task's instructions, read with get_task_context at kickoff). EDIT asks the PreToolUse hook
-// first; if denied, the rest waits until Baton says it can write again.
+// Scripted work: "DO: EDIT <file> <text>; REPLACE <file> <old> <new>; WAIT <ms>; HANDOFF"
+// in a prompt (or in a delegated task's instructions, read with get_task_context at
+// kickoff). EDIT appends a line, REPLACE edits text (one word each side); both ask the
+// PreToolUse hook first, and if denied, the rest waits until Baton says it can write again.
+// RAW is REPLACE without asking (a shell write). Told its landing conflicts, it merges the
+// named branch keeping its own side and hands back again.
 import { execFileSync, execSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -80,18 +83,34 @@ let pending = [];
 async function work(commands) {
   while (commands.length) {
     const [cmd, ...rest] = commands[0].trim().split(" ");
-    if (cmd === "EDIT") {
+    if (cmd === "EDIT" || cmd === "REPLACE" || cmd === "RAW") {
       const file = rest[0];
-      const out = hook("PreToolUse", {
-        tool_name: "Edit",
-        tool_input: { file_path: `${process.cwd()}/${file}`, old_string: "", new_string: "" },
-      });
+      const [oldText, newText] = cmd === "EDIT" ? ["", ""] : rest.slice(1, 3);
+      const out =
+        cmd === "RAW"
+          ? undefined
+          : hook("PreToolUse", {
+              tool_name: "Edit",
+              tool_input: {
+                file_path: `${process.cwd()}/${file}`,
+                old_string: oldText,
+                new_string: newText,
+              },
+            });
       if (out?.hookSpecificOutput?.permissionDecision === "deny") {
         log({ denied: file, reason: out.hookSpecificOutput.permissionDecisionReason });
         pending = commands;
         return;
       }
-      appendFileSync(file, `${rest.slice(1).join(" ")}\n`);
+      if (cmd !== "EDIT") {
+        const text = readFileSync(file, "utf8");
+        if (!text.includes(oldText)) {
+          log({ missing: oldText, file });
+          commands = commands.slice(1);
+          continue;
+        }
+        writeFileSync(file, text.replace(oldText, newText));
+      } else appendFileSync(file, `${rest.slice(1).join(" ")}\n`);
       execFileSync("git", ["add", "-A"]);
       execFileSync("git", [
         "-c",
@@ -132,6 +151,27 @@ async function handle(prompt, continued = false) {
     commands = script(JSON.parse(r.content[0].text).task.instructions ?? "");
   }
   if (!commands && /write again|your turn/.test(prompt) && pending.length) commands = pending;
+  const sentBack = /can't land yet[\s\S]*?Merge (\S+) into your branch/.exec(prompt);
+  if (sentBack) {
+    // resolve by keeping our side of each conflict, then hand back again
+    try {
+      execFileSync("git", [
+        "-c",
+        "user.email=f@f",
+        "-c",
+        "user.name=f",
+        "merge",
+        "--no-edit",
+        "-X",
+        "ours",
+        sentBack[1],
+      ]);
+      log({ resolved: sentBack[1] });
+      commands = ["HANDOFF"];
+    } catch (e) {
+      log({ error: `merge failed: ${e}` });
+    }
+  }
   if (commands) {
     await work(commands);
     const stop = hook("Stop", { last_assistant_message: "worked", stop_hook_active: false });

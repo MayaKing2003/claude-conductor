@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -67,11 +68,11 @@ describe("write leases", () => {
     const denyB = checkWrite(db, b(), "src/x.ts");
     expect(denyB.allow).toBe(false);
     if (!denyB.allow) {
-      expect(denyB.reason).toContain(`being changed by #${a()} ("Child a")`);
+      expect(denyB.reason).toContain(`#${a()} ("Child a") is changing src/x.ts`);
       expect(denyB.label).toBe(`waiting for src/x.ts (#${a()})`);
     }
     const denyC = checkWrite(db, c(), "src/x.ts");
-    expect(!denyC.allow && denyC.reason).toContain("number 2 in line");
+    expect(!denyC.allow && denyC.reason).toContain("2 tasks are ahead of you");
     expect(checkWrite(db, b(), "src/other.ts")).toEqual({ allow: true }); // other files are free
 
     releaseLeases(db, a());
@@ -79,6 +80,42 @@ describe("write leases", () => {
     expect(checkWrite(db, b(), "src/x.ts")).toEqual({ allow: true });
     releaseLeases(db, b());
     expect(checkWrite(db, c(), "src/x.ts")).toEqual({ allow: true });
+  });
+
+  it("lets subtasks change different chunks of one file at once, one per chunk", () => {
+    expect(checkWrite(db, a(), "src/x.ts", "decl:foo")).toEqual({ allow: true });
+    expect(checkWrite(db, b(), "src/x.ts", "decl:bar")).toEqual({ allow: true });
+    const d = checkWrite(db, c(), "src/x.ts", "decl:foo");
+    expect(d.allow).toBe(false);
+    if (!d.allow) {
+      expect(d.label).toBe(`waiting for foo in src/x.ts (#${a()})`);
+      expect(d.reason).toContain("other functions in this file are fine");
+    }
+    expect(checkWrite(db, c(), "src/x.ts", "imports")).toEqual({ allow: true });
+    // the whole file waits for every chunk, and chunks asked for later wait behind it
+    expect(checkWrite(db, a(), "src/y.ts", "decl:q")).toEqual({ allow: true });
+    expect(checkWrite(db, b(), "src/y.ts", "*").allow).toBe(false);
+    expect(checkWrite(db, c(), "src/y.ts", "decl:r").allow).toBe(false); // b asked first
+    releaseLeases(db, a());
+    expect(checkWrite(db, c(), "src/y.ts", "decl:r").allow).toBe(false);
+    expect(checkWrite(db, b(), "src/y.ts", "*")).toEqual({ allow: true });
+    expect(checkWrite(db, b(), "src/y.ts", "decl:z")).toEqual({ allow: true }); // covered by *
+    releaseLeases(db, b());
+    expect(checkWrite(db, c(), "src/y.ts", "decl:r")).toEqual({ allow: true });
+  });
+
+  it("never lets two subtasks wait on each other forever", () => {
+    // each holds a function and then wants the whole file: the older request goes first
+    checkWrite(db, a(), "src/x.ts", "decl:foo");
+    checkWrite(db, b(), "src/x.ts", "decl:bar");
+    expect(checkWrite(db, a(), "src/x.ts", "*").allow).toBe(false); // b holds bar
+    expect(checkWrite(db, b(), "src/x.ts", "*").allow).toBe(false); // a asked first
+    expect(checkWrite(db, a(), "src/x.ts", "*")).toEqual({ allow: true });
+
+    // an earlier request that waits for something we hold doesn't hold us up
+    checkWrite(db, a(), "src/w.ts", "decl:foo");
+    expect(checkWrite(db, b(), "src/w.ts", "*").allow).toBe(false);
+    expect(checkWrite(db, a(), "src/w.ts", "decl:bar")).toEqual({ allow: true });
   });
 
   it("pauses the parent's writes while a subtask holds or waits for a file", () => {
@@ -111,6 +148,29 @@ describe("write leases", () => {
     expect(wakeOnStop(db, parent)).toBeUndefined();
   });
 
+  it("the PreToolUse hook finds the chunk in the file the agent is editing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "baton-chunk-"));
+    try {
+      mkdirSync(join(dir, "src"));
+      writeFileSync(
+        join(dir, "src/x.ts"),
+        "export function foo() {\n  return 1;\n}\n\nexport function bar() {\n  return 2;\n}\n",
+      );
+      const sb = startSession(db, { taskId: b(), cwd: dir });
+      checkWrite(db, a(), "src/x.ts", "decl:foo");
+      const edit = (old: string) =>
+        handleHook(db, sb.id, "PreToolUse", {
+          tool_name: "Edit",
+          tool_input: { file_path: join(dir, "src/x.ts"), old_string: old, new_string: "x" },
+        });
+      expect(edit("return 2;")).toBeUndefined();
+      expect(activeLeases(db, { taskId: b() }).map((l) => l.chunk)).toEqual(["decl:bar"]);
+      expect(edit("return 1;")?.hookSpecificOutput?.permissionDecision).toBe("deny");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("the PreToolUse hook denies with a reason the agent reads", () => {
     const sb = startSession(db, { taskId: b(), cwd: "/wt/b" });
     checkWrite(db, a(), "src/x.ts");
@@ -122,7 +182,7 @@ describe("write leases", () => {
       hookEventName: "PreToolUse",
       permissionDecision: "deny",
     });
-    expect(out?.hookSpecificOutput?.permissionDecisionReason).toContain("being changed by");
+    expect(out?.hookSpecificOutput?.permissionDecisionReason).toContain("is changing src/x.ts");
     expect(
       handleHook(db, sb.id, "PreToolUse", {
         tool_name: "Read",
@@ -208,7 +268,8 @@ describe("safe parallel writes (end to end)", () => {
       await waitFor(() => events().some((e) => e.task === 1 && e.denied === "parent.txt"));
 
       // A lands, B gets A's change and its turn, lands; then the parent may write
-      await waitFor(() => existsSync(join(repo.dir, "parent.txt")), 90_000);
+      // the agent logs an edit after committing it, so wait for the log, not the file
+      await waitFor(() => events().some((e) => e.task === 1 && e.edited === "parent.txt"), 90_000);
       expect(readFileSync(join(repo.dir, "shared.txt"), "utf8")).toBe("from-a\nfrom-b\n");
       expect(readFileSync(join(repo.dir, "parent.txt"), "utf8")).toBe("from-parent\n");
       expect(activeLeases(db)).toEqual([]);
@@ -238,6 +299,134 @@ describe("safe parallel writes (end to end)", () => {
             waits: db.prepare("SELECT * FROM write_waits").all(),
             handoffs: db.prepare("SELECT child_task_id, outcome FROM handoffs").all(),
             tasks: db.prepare("SELECT id, lifecycle FROM tasks").all(),
+          },
+          null,
+          1,
+        ),
+      );
+      throw err;
+    } finally {
+      db.close();
+    }
+  }, 150_000);
+
+  it("subtasks edit different functions of one file at once; the same function waits", async () => {
+    const dbPath = join(repo.dir, ".git", "tam", "tam.db");
+    writeFileSync(
+      join(repo.dir, "app.ts"),
+      'function foo() {\n  const tag = "foo"\n  return tag.trim()\n}\n\nfunction bar() {\n  return "bar"\n}\n',
+    );
+    execFileSync("git", ["add", "app.ts"], { cwd: repo.dir });
+    execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "app"], {
+      cwd: repo.dir,
+    });
+    const db = openDb(dbPath);
+    try {
+      const delegate = (title: string, work: string) =>
+        delegateTask(db, {
+          parentTaskId: 1,
+          title,
+          instructions: `DO: ${work}`,
+          parentCwd: repo.dir,
+          dbPath,
+        }).childTaskId;
+      const a2 = delegate("Child A", 'REPLACE app.ts "foo" "foo-a"; WAIT 6000; HANDOFF');
+      await waitFor(() => events().some((e) => e.task === a2 && e.edited));
+      const b2 = delegate("Child B", 'REPLACE app.ts "bar" "bar-b"; HANDOFF');
+      const c2 = delegate("Child C", 'REPLACE app.ts tag.trim() tag.trim()+"-c"; HANDOFF');
+      await waitFor(() => events().some((e) => e.task === c2 && e.denied === "app.ts"));
+      // B edited bar while A still held foo
+      await waitFor(() => events().some((e) => e.task === b2 && e.edited));
+      expect(events().some((e) => e.task === a2 && e.handoff)).toBe(false);
+      expect(events().find((e) => e.task === c2 && e.denied)?.reason).toContain("foo in app.ts");
+
+      await waitFor(
+        () =>
+          (
+            db.prepare("SELECT COUNT(*) AS n FROM tasks WHERE lifecycle = 'closed'").get() as {
+              n: number;
+            }
+          ).n === 3,
+        90_000,
+      );
+      expect(readFileSync(join(repo.dir, "app.ts"), "utf8")).toBe(
+        'function foo() {\n  const tag = "foo-a"\n  return tag.trim()+"-c"\n}\n\nfunction bar() {\n  return "bar-b"\n}\n',
+      );
+      expect(activeLeases(db)).toEqual([]);
+      expect(events().filter((e) => e.missing)).toEqual([]);
+    } catch (err) {
+      console.log(
+        JSON.stringify(
+          {
+            events: events(),
+            leases: db.prepare("SELECT * FROM leases").all(),
+            waits: db.prepare("SELECT * FROM write_waits").all(),
+            tasks: db.prepare("SELECT id, lifecycle FROM tasks").all(),
+          },
+          null,
+          1,
+        ),
+      );
+      throw err;
+    } finally {
+      db.close();
+    }
+  }, 150_000);
+
+  it("a landing that conflicts goes back to the subtask, which merges and hands back again", async () => {
+    const dbPath = join(repo.dir, ".git", "tam", "tam.db");
+    writeFileSync(join(repo.dir, "app.ts"), 'function foo() {\n  return "foo"\n}\n');
+    execFileSync("git", ["add", "app.ts"], { cwd: repo.dir });
+    execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "app"], {
+      cwd: repo.dir,
+    });
+    const db = openDb(dbPath);
+    try {
+      const delegate = (title: string, work: string) =>
+        delegateTask(db, {
+          parentTaskId: 1,
+          title,
+          instructions: `DO: ${work}`,
+          parentCwd: repo.dir,
+          dbPath,
+        }).childTaskId;
+      // B changes the same line without a lease (as a shell command would), and hands back
+      // after A has landed
+      const b2 = delegate("Child B", 'RAW app.ts "foo" "foo-b"; WAIT 8000; HANDOFF');
+      await waitFor(() => events().some((e) => e.task === b2 && e.edited));
+      const a2 = delegate("Child A", 'REPLACE app.ts "foo" "foo-a"; HANDOFF');
+      await waitFor(
+        () =>
+          (
+            db.prepare("SELECT lifecycle FROM tasks WHERE id = ?").get(a2) as {
+              lifecycle: string;
+            }
+          ).lifecycle === "closed",
+      );
+      expect(events().some((e) => e.task === b2 && e.handoff)).toBe(false);
+      await waitFor(() => events().some((e) => e.task === b2 && e.resolved), 90_000);
+      await waitFor(
+        () =>
+          (
+            db.prepare("SELECT lifecycle FROM tasks WHERE id = ?").get(b2) as {
+              lifecycle: string;
+            }
+          ).lifecycle === "closed",
+        60_000,
+      );
+      expect(readFileSync(join(repo.dir, "app.ts"), "utf8")).toBe(
+        'function foo() {\n  return "foo-b"\n}\n',
+      );
+      expect(
+        db.prepare("SELECT COUNT(*) AS n FROM handoffs WHERE child_task_id = ?").get(b2),
+      ).toEqual({ n: 2 });
+    } catch (err) {
+      console.log(
+        JSON.stringify(
+          {
+            events: events(),
+            tasks: db.prepare("SELECT id, lifecycle FROM tasks").all(),
+            pings: db.prepare("SELECT * FROM pings").all(),
           },
           null,
           1,

@@ -8,10 +8,11 @@
 // "waiting" comes from PermissionRequest, which fires as the permission dialog opens
 // (~100ms). The Notification event also reports it, but only after several seconds.
 // TAM_HOOK_TRACE=<file> appends "<epoch ms> <event>" per hook, for latency measurements.
-import { appendFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { appendFileSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import {
   checkWrite,
+  chunkOf,
   type Db,
   endSession,
   findSession,
@@ -206,14 +207,21 @@ export function handleHook(
     }
   }
   if (event === "PreToolUse") {
-    // writes: subtasks take turns per file; a parent waits for its subtasks' work to land
+    // writes: subtasks take turns per chunk of a file; a parent waits for its subtasks' work to land
     const path = writeTarget(
       typeof input.tool_name === "string" ? input.tool_name : undefined,
       input.tool_input,
       session.cwd,
     );
     if (path) {
-      const d = checkWrite(db, session.taskId, path);
+      const tool = input.tool_name as string;
+      let text: string | undefined;
+      try {
+        text = readFileSync(resolve(session.cwd, path), "utf8");
+      } catch {
+        text = undefined; // a new file
+      }
+      const d = checkWrite(db, session.taskId, path, chunkOf(tool, input.tool_input, text));
       if (!d.allow) {
         return {
           hookSpecificOutput: {

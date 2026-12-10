@@ -187,13 +187,17 @@ own starter in `~/.config/baton/style.md` and new repos start from it.
 ### Subtasks and the parent never write over each other
 
 Each subtask works in its own git worktree, and Baton also orders the writes. A
-subtask's first edit of a file claims it until the subtask's work lands; another subtask
-that wants the same file is told who has it and its place in line, and gets its turn
-(with the first one's changes already merged into its branch) when that work lands.
+subtask's edit claims the part of the file it touches (a top-level function, class or
+constant, or the import block) until the subtask's work lands, so two subtasks can change
+different functions of one file at once and git merges them cleanly. Rewriting a whole
+file, or an edit Baton can't place, claims the whole file. Another subtask that wants a
+claimed part is told who has it, waits its turn in the order it asked, and gets it (with
+the first one's changes already merged into its branch) when that work lands.
 While any subtask holds or waits for a file, the parent can read, plan and talk but not
 write; it is told when the work is merged into its checkout. A subtask that hands back
 a completed result lands by itself once its turn ends, one landing at a time, in order;
-if the merge isn't clean it waits for `baton land` and you get pinged. `baton show`
+if the merge isn't clean, the subtask's agent is asked to merge, resolve and hand back
+again (with no agent running, it waits for `baton land` and you get pinged). `baton show`
 and the sidebar show who holds which files and who is waiting. This covers Claude's
 edit tools; a file changed from the shell is caught at landing (a warning) instead.
 

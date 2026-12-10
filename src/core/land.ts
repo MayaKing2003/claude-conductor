@@ -15,9 +15,9 @@ import { mainRepoRoot } from "./launch";
 import { unleasedConflicts, type Wake, wakeWaiting } from "./leases";
 import { sendPing } from "./notify";
 import { endSession, getActiveSession } from "./sessions";
-import { sleepSync } from "./steps";
+import { sleepSync, typeLine } from "./steps";
 import { getTask, setTaskLifecycle } from "./tasks";
-import { killPane } from "./tmux";
+import { killPane, livePaneIds } from "./tmux";
 import type { Handoff, Task } from "./types";
 import { latestVerification, type Verdict } from "./verify";
 
@@ -242,7 +242,26 @@ function lockIsStale(file: string): boolean {
 export interface AutoLandResult {
   landed: boolean;
   result?: LandResult;
+  /** Conflicts were sent back to the subtask's agent to resolve. */
+  sentBack?: boolean;
   blockers: string[];
+}
+
+/** Ask the subtask's idle agent to merge its parent's code and hand back again. */
+function sendBack(db: Db, preview: LandingPreview): boolean {
+  const session = getActiveSession(db, preview.child.id);
+  if (!session?.tmuxPane || session.status !== "idle" || !livePaneIds().has(session.tmuxPane))
+    return false;
+  const into = preview.into.branch ?? "your parent's branch";
+  try {
+    typeLine(
+      session.tmuxPane,
+      `[baton] Your work can't land yet: it conflicts with work that landed first in ${preview.conflicts.join(", ")}. Merge ${into} into your branch (git merge ${into}), resolve each conflict keeping both sides' intent, run the project's checks, commit, and call submit_handoff again.`,
+    );
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -267,6 +286,10 @@ export function autoLand(
       return { landed: false, blockers: [`#${childId} is ${child.lifecycle}`] };
     const preview = previewLanding(db, childId, opts.cwd, { allowLiveAgent: true });
     if (preview.blockers.length) {
+      // only conflicts in the way: the subtask merges and resolves, then hands back again
+      if (preview.conflicts.length && preview.blockers.length === 1 && sendBack(db, preview)) {
+        return { landed: false, sentBack: true, blockers: preview.blockers };
+      }
       try {
         sendPing(db, {
           kind: "needs-you",

@@ -278,4 +278,11 @@ export const MIGRATIONS: readonly string[] = [
     since   TEXT NOT NULL DEFAULT ${now}
   );
   `,
+  // 14: chunk leases: a lease covers one top-level block of a file (`decl:<name>`,
+  // `imports`) or the whole file (`*`), so subtasks can edit different parts at once
+  `
+  ALTER TABLE leases ADD COLUMN chunk TEXT NOT NULL DEFAULT '*';
+  DROP INDEX leases_active;
+  CREATE UNIQUE INDEX leases_active ON leases(task_id, path, chunk) WHERE released_at IS NULL;
+  `,
 ];
