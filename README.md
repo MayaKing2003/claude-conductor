@@ -90,6 +90,7 @@ creates a sandbox repo).
 | `baton chain <task> --after <ids>` | Make a task wait for others and start by itself when they finish (`--clear` to stop); `baton new --after` does the same at creation |
 | `baton inbox` | What wants you, in order: agents waiting on you, failed checks, news since you last looked |
 | `baton open <task> [--fresh] [--background]` | Prints what happened since you last looked, then brings its agent into view. No agent running? Continues the last conversation, or starts from the saved brief. `--fresh`: new conversation from the brief. `--background`: don't switch the view |
+| `baton step <task> <skill> [input]` | Run one skill on the task (step mode): types `/baton:<skill> input` into its agent when it's idle, or starts the agent with it |
 | `baton show <task>` | One task's details |
 | `baton history <task>` | Timeline of the task and its subtasks: sessions (running and ended), checkpoints, handoffs |
 | `baton verify <task>` | Re-run the last checkpoint's test commands in the task's checkout (`--dry-run` lists them); exits 1 if a claim fails |
@@ -106,6 +107,8 @@ creates a sandbox repo).
 | `baton goal new <title>` / `baton goal list` | Goals group tasks |
 | `baton task archive\|reopen\|delete <id> [--force]` | Lifecycle (refuses while an agent is running unless forced; `delete` erases history) |
 | `baton sessions [--all] [--task <id>]` | Agent sessions: running, or with `--all` ended ones too |
+| `baton skills` / `show` / `new` / `edit` / `rm` / `restore` | The skills agents run: bundled plan, write, debug, test, and your own in `~/.config/baton/skills` |
+| `baton steps <task>` | The skill steps run on a task, with each one's result |
 
 In the sidebar, `n` walks your inbox: tasks waiting on you (longest wait first), then
 checkpoints whose checks failed, then tasks with news. A cyan • marks a task with news
@@ -123,6 +126,7 @@ Moving around:
 | `⏎` | sidebar | open / continue the task's agent |
 | `tab` or `→` | sidebar | jump to the agent pane |
 | `ctrl+q` | agent pane | jump back to the sidebar (works even when the agent ignores Esc) |
+| `s` | sidebar | run a skill on the task (pick by number) |
 | `x` | sidebar | stop the task's agent (asks y/n; ⏎ restarts it) |
 | `esc` | anywhere | cancel · clear the filter · back |
 | `↑↓` `j k` `ctrl+n/p` | sidebar | move; `pgup`/`pgdn` page; `g G` / `home end` first/last |
@@ -147,7 +151,17 @@ Older names still work: `baton start`, `switch`, `resume`, `task add`, `goal add
 Every command takes `--json`; errors are `{error: {code, message, hint}}` with exit code 1.
 
 Tools the agent gets over MCP: `get_task_context`, `save_checkpoint`, `delegate_task`,
-`submit_handoff`, `search_record` (the same search as `baton why`).
+`submit_handoff`, `list_handoffs`, `search_record` (the same search as `baton why`), and
+`finish_step` (a skill reports its result).
+
+### Skills, one step at a time
+
+Baton ships four skills, `plan`, `write`, `debug` and `test`, and every Claude session it
+starts can run them as `/baton:plan`, `/baton:write`, and so on. Type one yourself in the
+agent, press `s` in the sidebar, or run `baton step <task> <skill>` from a shell; all three
+are recorded, and `baton steps <task>` (or the task's card) shows what each step produced.
+Other agents get the same skill as a plain instruction to read its SKILL.md. Change a
+skill with `baton skills edit <name>`, add your own with `baton skills new <name>`.
 
 ## How it works
 

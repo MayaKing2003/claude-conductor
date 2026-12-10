@@ -2,6 +2,7 @@
 import {
   type Badge,
   type Db,
+  latestSteps,
   listGoals,
   listSessions,
   listTasks,
@@ -13,6 +14,7 @@ import {
   unseenCounts,
 } from "../core";
 import { parseJsonArray } from "../core/sql";
+import type { Step } from "../core/steps";
 import type { Verdict } from "../core/verify";
 
 export interface GoalRow {
@@ -52,6 +54,8 @@ export interface TaskRow {
   waitsFor: number[];
   /** A subtask whose latest handoff is a completed result, with no agent running: land it. */
   readyToLand: boolean;
+  /** The task's latest skill step (running, or how the last one ended). */
+  step?: Step | null;
 }
 export type Row = GoalRow | TaskRow;
 
@@ -121,6 +125,7 @@ export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
   }
 
   const unseen = unseenCounts(db);
+  const steps = latestSteps(db);
   const waits = unmetDependencies(db);
   const landable = new Set(
     (
@@ -157,6 +162,7 @@ export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
       unseen: unseen.get(t.id) ?? 0,
       waitsFor: waits.get(t.id) ?? [],
       readyToLand: landable.has(t.id) && !s && t.lifecycle === "open" && t.branch !== null,
+      step: steps.get(t.id) ?? null,
     });
     const kids = children.get(t.id) ?? [];
     const childLead = depth === 0 ? "" : `${lead}${last ? "   " : "│  "}`;

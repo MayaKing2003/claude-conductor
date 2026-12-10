@@ -107,7 +107,7 @@ export function registerSkillCommands(program: Command): void {
           [
             s.copied ? `Copied the bundled ${s.name} to your folder.` : "",
             s.opened ? `Saved ${s.name}.` : `Edit: ${join(s.path, "SKILL.md")}`,
-            dim("Changes apply the next time the skill runs. Undo: baton skills restore " + s.name),
+            dim(`Changes apply the next time the skill runs. Undo: baton skills restore ${s.name}`),
           ]
             .filter(Boolean)
             .join("\n"),

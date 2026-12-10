@@ -5,6 +5,7 @@ import { registerDemoCommand } from "./demo";
 import { registerHookCommand } from "./hook";
 import { registerSessionCommands } from "./sessions";
 import { registerSkillCommands } from "./skills";
+import { registerStepCommands } from "./steps";
 import { registerTaskCommands } from "./tasks";
 import { openWorkspace, registerMcpCommand, registerUiCommands } from "./ui";
 
@@ -20,6 +21,7 @@ export function buildProgram(): Command {
   registerTaskCommands(program);
   registerSessionCommands(program);
   registerSkillCommands(program);
+  registerStepCommands(program);
   registerHookCommand(program);
   registerMcpCommand(program);
   registerDemoCommand(program);
@@ -30,6 +32,7 @@ export function buildProgram(): Command {
     "new",
     "list",
     "open",
+    "step",
     "show",
     "history",
     "recap",

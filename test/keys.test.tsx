@@ -71,6 +71,65 @@ describe("sidebar keys", () => {
     return { ...r, ...props };
   };
 
+  it("s picks a skill and runs it on the selected task", async () => {
+    const runStep = vi.fn();
+    const skills = () => [
+      { name: "plan", summary: "Plan a change." },
+      { name: "write", summary: "Write it." },
+    ];
+    const { stdin, lastFrame } = app({ runStep, skills });
+    await tick();
+    expect(lastFrame()).toContain("skill");
+    stdin.write("s");
+    await tick();
+    expect(lastFrame()).toContain("Run a skill on #1");
+    expect(lastFrame()).toContain("2 write");
+    stdin.write(KEY.esc);
+    await tick();
+    expect(lastFrame()).not.toContain("Run a skill");
+    stdin.write("j");
+    await tick();
+    stdin.write("s");
+    await tick();
+    stdin.write("2");
+    await tick();
+    expect(runStep).toHaveBeenCalledWith(2, "write");
+    expect(lastFrame()).toContain("sending write to #2");
+  });
+
+  it("s shows why a step can't run", async () => {
+    const runStep = vi.fn(() => {
+      throw new Error("task #1's agent is busy");
+    });
+    const { stdin, lastFrame } = app({ runStep, skills: () => [{ name: "plan", summary: "" }] });
+    await tick();
+    stdin.write("s");
+    await tick();
+    stdin.write("1");
+    await tick();
+    expect(lastFrame()).toContain("busy");
+  });
+
+  it("the detail card shows the task's latest step", async () => {
+    const withStep = rows.map((r) =>
+      r.kind === "task" && r.task.id === 1
+        ? {
+            ...r,
+            step: {
+              skill: "plan",
+              status: "done",
+              mode: "step",
+              summary: "wrote plans/3-login.md",
+              input: "",
+            } as never,
+          }
+        : r,
+    );
+    const r = render(<App title="t" load={() => withStep} open={() => {}} />);
+    await tick();
+    expect(r.lastFrame()).toContain("▸ plan done · wrote plans/3-login.md");
+  });
+
   it("x asks before stopping the selected task's agent", async () => {
     const { stdin, lastFrame, stop } = app();
     await tick();

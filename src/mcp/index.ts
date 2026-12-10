@@ -5,6 +5,7 @@ import { delegateTaskTool } from "./delegate";
 import { listHandoffsTool, submitHandoffTool } from "./handoff";
 import { searchRecordTool } from "./search";
 import { registerTools } from "./server";
+import { finishStepTool } from "./step";
 
 registerTools(
   getTaskContextTool,
@@ -13,6 +14,7 @@ registerTools(
   submitHandoffTool,
   listHandoffsTool,
   searchRecordTool,
+  finishStepTool,
 );
 
 export * from "./server";

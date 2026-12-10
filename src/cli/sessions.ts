@@ -20,6 +20,7 @@ import {
   launchSession,
   listSessions,
   livePaneIds,
+  liveSession,
   mainRepoRoot,
   markViewed,
   notifyUrl,
@@ -53,6 +54,7 @@ const KIND_COLOR: Record<HistoryEntry["kind"], keyof typeof colorFor> = {
   checkpoint: "magenta",
   verify: "blue",
   handoff: "yellow",
+  step: "blue",
 };
 
 /** How a person reads a session status: the same words as the sidebar and `baton list`. */
@@ -164,13 +166,7 @@ function openCommand(db: Db, taskId: number, opts: OpenOpts): OpenOutcome {
 function openOnly(db: Db, taskId: number, opts: OpenOpts): Omit<OpenOutcome, "news" | "warning"> {
   const ctx = { root: mainRepoRoot(process.cwd()), dbPath: resolveDbPath() };
   if (opts.background) {
-    let live = getActiveSession(db, taskId);
-    // Same check as openTask: a "live" session whose pane is gone (or whose tmux server
-    // is gone, e.g. after a reboot) is really stopped.
-    if (live && (!live.tmuxPane || !livePaneIds().has(live.tmuxPane))) {
-      endSession(db, live.id, "pane gone");
-      live = undefined;
-    }
+    const live = liveSession(db, taskId); // a session whose pane is gone is really stopped
     if (live) return { session: live, launched: false, resumed: false, shown: false };
     const r = startTask(db, taskId, { ...ctx, mode: opts.fresh ? "new" : "resume" });
     return { ...r, launched: true, shown: false };

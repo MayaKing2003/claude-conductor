@@ -19,6 +19,7 @@ import {
   getTask,
   getTaskContext,
   HOOK_EVENTS,
+  noteStepPrompt,
   recordSessionStatus,
   type Session,
   type SessionStatus,
@@ -182,6 +183,13 @@ export function handleHook(
   }
   const status = statusFor(event, input);
   if (status) recordSessionStatus(db, session.id, status);
+  if (event === "UserPromptSubmit" && typeof input.prompt === "string") {
+    try {
+      noteStepPrompt(db, session.taskId, session.id, input.prompt); // a /baton:<skill> step
+    } catch (err) {
+      logHookError(process.env.TAM_DB, event, err);
+    }
+  }
   if (status === "waiting" && session.status !== "waiting") {
     try {
       const task = getTask(db, session.taskId);

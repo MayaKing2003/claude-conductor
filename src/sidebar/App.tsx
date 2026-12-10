@@ -7,6 +7,7 @@ import {
   type HistoryEntry,
   type HistoryKind,
 } from "../core/history";
+import type { Step } from "../core/steps";
 import { badge, type GoalRow, inboxQueue, type Row, type RowFilter, type TaskRow } from "./model";
 
 export interface SidebarProps {
@@ -36,6 +37,15 @@ export interface SidebarProps {
   stop?: (taskId: number) => void;
   /** `q` / ctrl+c: leave the workspace; the agents keep running. */
   detach?: () => void;
+  /** Skills that can run as a step (enabled ones), for the `s` picker. */
+  skills?: () => SkillChoice[];
+  /** `s`: run a skill on the task (step mode). Throws if it can't run now. */
+  runStep?: (taskId: number, skill: string) => void;
+}
+
+export interface SkillChoice {
+  name: string;
+  summary: string;
 }
 
 type View = { kind: "list" } | { kind: "history"; taskId: number; offset: number };
@@ -92,6 +102,7 @@ export const KEYMAP: { keys: string; footer?: string; help: string }[] = [
   { keys: "/", footer: "find", help: "filter by title or #id" },
   { keys: "c", footer: "new", help: "new task (same goal)" },
   { keys: "C", help: "new subtask of selected" },
+  { keys: "s", footer: "skill", help: "run a skill (step mode)" },
   { keys: "x", help: "stop its agent" },
   { keys: "h", help: "history" },
   { keys: "a", help: "show done/archived too" },
@@ -110,6 +121,7 @@ function keyEnabled(keys: string, p: Partial<SidebarProps>): boolean {
   if (keys === "c" || keys === "C") return Boolean(p.create);
   if (keys === "tab →" || keys === "^q") return Boolean(p.focusAgent);
   if (keys === "x") return Boolean(p.stop);
+  if (keys === "s") return Boolean(p.runStep && p.skills);
   if (keys === "q") return Boolean(p.detach);
   return true;
 }
@@ -159,7 +171,8 @@ type Mode =
   | { kind: "normal" }
   | { kind: "filter" }
   | { kind: "create"; parentTaskId?: number }
-  | { kind: "confirm-stop"; taskId: number };
+  | { kind: "confirm-stop"; taskId: number }
+  | { kind: "pick-skill"; taskId: number; skills: SkillChoice[] };
 
 export function App({
   title,
@@ -173,6 +186,8 @@ export function App({
   focusAgent,
   stop,
   detach,
+  skills,
+  runStep,
   intervalMs = 500,
   height,
 }: SidebarProps) {
@@ -304,6 +319,23 @@ export function App({
   };
 
   useInput((input, key) => {
+    if (mode.kind === "pick-skill") {
+      const n = Number(input);
+      const choice = Number.isInteger(n) && n >= 1 ? mode.skills[n - 1] : undefined;
+      if (!choice) {
+        if (key.escape || input === "q" || (key.ctrl && input === "c")) setMode({ kind: "normal" });
+        return;
+      }
+      setMode({ kind: "normal" });
+      try {
+        runStep?.(mode.taskId, choice.name);
+        setMessage(`sending ${choice.name} to #${mode.taskId}…`);
+        refresh();
+      } catch (err) {
+        setMessage(errText(err));
+      }
+      return;
+    }
     if (mode.kind === "confirm-stop") {
       setMode({ kind: "normal" });
       if (input !== "y" && input !== "Y") {
@@ -386,6 +418,14 @@ export function App({
       } catch (err) {
         setMessage(errText(err));
       }
+    } else if (input === "s" && runStep && skills && selectedRef.current !== undefined) {
+      try {
+        const list = skills().slice(0, 9);
+        if (list.length === 0) setMessage("no skills turned on: baton skills");
+        else setMode({ kind: "pick-skill", taskId: selectedRef.current, skills: list });
+      } catch (err) {
+        setMessage(errText(err));
+      }
     } else if (input === "x" && stop && selectedRef.current !== undefined) {
       const id = selectedRef.current;
       const row = rows.find((r): r is TaskRow => isTask(r) && r.task.id === id);
@@ -441,7 +481,7 @@ export function App({
             Keys
           </Text>
           {KEYMAP.filter((k) =>
-            keyEnabled(k.keys, { history, create, focusAgent, stop, detach }),
+            keyEnabled(k.keys, { history, create, focusAgent, stop, detach, skills, runStep }),
           ).map((k) => (
             <Box key={k.keys}>
               <Box width={8} flexShrink={0}>
@@ -492,7 +532,15 @@ export function App({
   topRef.current = top;
   const inbox = inboxQueue(rows).length;
   const footer = KEYMAP.filter((k) => k.footer)
-    .filter((k) => (k.keys === "n" ? inbox > 0 : k.keys === "c" ? Boolean(create) : true))
+    .filter((k) =>
+      k.keys === "n"
+        ? inbox > 0
+        : k.keys === "c"
+          ? Boolean(create)
+          : k.keys === "s"
+            ? Boolean(runStep && skills)
+            : true,
+    )
     .map((k): [string, string] => [k.keys, k.footer as string]);
 
   return (
@@ -555,6 +603,21 @@ export function App({
             </Text>{" "}
             stop · any other key keeps it
           </Text>
+        </Card>
+      ) : mode.kind === "pick-skill" ? (
+        <Card accent="blue">
+          <Text bold color="blue" wrap="truncate">
+            Run a skill on #{mode.taskId}
+          </Text>
+          {mode.skills.map((sk, i) => (
+            <Text key={sk.name} wrap="truncate">
+              <Text color="blue" bold>
+                {i + 1}
+              </Text>{" "}
+              {sk.name} <Text dimColor>{sk.summary}</Text>
+            </Text>
+          ))}
+          <Text dimColor>number to run · esc cancel</Text>
         </Card>
       ) : mode.kind === "create" ? (
         <Card accent="green">
@@ -712,6 +775,28 @@ const NEWS_LINES = 3;
 const ago = (iso: string) => formatDuration(iso, new Date().toISOString());
 
 /** Facts about the selected task. */
+const STEP_LOOK: Record<Step["status"], { color: string; word: string }> = {
+  sent: { color: "gray", word: "sending" },
+  running: { color: "blue", word: "running" },
+  done: { color: "green", word: "done" },
+  blocked: { color: "red", word: "blocked" },
+  abandoned: { color: "gray", word: "dropped" },
+};
+
+function StepLine({ step }: { step: Step }) {
+  const look = STEP_LOOK[step.status];
+  const tail = step.summary ?? (step.input ? step.input : "");
+  return (
+    <Text wrap="truncate">
+      <Text color={look.color}>
+        ▸ {step.skill} {look.word}
+        {step.mode === "auto" ? " (auto)" : ""}
+      </Text>
+      {tail ? <Text dimColor> · {tail}</Text> : null}
+    </Text>
+  );
+}
+
 function Detail({ row, news }: { row: TaskRow; news: HistoryEntry[] }) {
   const b = badge(row.status, row.task.lifecycle);
   const state = row.status
@@ -750,6 +835,7 @@ function Detail({ row, news }: { row: TaskRow; news: HistoryEntry[] }) {
           ⎇ {row.task.branch}
         </Text>
       )}
+      {row.step && <StepLine step={row.step} />}
       {row.unreadHandoffs > 0 && (
         <Text color="yellow" wrap="truncate">
           ↩ {row.unreadHandoffs} subtask result{row.unreadHandoffs === 1 ? "" : "s"} waiting
@@ -801,6 +887,7 @@ const KIND_COLOR: Record<HistoryKind, string> = {
   checkpoint: "magenta",
   verify: "blue",
   handoff: "yellow",
+  step: "blue",
 };
 
 const day = (iso: string) => {

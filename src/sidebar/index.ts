@@ -1,15 +1,18 @@
 // `baton sidebar`: runs in the left pane of the workspace's main window.
+import { spawn } from "node:child_process";
 import { basename } from "node:path";
 import { render } from "ink";
 import { createElement } from "react";
 import {
   catchUp,
+  checkStep,
   createTask,
   detachWorkspace,
   ensureWorkspace,
   focusPaneInView,
   getTaskHistory,
   historyEntries,
+  listSkills,
   mainRepoRoot,
   markViewed,
   openDb,
@@ -20,6 +23,7 @@ import {
   resolveDbPath,
   startReadyTasks,
   stopTask,
+  TAM_BIN,
   workspaceName,
 } from "../core";
 import { App, type CreateInput } from "./App";
@@ -103,6 +107,21 @@ export async function runSidebar(): Promise<void> {
       checkTmux(); // the right pane may need replacing
     },
     detach: () => detachWorkspace(name),
+    skills: () =>
+      listSkills()
+        .filter((s) => s.enabled)
+        .map((s) => ({ name: s.name, summary: s.description.split(/(?<=\.)\s/)[0] ?? "" })),
+    // Checked here so mistakes show at once; the typing itself (which waits for the agent
+    // to confirm) runs in its own process so the sidebar never freezes.
+    runStep: (taskId: number, skill: string) => {
+      checkStep(db, taskId, skill);
+      spawn(process.execPath, [TAM_BIN, "step", String(taskId), skill], {
+        cwd: root,
+        detached: true,
+        stdio: "ignore",
+      }).unref();
+      rows.invalidate();
+    },
   };
   let epoch = 0;
   // One row short of the pane: a frame as tall as the terminal makes Ink clear the screen

@@ -4,6 +4,7 @@ import { listAllCheckpoints } from "./checkpoints";
 import type { Db } from "./db";
 import { listHandoffsFrom } from "./handoffs";
 import { listSessions } from "./sessions";
+import { listSteps, type Step } from "./steps";
 import { getTask, listTasks } from "./tasks";
 import type { Checkpoint, Handoff, Session, Task } from "./types";
 import { listVerifications, type Verification, verificationText } from "./verify";
@@ -18,6 +19,8 @@ export interface TaskHistory {
   handoffs: Handoff[];
   /** tam's re-runs of checkpoint verification commands, oldest first. */
   verifications: Verification[];
+  /** Skill steps, oldest first. */
+  steps: Step[];
   children: TaskHistory[];
 }
 
@@ -28,7 +31,8 @@ export type HistoryKind =
   | "live"
   | "checkpoint"
   | "verify"
-  | "handoff";
+  | "handoff"
+  | "step";
 
 export interface HistoryEntry {
   at: string;
@@ -49,6 +53,7 @@ export function getTaskHistory(db: Db, taskId: number): TaskHistory {
     checkpoints: listAllCheckpoints(db, taskId),
     handoffs: listHandoffsFrom(db, taskId),
     verifications: listVerifications(db, taskId),
+    steps: listSteps(db, taskId),
     children: listTasks(db, { parentTaskId: taskId, lifecycles: [...ALL] }).map((c) =>
       getTaskHistory(db, c.id),
     ),
@@ -91,6 +96,12 @@ function checkpointText(cp: Checkpoint): string {
   return `checkpoint${cp.kind === "auto" ? " (auto)" : ""}: ${parts.join(" · ") || "saved"}`;
 }
 
+function stepText(s: Step): string {
+  const how = s.mode === "auto" ? " (auto)" : "";
+  const result = s.summary ? `: ${s.summary}` : "";
+  return `step ${s.skill}${how} ${s.status}${result}${s.output ? ` → ${s.output}` : ""}`;
+}
+
 /** Every event in the history, oldest first; children's events are interleaved by time. */
 export function historyEntries(h: TaskHistory, now = new Date().toISOString()): HistoryEntry[] {
   const out: HistoryEntry[] = [];
@@ -127,6 +138,7 @@ export function historyEntries(h: TaskHistory, now = new Date().toISOString()): 
     });
     for (const cp of node.checkpoints) add(cp.createdAt, "checkpoint", checkpointText(cp));
     for (const v of node.verifications) add(v.ranAt, "verify", verificationText(v));
+    for (const st of node.steps ?? []) add(st.createdAt, "step", stepText(st));
     for (const hd of node.handoffs) {
       add(
         hd.createdAt,
@@ -153,6 +165,7 @@ export const HISTORY_SYMBOL: Record<HistoryKind, string> = {
   checkpoint: "◆",
   verify: "↻",
   handoff: "↩",
+  step: "▸",
 };
 
 /** Local "MM-DD HH:MM" for an ISO timestamp. */

@@ -23,6 +23,7 @@ export * from "./schema";
 export * from "./sessions";
 export * from "./skills";
 export * from "./status";
+export * from "./steps";
 export * from "./switch";
 export * from "./tasks";
 export * from "./tmux";

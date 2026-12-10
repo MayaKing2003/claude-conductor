@@ -222,4 +222,23 @@ export const MIGRATIONS: readonly string[] = [
     UNIQUE (kind, url)
   );
   `,
+  // 11: skill steps: each run of a skill on a task (typed by the user or sent by Baton)
+  `
+  CREATE TABLE steps (
+    id          INTEGER PRIMARY KEY,
+    task_id     INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    session_id  TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+    run_id      INTEGER,
+    skill       TEXT NOT NULL,
+    input       TEXT NOT NULL DEFAULT '',
+    mode        TEXT NOT NULL CHECK (mode IN ('step', 'auto')),
+    status      TEXT NOT NULL CHECK (status IN ('sent', 'running', 'done', 'blocked', 'abandoned')),
+    output      TEXT,
+    summary     TEXT,
+    created_at  TEXT NOT NULL DEFAULT ${now},
+    started_at  TEXT,
+    finished_at TEXT
+  );
+  CREATE INDEX steps_task ON steps(task_id, id);
+  `,
 ];
