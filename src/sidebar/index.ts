@@ -5,7 +5,9 @@ import { createElement } from "react";
 import {
   catchUp,
   createTask,
+  detachWorkspace,
   ensureWorkspace,
+  focusPaneInView,
   getTaskHistory,
   historyEntries,
   mainRepoRoot,
@@ -17,6 +19,7 @@ import {
   reconcileSessions,
   resolveDbPath,
   startReadyTasks,
+  stopTask,
   workspaceName,
 } from "../core";
 import { App, type CreateInput } from "./App";
@@ -93,12 +96,22 @@ export async function runSidebar(): Promise<void> {
     catchUp: catchUpFor,
     create,
     bell,
+    focusAgent: () => focusPaneInView(name),
+    stop: (taskId: number) => {
+      rows.invalidate();
+      stopTask(db, taskId);
+      checkTmux(); // the right pane may need replacing
+    },
+    detach: () => detachWorkspace(name),
   };
   let epoch = 0;
   // One row short of the pane: a frame as tall as the terminal makes Ink clear the screen
   // on every repaint (flicker).
   const height = () => Math.max(10, (process.stdout.rows || 24) - 1);
-  const app = render(createElement(App, { ...props, epoch, height: height() }));
+  // ctrl+c detaches (like q) instead of killing the sidebar
+  const app = render(createElement(App, { ...props, epoch, height: height() }), {
+    exitOnCtrlC: false,
+  });
   // When tmux resizes the pane (layout changes, window resize), Ink can leave stale
   // frames behind; wipe the screen and repaint from scratch.
   process.stdout.on("resize", () => {

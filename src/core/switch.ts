@@ -10,7 +10,7 @@ import {
   listSessions,
 } from "./sessions";
 import { getTask } from "./tasks";
-import { livePaneIds, tmuxServerRunning } from "./tmux";
+import { killPane, livePaneIds, tmuxServerRunning } from "./tmux";
 import type { Session } from "./types";
 import { ensureWorkspace, showPane } from "./workspace";
 
@@ -99,4 +99,17 @@ export function reconcileSessions(db: Db): string[] {
     }
   }
   return stopped;
+}
+
+/**
+ * Stop the task's live agent: kill its pane and end the session. The task stays open, so
+ * ⏎ / `tam open` starts it again (continuing the conversation for Claude). Returns the
+ * stopped session, or undefined if nothing was running.
+ */
+export function stopTask(db: Db, taskId: number): Session | undefined {
+  const session = getActiveSession(db, getTask(db, taskId).id);
+  if (!session) return undefined;
+  if (session.tmuxPane) killPane(session.tmuxPane);
+  endSession(db, session.id, "stopped by you");
+  return findSession(db, session.id);
 }

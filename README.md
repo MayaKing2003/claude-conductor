@@ -115,6 +115,23 @@ keyboard? `tam notify https://ntfy.sh/<your-topic>` pings your phone when an age
 needs you or a subtask hands back (any other URL gets a JSON webhook; `--test`, `--off`). `/` filters,
 `c`/`C` create a task or subtask in place, `h` shows history, `?` lists every key.
 
+Moving around:
+
+| Key | Where | Does |
+| --- | --- | --- |
+| `⏎` | sidebar | open / continue the task's agent |
+| `tab` or `→` | sidebar | jump to the agent pane |
+| `ctrl+q` | agent pane | jump back to the sidebar (works even when the agent ignores Esc) |
+| `x` | sidebar | stop the task's agent (asks y/n; ⏎ restarts it) |
+| `esc` | anywhere | cancel · clear the filter · back |
+| `↑↓` `j k` `ctrl+n/p` | sidebar | move; `pgup`/`pgdn` page; `g G` / `home end` first/last |
+| `ctrl+u` / `ctrl+w` | text fields | clear / delete a word |
+| `q` or `ctrl+c` | sidebar | leave the workspace (agents keep running; `tam` comes back) |
+
+`ctrl+q` is a tmux key that only acts inside tam workspaces and passes through everywhere
+else; if you already bind it, tam leaves yours alone (`TAM_KEYS=0` skips it).
+`tam stop <task>` stops an agent from a shell.
+
 Statuses: **needs you** (waiting on a permission prompt) · working · idle · starting ·
 no agent · ended.
 

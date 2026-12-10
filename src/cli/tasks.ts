@@ -28,6 +28,7 @@ import {
   setTaskLifecycle,
   startReadyTasksFrom,
   statusBadge,
+  stopTask,
   TamError,
   type Task,
   type TaskLifecycle,
@@ -351,7 +352,10 @@ export function registerTaskCommands(program: Command): void {
       .option("-f, --force", "stop its running agent instead of refusing")
       .action(function (this: Command, id: string, opts: { force?: boolean }) {
         return action(
-          ({ db }) => setTaskLifecycle(db, parseId(id), to, { force: opts.force }),
+          ({ db }) => {
+            if (opts.force) stopTask(db, parseId(id)); // close its pane too, not just the record
+            return setTaskLifecycle(db, parseId(id), to, { force: opts.force });
+          },
           (t) => `Task #${t.id} ${verb}d`,
         ).call(this);
       });
@@ -364,10 +368,21 @@ export function registerTaskCommands(program: Command): void {
     .action(function (this: Command, id: string, opts: { force?: boolean }) {
       return action(
         ({ db }) => {
+          if (opts.force) stopTask(db, parseId(id));
           const t = setTaskLifecycle(db, parseId(id), "closed", { force: opts.force });
           return { ...t, started: startedNow(db) };
         },
         (t) => [`Task #${t.id} done`, startedText(t.started)].filter(Boolean).join("\n"),
+      ).call(this);
+    });
+  program
+    .command("stop <task>")
+    .helpGroup(TASKS)
+    .description("Stop a task's running agent; the task stays open and ⏎ / tam open restarts it")
+    .action(function (this: Command, id: string) {
+      return action(
+        ({ db }) => ({ id: parseId(id), session: stopTask(db, parseId(id)) ?? null }),
+        (r) => (r.session ? `Stopped #${r.id}'s agent` : `#${r.id} has no running agent`),
       ).call(this);
     });
   program

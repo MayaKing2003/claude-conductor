@@ -107,7 +107,7 @@ interface OpenOpts {
 function chooseAgent(db: Db, taskId: number, agent: string | undefined): void {
   if (!agent || getTask(db, taskId).agent === agent) return;
   const live = getActiveSession(db, taskId);
-  if (live && live.tmuxPane && livePaneIds().has(live.tmuxPane)) {
+  if (live?.tmuxPane && livePaneIds().has(live.tmuxPane)) {
     throw new TamError(
       "CONFLICT",
       `#${taskId}'s ${live.agent} agent is still running`,

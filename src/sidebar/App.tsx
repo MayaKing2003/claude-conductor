@@ -30,6 +30,12 @@ export interface SidebarProps {
   catchUp?: (taskId: number) => HistoryEntry[];
   /** Called when another task starts needing the user (the sidebar rings the bell). */
   bell?: () => void;
+  /** `tab` / `→`: move keyboard focus to the agent pane; false if there is none. */
+  focusAgent?: () => boolean;
+  /** `x`: stop the task's running agent (after a y/n). Throws on failure. */
+  stop?: (taskId: number) => void;
+  /** `q` / ctrl+c: leave the workspace; the agents keep running. */
+  detach?: () => void;
 }
 
 type View = { kind: "list" } | { kind: "history"; taskId: number; offset: number };
@@ -40,9 +46,13 @@ const isTask = (r: Row): r is TaskRow => r.kind === "task";
  * How far a keypress moves the selection. Keys that arrive together (a burst from key
  * repeat or tmux send-keys) come in as one input like "jjj", so count every j and k.
  */
-export function moveBy(input: string, key: { upArrow?: boolean; downArrow?: boolean }): number {
-  if (key.upArrow) return -1;
-  if (key.downArrow) return 1;
+export function moveBy(
+  input: string,
+  key: { upArrow?: boolean; downArrow?: boolean; ctrl?: boolean },
+): number {
+  if (key.upArrow || (key.ctrl && input === "p")) return -1;
+  if (key.downArrow || (key.ctrl && input === "n")) return 1;
+  if (key.ctrl) return 0;
   if (!/^[jk]+$/.test(input)) return 0;
   let n = 0;
   for (const c of input) n += c === "j" ? 1 : -1;
@@ -76,17 +86,41 @@ const errText = (err: unknown) => (err instanceof Error ? err.message : String(e
 export const KEYMAP: { keys: string; footer?: string; help: string }[] = [
   // help text fits one sidebar line (26 columns)
   { keys: "⏎", footer: "open", help: "open / continue its agent" },
+  { keys: "tab →", help: "go to the agent pane" },
+  { keys: "^q", help: "(in agent) back to here" },
   { keys: "n", footer: "next", help: "next: needs you, then news" },
   { keys: "/", footer: "find", help: "filter by title or #id" },
   { keys: "c", footer: "new", help: "new task (same goal)" },
   { keys: "C", help: "new subtask of selected" },
+  { keys: "x", help: "stop its agent" },
   { keys: "h", help: "history" },
   { keys: "a", help: "show done/archived too" },
-  { keys: "↑↓ j k", help: "move" },
-  { keys: "g G", help: "first / last" },
-  { keys: "esc", help: "clear filter · back" },
+  { keys: "r", help: "refresh now" },
+  { keys: "↑↓ j k", help: "move (also ^n ^p)" },
+  { keys: "pgup dn", help: "page up / down" },
+  { keys: "g G", help: "first / last (home end)" },
+  { keys: "esc", help: "cancel · clear · back" },
+  { keys: "q", help: "leave (agents keep going)" },
   { keys: "?", footer: "keys", help: "this help" },
 ];
+
+/** Which KEYMAP entries work, given the features the sidebar was handed. */
+function keyEnabled(keys: string, p: Partial<SidebarProps>): boolean {
+  if (keys === "h") return Boolean(p.history);
+  if (keys === "c" || keys === "C") return Boolean(p.create);
+  if (keys === "tab →" || keys === "^q") return Boolean(p.focusAgent);
+  if (keys === "x") return Boolean(p.stop);
+  if (keys === "q") return Boolean(p.detach);
+  return true;
+}
+
+/** Text-field editing shared by the filter and new-task inputs: ctrl+u clears, ctrl+w drops a word. */
+export function editText(text: string, input: string, key: { ctrl?: boolean }): string | undefined {
+  if (!key.ctrl) return undefined;
+  if (input === "u") return "";
+  if (input === "w") return text.replace(/\S*\s*$/, "");
+  return undefined;
+}
 
 export interface CreateInput {
   title: string;
@@ -121,7 +155,11 @@ export function waitingQueue(rows: Row[]): TaskRow[] {
     .sort((a, b) => (a.statusSince ?? "").localeCompare(b.statusSince ?? ""));
 }
 
-type Mode = { kind: "normal" } | { kind: "filter" } | { kind: "create"; parentTaskId?: number };
+type Mode =
+  | { kind: "normal" }
+  | { kind: "filter" }
+  | { kind: "create"; parentTaskId?: number }
+  | { kind: "confirm-stop"; taskId: number };
 
 export function App({
   title,
@@ -132,6 +170,9 @@ export function App({
   catchUp,
   create,
   bell,
+  focusAgent,
+  stop,
+  detach,
   intervalMs = 500,
   height,
 }: SidebarProps) {
@@ -263,10 +304,28 @@ export function App({
   };
 
   useInput((input, key) => {
+    if (mode.kind === "confirm-stop") {
+      setMode({ kind: "normal" });
+      if (input !== "y" && input !== "Y") {
+        setMessage("kept it running");
+        return;
+      }
+      try {
+        stop?.(mode.taskId);
+        setMessage(`stopped #${mode.taskId}'s agent · ⏎ starts it again`);
+        refresh();
+      } catch (err) {
+        setMessage(errText(err));
+      }
+      return;
+    }
     // Text entry (filter / new task title) takes every printable key.
     if (mode.kind !== "normal") {
       const setText = mode.kind === "filter" ? setQuery : setDraft;
-      if (key.escape) {
+      const edited = editText(mode.kind === "filter" ? query : draft, input, key);
+      if (edited !== undefined) {
+        setText(edited);
+      } else if (key.escape || (key.ctrl && input === "c")) {
         if (mode.kind === "filter") setQuery("");
         else setDraft("");
         setMode({ kind: "normal" });
@@ -292,24 +351,49 @@ export function App({
       setShowHelp(false); // any key closes help
       return;
     }
-    const step = moveBy(input, key);
+    const page = Number.isFinite(listSpace) ? Math.max(3, Math.floor(listSpace / 2)) : 10;
+    const step = key.pageUp ? -page : key.pageDown ? page : moveBy(input, key);
+    const first = input === "g" || key.home;
+    const last = input === "G" || key.end;
     if (view.kind === "history") {
-      if (input === "h" || key.escape || input === "q") setView({ kind: "list" });
-      else if (step !== 0) {
+      if (input === "h" || input === "q" || key.escape || key.leftArrow) setView({ kind: "list" });
+      else if (step !== 0 || first || last) {
         // functional updates: several keys can be handled before React re-renders
-        const last = Math.max(0, entries.length - 1);
-        setView((v) =>
-          v.kind === "history" ? { ...v, offset: Math.min(last, Math.max(0, v.offset + step)) } : v,
-        );
+        const end = Math.max(0, entries.length - 1);
+        setView((v) => {
+          if (v.kind !== "history") return v;
+          const offset = first ? 0 : last ? end : v.offset + step;
+          return { ...v, offset: Math.min(end, Math.max(0, offset)) };
+        });
       }
       return;
     }
     if (step !== 0) {
       selectTask((ts, i) => ts[Math.min(ts.length - 1, Math.max(0, i + step))]);
-    } else if (input === "g") {
+    } else if (first) {
       selectTask((ts) => ts[0]);
-    } else if (input === "G") {
+    } else if (last) {
       selectTask((ts) => ts.at(-1));
+    } else if ((input === "q" || (key.ctrl && input === "c")) && detach) {
+      try {
+        detach();
+      } catch (err) {
+        setMessage(errText(err));
+      }
+    } else if ((key.tab || key.rightArrow) && focusAgent) {
+      try {
+        if (!focusAgent()) setMessage("no agent in view · ⏎ opens one");
+      } catch (err) {
+        setMessage(errText(err));
+      }
+    } else if (input === "x" && stop && selectedRef.current !== undefined) {
+      const id = selectedRef.current;
+      const row = rows.find((r): r is TaskRow => isTask(r) && r.task.id === id);
+      if (row?.sessionId) setMode({ kind: "confirm-stop", taskId: id });
+      else setMessage(`#${id} has no running agent`);
+    } else if (input === "r") {
+      refresh();
+      setMessage("");
     } else if (input === "n") {
       const queue = inboxQueue(visibleRef.current).map((i) => i.row);
       if (queue.length === 0) setMessage("nothing needs you right now");
@@ -341,7 +425,7 @@ export function App({
       try {
         setMessage(`opening #${id}…`);
         open(id);
-        setMessage("");
+        setMessage(focusAgent ? "ctrl+q in the agent → back here" : "");
         refresh();
       } catch (err) {
         setMessage(errText(err));
@@ -357,7 +441,7 @@ export function App({
             Keys
           </Text>
           {KEYMAP.filter((k) =>
-            k.keys === "h" ? history : k.keys.startsWith("c") || k.keys === "C" ? create : true,
+            keyEnabled(k.keys, { history, create, focusAgent, stop, detach }),
           ).map((k) => (
             <Box key={k.keys}>
               <Box width={8} flexShrink={0}>
@@ -390,7 +474,7 @@ export function App({
         <KeyBar
           keys={[
             ["↑↓", "scroll"],
-            ["h", "back"],
+            ["esc", "back"],
           ]}
         />
         {message && <Text color="yellow">{message}</Text>}
@@ -457,7 +541,22 @@ export function App({
             ),
           )}
       </Box>
-      {mode.kind === "create" ? (
+      {mode.kind === "confirm-stop" ? (
+        <Card accent="red">
+          <Text bold color="red" wrap="truncate">
+            Stop #{mode.taskId}'s agent?
+          </Text>
+          <Text dimColor wrap="wrap">
+            Its record is kept; ⏎ starts it again.
+          </Text>
+          <Text>
+            <Text color="red" bold>
+              y
+            </Text>{" "}
+            stop · any other key keeps it
+          </Text>
+        </Card>
+      ) : mode.kind === "create" ? (
         <Card accent="green">
           <Text bold color="green" wrap="truncate">
             {mode.parentTaskId ? `New subtask of #${mode.parentTaskId}` : "New task"}
