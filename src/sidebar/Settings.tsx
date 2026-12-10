@@ -2,6 +2,7 @@
 // the files people edit to make Baton their own.
 import { Box, Text, useInput } from "ink";
 import { useState } from "react";
+import { DEFAULT_ROLLOVER_AT } from "../core/config";
 
 export interface SettingsState {
   bugs: boolean;
@@ -108,7 +109,7 @@ export function SettingsPanel({ read, toggle, commands, files, close, height }: 
       if (step) setCursor((c) => Math.min(ROWS.length - 1, Math.max(0, c + step)));
       else if (key.return || input === " ") apply(row.key);
       else if (row.key === "rollover" && (key.leftArrow || key.rightArrow)) {
-        const cur = state.rollover === false ? 75 : state.rollover;
+        const cur = state.rollover === false ? DEFAULT_ROLLOVER_AT : state.rollover;
         apply("rollover", Math.min(95, Math.max(50, cur + (key.rightArrow ? 5 : -5))));
       }
       return;

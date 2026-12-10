@@ -453,11 +453,15 @@ export function flowOnPrompt(
 
 /** One line: `plan ✓ write ● test · deploy` (‖ paused, ✗ blocked). */
 export function runLine(db: Db, run: FlowRun): string {
-  const last = runSteps(db, run).at(-1);
+  return formatRunLine(run, lastRunStep(db, run)?.status);
+}
+
+/** runLine from the run's last step status, for callers that loaded it already. */
+export function formatRunLine(run: FlowRun, last: Step["status"] | undefined): string {
   const current =
-    last?.status === "done"
+    last === "done"
       ? "✓"
-      : last?.status === "blocked"
+      : last === "blocked"
         ? "✗"
         : run.status === "running" || run.status === "queued"
           ? "●"

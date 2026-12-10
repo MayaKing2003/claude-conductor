@@ -16,7 +16,7 @@ import {
   unseenCounts,
   writeWaits,
 } from "../core";
-import type { FlowRun } from "../core/flows";
+import { type FlowRun, formatRunLine } from "../core/flows";
 import { parseJsonArray } from "../core/sql";
 import type { Step, StepStatus } from "../core/steps";
 import type { Verdict } from "../core/verify";
@@ -89,21 +89,7 @@ function lastRunSteps(db: Db): Map<number, StepStatus> {
 }
 
 /** `runLine` from core/flows, from an already-loaded last step instead of a query per run. */
-export function flowLine(run: FlowRun, last: StepStatus | undefined): string {
-  const current =
-    last === "done"
-      ? "✓"
-      : last === "blocked"
-        ? "✗"
-        : run.status === "running" || run.status === "queued"
-          ? "●"
-          : run.status === "done"
-            ? "✓"
-            : "‖";
-  return run.skills
-    .map((skill, i) => `${skill} ${i < run.position ? "✓" : i === run.position ? current : "·"}`)
-    .join(" ");
-}
+export const flowLine = formatRunLine;
 
 function flowOf(run: FlowRun | undefined, last: Map<number, StepStatus>): TaskRow["flow"] {
   if (!run || run.status === "stopped") return null;
