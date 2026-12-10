@@ -3,10 +3,20 @@
   "private": true,
   "version": "0.1.0",
   "description": "Terminal agent task manager: persistent goals/tasks for Claude Code sessions, tmux sidebar, checkpoints, and child-agent handoffs.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MayaKing2003/claude-conductor.git"
+  },
   "type": "module",
   "bin": {
     "tam": "bin/tam.mjs"
   },
+  "files": [
+    "bin/",
+    "src/",
+    "tsconfig.json",
+    "README.md"
+  ],
   "engines": {
     "node": ">=22"
   },
