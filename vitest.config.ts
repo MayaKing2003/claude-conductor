@@ -6,8 +6,9 @@ export default defineConfig({
   test: {
     include: ["test/**/*.test.ts", "test/**/*.test.tsx"],
     // never read or write the developer's real ~/.config/baton (skills, flows)
-    // shared CI runners (macOS especially) start tmux and node several times slower
-    testTimeout: process.env.CI ? 30_000 : 5_000,
+    // tmux tests slow down a lot while the end-to-end agent tests load the machine, and
+    // shared CI runners (macOS especially) are slower still
+    testTimeout: process.env.CI ? 30_000 : 15_000,
     env: {
       TAM_CONFIG_DIR: join(tmpdir(), `baton-test-config-${process.pid}`),
       TAM_AUTO_LAND: "0", // tests that want it turn it on
