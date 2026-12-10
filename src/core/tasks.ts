@@ -1,6 +1,7 @@
 // Goals and tasks.
 import type { Db } from "./db";
 import { TamError } from "./errors";
+import { releaseLeases } from "./leases";
 import { endSession, getActiveSession } from "./sessions";
 import { NOW, notFound } from "./sql";
 import {
@@ -140,14 +141,17 @@ export interface ForceOption {
   force?: boolean;
 }
 
-/** Close, archive, or reopen a task. Refuses while a session is live unless forced. */
+/**
+ * Close, archive, or reopen a task. Refuses while a session is live unless forced. A task
+ * that stops being open gives up its claims on files, and whoever waited for them is woken.
+ */
 export function setTaskLifecycle(
   db: Db,
   taskId: number,
   lifecycle: TaskLifecycle,
   opts: ForceOption = {},
 ): Task {
-  return db.transaction(() => {
+  const updated = db.transaction(() => {
     const task = getTask(db, taskId);
     if (lifecycle !== "open") {
       const live = getActiveSession(db, taskId);
@@ -163,17 +167,13 @@ export function setTaskLifecycle(
       }
     }
     if (task.lifecycle === lifecycle) return task;
-    if (lifecycle !== "open") {
-      // a closed task's claims on files end with it (see leases.ts)
-      db.prepare(
-        `UPDATE leases SET released_at = ${NOW} WHERE task_id = ? AND released_at IS NULL`,
-      ).run(taskId);
-    }
     const row = db
       .prepare(`UPDATE tasks SET lifecycle = ?, updated_at = ${NOW} WHERE id = ? RETURNING *`)
       .get(lifecycle, taskId) as TaskRow;
     return toTask(row);
   })();
+  if (lifecycle !== "open") releaseLeases(db, taskId); // also wakes whoever waited
+  return updated;
 }
 
 export function setTaskWorktree(

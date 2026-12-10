@@ -1,17 +1,25 @@
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  autoLand,
   createGoal,
   createTask,
   createWorktree,
   type Db,
+  getActiveSession,
   getTask,
   landTask,
+  lockState,
   openRepoDb,
   previewLanding,
+  recordSessionStatus,
   resolveDbPath,
+  startSession,
   submitHandoff,
+  takeOverStaleLock,
+  withLandLock,
 } from "../src/core";
 import { inboxQueue, loadRows } from "../src/sidebar/model";
 import { git, runTam, tempRepo } from "./helpers";
@@ -77,13 +85,56 @@ describe("landing a subtask", () => {
     expect(p.conflicts).toEqual(["f.txt"]);
     expect(p.blockers).toEqual([
       "merging would conflict in 1 file",
-      `${repo.dir} has uncommitted changes in f.txt`,
+      `${repo.dir} has uncommitted changes in f.txt (commit or stash them, then land)`,
     ]);
     expect(() => landTask(db, child, { cwd: repo.dir, dbPath: ":memory:" })).toThrow(
       /can't land #2/,
     );
     expect(git(repo.dir, "log", "-1", "--format=%s")).toBe("main edit");
     expect(() => previewLanding(db, 1, repo.dir)).toThrow(/isn't a subtask/);
+  });
+
+  it("refuses when an untracked file is in the way, and says what to do", () => {
+    commitFile(wt, "new.txt", "child\n", "child adds a file");
+    writeFileSync(join(repo.dir, "new.txt"), "parent's scratch\n");
+    writeFileSync(join(repo.dir, "unrelated.txt"), "scratch\n");
+    expect(previewLanding(db, child, repo.dir).blockers).toEqual([
+      `${repo.dir} has uncommitted changes in new.txt (commit or stash them, then land)`,
+    ]);
+  });
+
+  it("waits for the land lock, so two landings never merge at once", () => {
+    commitFile(wt, "parse.ts", "export {}\n", "add parser");
+    const dbPath = resolveDbPath(repo.dir);
+    const lock = join(dirname(dbPath), "land.lock");
+    writeFileSync(lock, `${process.pid} another-landing`);
+    expect(() => landTask(db, child, { cwd: repo.dir, dbPath, lockWaitMs: 300 })).toThrow(
+      /another landing is taking too long/,
+    );
+    expect(git(repo.dir, "log", "-1", "--format=%s")).toBe("init");
+    rmSync(lock);
+    landTask(db, child, { cwd: repo.dir, dbPath, lockWaitMs: 300 });
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  it("auto-land never stops an agent mid-turn; it says how to land later", () => {
+    commitFile(wt, "parse.ts", "export {}\n", "add parser");
+    submitHandoff(db, { childTaskId: child, outcome: "completed", summary: "done" });
+    const s = startSession(db, { taskId: child, cwd: wt });
+    recordSessionStatus(db, s.id, "waiting"); // a permission prompt
+    const dbPath = resolveDbPath(repo.dir);
+    const r = autoLand(db, child, { cwd: repo.dir, dbPath, turnWaitMs: 300 });
+    expect(r.landed).toBe(false);
+    expect(r.blockers).toEqual([`#${child}'s agent is waiting for permission`]);
+    recordSessionStatus(db, s.id, "working");
+    expect(autoLand(db, child, { cwd: repo.dir, dbPath, turnWaitMs: 300 }).blockers).toEqual([
+      `#${child}'s agent is still working`,
+    ]);
+    expect(getActiveSession(db, child)?.id).toBe(s.id);
+    expect(getTask(db, child).lifecycle).toBe("open");
+    expect(git(repo.dir, "log", "-1", "--format=%s")).toBe("init");
+    recordSessionStatus(db, s.id, "idle");
+    expect(autoLand(db, child, { cwd: repo.dir, dbPath, turnWaitMs: 300 }).landed).toBe(true);
   });
 
   it("lands over uncommitted changes in files the merge doesn't touch", () => {
@@ -93,6 +144,37 @@ describe("landing a subtask", () => {
     expect(previewLanding(db, child, repo.dir).blockers).toEqual([]);
     landTask(db, child, { cwd: repo.dir, dbPath: ":memory:" });
     expect(readFileSync(join(repo.dir, "other.txt"), "utf8")).toBe("work in progress\n");
+  });
+});
+
+describe("the land lock", () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "baton-lock-"));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("takes over a lock left by a process that died", () => {
+    writeFileSync(join(dir, "land.lock"), "999999999 gone");
+    expect(withLandLock(join(dir, "tam.db"), 1000, () => "ran")).toBe("ran");
+    expect(existsSync(join(dir, "land.lock"))).toBe(false);
+  });
+
+  it("only one waiter takes over a stale lock; a fresh lock is never removed", () => {
+    const file = join(dir, "land.lock");
+    writeFileSync(file, "999999999 stale");
+    const seen = lockState(file);
+    expect(seen).toEqual({ stale: "999999999 stale" });
+    // another waiter took it over first and made its own lock
+    expect(takeOverStaleLock(file, "999999999 stale")).toBe(true);
+    writeFileSync(file, `${process.pid} fresh`, { flag: "wx" });
+    expect(takeOverStaleLock(file, "999999999 stale")).toBe(false);
+    expect(readFileSync(file, "utf8")).toBe(`${process.pid} fresh`);
+    expect(readdirSync(dir)).toEqual(["land.lock"]);
+  });
+
+  it("a lock that's gone when read means try again, not stale", () => {
+    expect(lockState(join(dir, "land.lock"))).toBe("gone");
   });
 });
 

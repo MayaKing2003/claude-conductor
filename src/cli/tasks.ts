@@ -41,7 +41,6 @@ import {
   TamError,
   type Task,
   type TaskLifecycle,
-  wakeWaiting,
   writeWaits,
 } from "../core";
 import { action, EVERYDAY, MORE, parseId, TASKS } from "./output";
@@ -546,12 +545,7 @@ export function registerTaskCommands(program: Command): void {
     .description("Release a subtask's claims on files (if it's stuck), so others waiting can write")
     .action(
       action(
-        ({ db }, id: string) => {
-          const taskId = parseId(id);
-          const freed = releaseLeases(db, taskId);
-          const woke = wakeWaiting(db, mainRepoRoot(process.cwd()));
-          return { freed, woke };
-        },
+        ({ db }, id: string) => releaseLeases(db, parseId(id)),
         (r) =>
           r.freed.length
             ? `Released ${r.freed.join(", ")}${r.woke.length ? `; told ${r.woke.map((w) => `#${w.taskId}`).join(", ")} to go on` : ""}`
