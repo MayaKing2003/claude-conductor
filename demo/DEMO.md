@@ -40,7 +40,7 @@ The four projects (a small recipe CLI, "recipe-box"):
 | 7 | | Press `,` (or click ⚙ top right) | Settings: bug log, history, rollover (←→ moves the threshold). `tab` → every command and what it does; `tab` → the files you can edit to customize Baton (your skills, style guide, this repo's deploy steps). `esc` closes. |
 | 8 | `4-all-skills` | `q`, then `cd ../4-all-skills && baton`; select #1, press `h` | The four skills in order, each with its summary and output: the plan, the commits, the test report, the pushed branch. Open `.baton/deploy.md`: this repo replaced the default GitHub deploy steps with its own. |
 | 9 | `1-just-started` | `q`, `cd ../1-just-started && baton`; select #2, press `s`, pick **plan** | Step mode: Baton starts a real Claude and types `/baton:plan`. (Costs a real session; skip if recording offline.) |
-| 10 | `3-finished` | `baton recap 3`, then `baton why "whole words"` | The same record as a paste-ready summary; search across every task's decisions. |
+| 10 | `3-finished` | `baton recap 3`, then `baton why src/search.js` | The same record as a paste-ready summary; search across every task's decisions. |
 
 Talking points between steps:
 - Nothing is installed globally: every agent launch gets its hooks, MCP tools and skills on
@@ -62,6 +62,29 @@ vhs demo/tapes/halfway.tape    # from the repo root; about 3 minutes
 The tape builds a fresh demo in a temp folder, runs on its own tmux server with a plain
 prompt (no username or hostname on screen), and uses the scripted stand-in agents, so it
 makes no model calls. Steps 8–10 need a real Claude session; record those by hand.
+
+## Clips for a narrated video
+
+Short silent clips in `demo/media/clips/`, one per idea, for cutting together under a
+voiceover. Each starts from a freshly built demo, so they can go in any order.
+
+| Clip | Length | Shows | Pairs with |
+|---|---|---|---|
+| `01-overview.mp4` | 16s | The halfway sidebar, cursor walking every task: each in a different state | Intro, feature list, market position |
+| `02-needs-you.mp4` | 23s | #2 needs you → ⏎ shows the agent's permission prompt → `ctrl+q` back → `n` jumps to the next thing → `baton inbox` | Live status; vs herdr/Claude Squad reading the screen |
+| `03-skills-flow.mp4` | 23s | #8's flow card (» plan ✓ write ● test · deploy ·) → `baton skills` → the plan skill's file | Skills and the two modes; vs Superpowers/Spec Kit |
+| `04-subtasks-land.mp4` | 32s | #3's subtasks: #7 ready to land, #9 working, #10 waiting its turn on `searchRecipes` → `baton land 7` preview → `--merge` → `baton list` | Delegation, worktrees, per-function turns, auto-merge; vs agent teams / Claude's agent view |
+| `05-rollover.mp4` | 21s | #3's history (session 1 rolled over) → `baton show 3` (requests in order, tried, files) | Rollover and summaries; vs /compact and /resume |
+| `06-verify.mp4` | 17s | #5 card ✗ checks fail → `baton verify 5` re-runs the tests: "checkpoint said passed" | Claims get checked |
+| `07-settings.mp4` | 21s | ⚙ settings: switches, rollover threshold, every command, files to customize | Making it yours; light onboarding |
+| `08-record.mp4` | 22s | A finished project: `baton history 3`, `baton recap 3`, `baton why src/search.js` | Tasks that outlive sessions; conclusion |
+| `09-setup.mp4` | 18s | `baton --version`, `baton demo` building the sample projects, `baton --help` | Setup in one line; nothing installed globally |
+
+Re-record everything (the tour and every clip): `sh demo/tapes/record-all.sh`.
+
+Not recordable with the stand-in agents (needs a real Claude, and you at the keyboard to
+approve its prompts): a skill actually running (plan writing its file, write committing,
+test fixing, deploy opening a PR), and a real rollover happening live.
 
 ## Rehearsal
 
