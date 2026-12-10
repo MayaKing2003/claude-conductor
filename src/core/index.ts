@@ -2,7 +2,7 @@
 // Shared by the CLI, hook handlers, MCP server, and sidebar. Every operation takes the
 // open Db as its first argument and throws TamError on failure.
 
-export const VERSION = "0.1.0";
+export const VERSION = "1.0.0";
 
 export * from "./agents";
 export * from "./brief";

@@ -62,9 +62,10 @@ is kept at tag `v0-web-dashboard`. Backlog: https://github.com/users/MayaKing200
 Requires Node 22+, git, tmux, and Claude Code.
 
 ```bash
-git clone https://github.com/MayaKing2003/claude-conductor && cd claude-conductor
-npm install
-npm link                              # puts `tam` on your PATH (new shells and tmux panes too)
+npm install -g github:MayaKing2003/claude-conductor   # installs the `tam` command
+# or, to hack on it: git clone … && cd claude-conductor && npm install && npm link
+
+tam demo                              # optional: three sample projects to try it on
 
 cd ~/your-project                     # any git repo
 tam goal new "Ship OAuth login"
