@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { render } from "ink-testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { focusSidebar, shQuote, workspaceName } from "../src/core";
+import { BACK_COMMAND, focusSidebar, shQuote, workspaceName } from "../src/core";
 import { App, editText, moveBy } from "../src/sidebar/App";
 import type { Row } from "../src/sidebar/model";
 import { runTam, tamJson, tempRepo } from "./helpers";
@@ -223,6 +223,25 @@ describe("workspace keys and stopping agents (real tmux)", () => {
     expect(tmux("show-options", "-v", "-t", `=${workspaceName(repo.dir)}:`, "@tam_workspace")).toBe(
       "1",
     );
+  });
+
+  it("ctrl+q's command parses and moves focus to the sidebar", () => {
+    runTam(repo.dir, ["ui", "--no-attach"], env);
+    const name = workspaceName(repo.dir);
+    tmux("select-pane", "-t", `=${name}:main.{right}`);
+    // run it the way the binding does (if-shell parses the string when the key is pressed)
+    tmux("if-shell", "-F", "-t", `=${name}:main.{right}`, "#{@tam_workspace}", BACK_COMMAND, "");
+    const active = tmux("list-panes", "-t", `=${name}:main`, "-F", "#{pane_active} #{pane_left}");
+    expect(active.split("\n")).toContain("1 0");
+  });
+
+  it("repairs an older tam ctrl+q binding", () => {
+    tmux("new-session", "-d", "-s", "old");
+    tmux("bind-key", "-n", "C-q", "if-shell", "-F", "#{@tam_workspace}", "broken", "send-keys C-q");
+    runTam(repo.dir, ["ui", "--no-attach"], env);
+    const lines = ctrlQ();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("select-pane");
   });
 
   it("leaves a ctrl+q binding of your own alone", () => {

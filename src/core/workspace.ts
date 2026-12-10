@@ -113,6 +113,8 @@ export function ensureWorkspace(root: string, opts: { sidebar?: boolean } = {}):
 
 /** The key that jumps from any pane in a workspace back to the sidebar. */
 export const BACK_KEY = "C-q";
+/** What it runs. Quote the {left} target: bare braces start a tmux command block. */
+export const BACK_COMMAND = `select-window -t :${MAIN_WINDOW} ; select-pane -t ':${MAIN_WINDOW}.{left}'`;
 
 /**
  * Ctrl+Q returns to the sidebar from an agent pane, so you can always get out of an agent
@@ -124,14 +126,15 @@ export function installKeyBindings(name: string): void {
   try {
     tmux("set-option", "-t", `=${name}:`, "@tam_workspace", "1");
     if (process.env.TAM_KEYS === "0") return;
-    // already ours, or a binding of your own: either way, leave it
+    // a binding of your own: leave it (ours is rebound, which also repairs an older one)
     let root = "";
     try {
       root = tmux("list-keys", "-T", "root");
     } catch {
       // no root table yet
     }
-    if (/\sC-q\s/.test(root)) return;
+    const mine = root.split("\n").find((l) => /\sC-q\s/.test(l));
+    if (mine && !mine.includes("@tam_workspace")) return;
     tmux(
       "bind-key",
       "-n",
@@ -139,7 +142,7 @@ export function installKeyBindings(name: string): void {
       "if-shell",
       "-F",
       "#{@tam_workspace}",
-      `select-window -t :${MAIN_WINDOW} ; select-pane -t :${MAIN_WINDOW}.{left}`,
+      BACK_COMMAND,
       `send-keys ${BACK_KEY}`,
     );
   } catch {
