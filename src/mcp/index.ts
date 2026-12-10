@@ -2,7 +2,7 @@
 import { saveCheckpointTool } from "./checkpoint";
 import { getTaskContextTool } from "./context";
 import { delegateTaskTool } from "./delegate";
-import { submitHandoffTool } from "./handoff";
+import { listHandoffsTool, submitHandoffTool } from "./handoff";
 import { searchRecordTool } from "./search";
 import { registerTools } from "./server";
 
@@ -11,6 +11,7 @@ registerTools(
   saveCheckpointTool,
   delegateTaskTool,
   submitHandoffTool,
+  listHandoffsTool,
   searchRecordTool,
 );
 

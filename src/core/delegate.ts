@@ -34,11 +34,29 @@ export interface DelegateResult {
 export const childKickoff = (title: string) =>
   `Start on your delegated tam task "${title}". Your instructions are in the tam task brief above; work in this worktree, commit as you go, and call submit_handoff when done or blocked.`;
 
+/** Most child agents one parent can have running at once (waiting ones don't count). */
+export const MAX_LIVE_CHILDREN = 4;
+
 /** Create a child task + worktree and launch its agent in a hidden pane. */
 export function delegateTask(db: Db, input: DelegateInput): DelegateResult {
   const parent = getTask(db, input.parentTaskId);
   if (parent.lifecycle !== "open") {
     throw new TamError("NOT_OPEN", `parent task #${parent.id} is ${parent.lifecycle}`);
+  }
+  const live = (
+    db
+      .prepare(
+        `SELECT count(*) AS n FROM tasks t JOIN sessions s ON s.task_id = t.id
+         WHERE t.parent_task_id = ? AND s.status != 'stopped'`,
+      )
+      .get(parent.id) as { n: number }
+  ).n;
+  if (live >= MAX_LIVE_CHILDREN && !input.after?.length) {
+    throw new TamError(
+      "LIMIT",
+      `#${parent.id} already has ${live} subtasks running (the limit is ${MAX_LIVE_CHILDREN})`,
+      "wait for one to hand back, or pass `after` so this one starts when an earlier one finishes",
+    );
   }
   const files = input.relevantFiles?.filter(Boolean) ?? [];
   const instructions = [

@@ -2,10 +2,12 @@
 import { z } from "zod";
 import {
   CheckpointContent,
+  findTask,
   getSession,
   getTask,
   gitState,
   HANDOFF_OUTCOMES,
+  listHandoffs,
   saveCheckpoint,
   sendPing,
   startReadyTasksFrom,
@@ -74,4 +76,21 @@ export const submitHandoffTool = defineTool({
       outcome === "completed" ? startReadyTasksFrom(ctx.db, session.cwd, ctx.dbPath) : [];
     return started.length ? { ...result, started } : result;
   },
+});
+
+export const listHandoffsTool = defineTool({
+  name: "list_handoffs",
+  description: [
+    "List results your delegated subtasks handed back. unreadOnly (default true) returns",
+    "only results not yet delivered to you; false returns all of them. Reading does not",
+    "mark them delivered: they still arrive on your next prompt.",
+  ].join(" "),
+  input: {
+    unreadOnly: z.boolean().optional().describe("Only results not yet delivered (default true)"),
+  },
+  run: (ctx, { unreadOnly }) =>
+    listHandoffs(ctx.db, ctx.taskId, { unreadOnly: unreadOnly ?? true }).map((h) => ({
+      ...h,
+      childTitle: findTask(ctx.db, h.childTaskId)?.title ?? null,
+    })),
 });

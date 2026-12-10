@@ -17,11 +17,13 @@ import {
   landTask,
   listGoals,
   listTasks,
+  mainRepoRoot,
   openPr,
   planPr,
   postRecap,
   previewLanding,
   removeDependencies,
+  removeWorktree,
   resolveDbPath,
   type Session,
   setTaskAgent,
@@ -383,6 +385,18 @@ export function registerTaskCommands(program: Command): void {
       return action(
         ({ db }) => ({ id: parseId(id), session: stopTask(db, parseId(id)) ?? null }),
         (r) => (r.session ? `Stopped #${r.id}'s agent` : `#${r.id} has no running agent`),
+      ).call(this);
+    });
+  program
+    .command("clean <task>")
+    .helpGroup(TASKS)
+    .description(
+      "Remove a finished subtask's worktree (its branch and commits are kept); refuses if it has unsaved changes",
+    )
+    .action(function (this: Command, id: string) {
+      return action(
+        ({ db }) => removeWorktree(db, parseId(id), mainRepoRoot(process.cwd())),
+        (r) => `Removed ${r.path}${r.branch ? ` (branch ${r.branch} kept)` : ""}`,
       ).call(this);
     });
   program

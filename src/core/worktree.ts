@@ -10,6 +10,7 @@ import type { Db } from "./db";
 import { TamError } from "./errors";
 import { git, gitState } from "./git";
 import { mainRepoRoot } from "./launch";
+import { getActiveSession } from "./sessions";
 import { getTask, setTaskWorktree } from "./tasks";
 import type { Task } from "./types";
 
@@ -131,4 +132,49 @@ export function createWorktree(
   if (!created && task.baseRef) baseRef = task.baseRef; // a retry keeps the original base
   setTaskWorktree(db, task.id, { branch, worktreePath: path, baseRef });
   return { path, branch, baseRef, warnings, created };
+}
+
+/**
+ * Remove a finished subtask's worktree. Its branch (and so its commits) is kept, so it can
+ * still be landed or inspected. Refuses while the task is open or its agent is running,
+ * and when the worktree has uncommitted changes, which would be lost.
+ */
+export function removeWorktree(
+  db: Db,
+  taskId: number,
+  root: string,
+): { path: string; branch: string | null } {
+  const task = getTask(db, taskId);
+  if (!task.worktreePath) {
+    throw new TamError("INVALID_INPUT", `task #${taskId} has no worktree`);
+  }
+  if (task.lifecycle === "open") {
+    throw new TamError(
+      "NOT_OPEN",
+      `task #${taskId} is still open`,
+      "land it or close it first (`tam land`, `tam done`)",
+    );
+  }
+  if (getActiveSession(db, taskId)) {
+    throw new TamError(
+      "CONFLICT",
+      `task #${taskId}'s agent is still running`,
+      `tam stop ${taskId}`,
+    );
+  }
+  const path = task.worktreePath;
+  if (existsSync(path)) {
+    if (gitState(path).dirty) {
+      throw new TamError(
+        "CONFLICT",
+        `${path} has uncommitted changes`,
+        "commit or discard them first; tam won't delete unsaved work",
+      );
+    }
+    git(root, "worktree", "remove", path);
+  } else {
+    git(root, "worktree", "prune"); // deleted by hand: forget it
+  }
+  db.prepare("UPDATE tasks SET worktree_path = NULL WHERE id = ?").run(taskId);
+  return { path, branch: task.branch };
 }

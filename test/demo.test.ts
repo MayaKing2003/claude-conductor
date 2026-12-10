@@ -61,7 +61,7 @@ describe("tam demo", () => {
     expect(execFileSync("node", ["--test"], { cwd: done?.path, encoding: "utf8" })).toMatch(
       /pass \d+/,
     );
-  });
+  }, 60_000); // builds three git repos with real history; slow when the suite runs in parallel
 
   it("rebuilds its own folders but refuses to delete anything else", () => {
     buildDemo({ dir, stages: [1], agents: false });
