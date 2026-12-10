@@ -32,7 +32,7 @@ The four projects (a small recipe CLI, "recipe-box"):
 | # | Where | Do | Point out |
 |---|---|---|---|
 | 1 | `2-halfway` | `cd ~/baton-demo/2-halfway && baton` | Sidebar on the left. Red header: **!1 needs you**. Each task's badge is live: needs you, working, ready to land, ✗ checks fail, ⧗ after #3 (a chain), ⧗ waiting. |
-| 2 | | Press `n` | Jumps to what needs you first (#2). The card shows its last checkpoint and **context 71% · rolls over at 75%**. ⏎ shows its agent at the permission prompt; `ctrl+q` comes back. |
+| 2 | | Look at the selected task, **#2** | It needs you. The card shows its last checkpoint and **context 71% · rolls over at 75%**. ⏎ shows its agent at the permission prompt; `ctrl+q` comes back. (`n` walks to the next thing that wants you: #5's failed checks, then news.) |
 | 3 | | Select **#8 Import recipes from a URL** | Automatic mode: **» plan ✓ write ● test · deploy ·**. Each step starts when the last reports done; the plan step's output (`plans/import.md`) is passed on. |
 | 4 | | Select **#10 Rank results** | **⧗ waiting for searchRecipes in src/search.js (#9)**. Two subtasks of #3 want the same function; #9 is changing it, #10 waits its turn and is woken, with #9's change merged in, when #9 lands. Other functions in the file stay free. |
 | 5 | | Select **#3**, press `h`; then `esc`, `tab` to the home shell and `baton show 3` | History: **session 1 rolled over** (its context was nearly full). `baton show` prints the summary it left: it keeps the person's requests in order ("match whole words (replaces earlier: match any substring)"), what was tried and failed, and the files. A fresh session continued from it. |

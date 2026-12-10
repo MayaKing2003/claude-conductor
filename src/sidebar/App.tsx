@@ -860,7 +860,7 @@ function TaskLine({ row, selected, inView }: { row: TaskRow; selected: boolean; 
   const fg = selected ? "whiteBright" : undefined;
   return (
     <Box flexDirection="column" flexShrink={0}>
-      <Box backgroundColor={selected ? "blue" : undefined}>
+      <Box backgroundColor={selected ? "gray" : undefined}>
         <Text color={inView ? "cyan" : fg}>{inView ? "▶" : " "}</Text>
         <Box flexGrow={1} flexShrink={1} overflow="hidden">
           <Text
