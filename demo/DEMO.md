@@ -1,69 +1,67 @@
-# tam alpha demo (≈4 minutes)
+# Baton demo (about 6 minutes)
 
-What it shows: tasks that outlive sessions (and remember them: history + recap), live "needs you" status, resuming from a
-saved checkpoint, and an agent delegating to a child agent whose result arrives in the
-parent's next prompt, with nothing copied by hand.
+What it shows: tasks that outlive sessions, live "needs you" status, skills run one at a
+time (step mode) or in a row (automatic mode), subtasks in their own worktrees that take
+turns on the same function, a session that rolls over before its context fills, and the
+settings panel.
 
 ## Setup (before recording)
 
 ```bash
-npm install && npm link                # once, in claude-conductor: puts `tam` on PATH
-demo/setup-demo.sh ~/tam-demo          # sandbox repo: calc.mjs + goal + 2 tasks
-cd ~/tam-demo
-export TAM_AGENT_CMD="claude --permission-mode default"   # so permission prompts appear
-tam
+npm install && npm link        # once, in claude-conductor: puts `baton` on PATH
+baton demo                     # builds ~/baton-demo/1-just-started … 4-all-skills
 ```
 
 Use `npm link`, not a shell alias: the shells inside the workspace's panes are new
-shells, so an alias defined outside tmux isn't there when you run `tam open` (step 6).
+shells, so an alias defined outside tmux isn't there.
 
-Use a wide terminal (≥140 columns). The first time Claude opens the sandbox it asks
-whether to trust the folder: answer yes before you start recording, or cut it out.
+Use a wide terminal (at least 140 columns). `baton demo` can be re-run any time; it resets
+every project to its save point (`baton demo --stage 2` resets one).
+
+The four projects (a small recipe CLI, "recipe-box"):
+
+| Project | What's in it |
+|---|---|
+| `1-just-started` | A goal and four tasks, no agents yet. ⏎ on a task starts a real Claude. |
+| `2-halfway` | Every state at once: an agent that needs you, agents working, a subtask ready to land, failed checks, a task waiting in a chain, a flow partway through, two subtasks taking turns on one function, a session close to rolling over, and one that already did. The agents here are scripted stand-ins, so nothing costs anything. |
+| `3-finished` | Everything landed and verified: history, recap and `baton why` have a full record to show. |
+| `4-all-skills` | One task taken through plan → write → test → deploy by a real Claude run: the plan file, the code, the test report and the pushed branch, with every step in its history. |
 
 ## Script
 
-| # | Do | Point out |
-|---|----|-----------|
-| 1 | `tam` | Sidebar on the left: goal "Calculator v1", two tasks, **no agent**. Home shell on the right. |
-| 2 | In the sidebar, Enter on **#1 Add multiply and divide** | tam launches Claude for the task in the right pane, with hooks + MCP configured just for this launch. Badge: **starting → idle**. |
-| 3 | Type: *Implement this task now: edit calc.mjs, check it with a quick node one-liner, then commit.* | **● working**, then **! needs you** with a red "!1 needs you" header the moment Claude asks to edit (PermissionRequest hook, ~100 ms). Approve the prompts. |
-| 4 | Type: *Save a tam checkpoint of this task. The next step is a proper test file for mul and div.* | Claude calls `save_checkpoint` (completed / decisions / verification / next steps, plus git state). |
-| 5 | Kill the pane (`prefix x`, or close it) | Sidebar: **· no agent** within ~2 s. The home shell comes back on the right. The task is still there. |
-| 6 | In the home shell: `tam open 1 --fresh` | A **new** conversation opens. Ask: *Without calling tools: what's done and what's next?* It restates the checkpoint, injected at SessionStart. |
-| 7 | Type: *Use delegate_task to have a child agent add calc.test.mjs (node:assert) covering mul and div, including division by zero. It should run the tests, commit, and submit_handoff. Don't wait for it.* | Sidebar: child **#3** nested under #1, **● working**, in its own branch + worktree (`.tam/worktrees/3-…`). Optional: select #3 and Enter to watch it, then Enter on #1 to come back. |
-| 8 | When #3 goes **○ idle**, type in #1: *Any update on the subtask?* | The child's handoff (outcome, branch @ commit, summary) arrives with this prompt. The parent reports it and asks before merging. |
-| 9 | `tam list` | Tasks and status from the CLI (`--json` for scripts). |
-| 10 | `tam history 1`, then `tam recap 1` | Every session (the killed one too), the checkpoint and the child's handoff in one timeline; then the same record as a paste-ready Markdown summary. In the sidebar, `h` shows the same history. |
+| # | Where | Do | Point out |
+|---|---|---|---|
+| 1 | `2-halfway` | `cd ~/baton-demo/2-halfway && baton` | Sidebar on the left. Red header: **!1 needs you**. Each task's badge is live: needs you, working, ready to land, ✗ checks fail, ⧗ after #3 (a chain), ⧗ waiting. |
+| 2 | | Press `n` | Jumps to what needs you first (#2). The card shows its last checkpoint and **context 71% · rolls over at 75%**. ⏎ shows its agent at the permission prompt; `ctrl+q` comes back. |
+| 3 | | Select **#8 Import recipes from a URL** | Automatic mode: **» plan ✓ write ● test · deploy ·**. Each step starts when the last reports done; the plan step's output (`plans/import.md`) is passed on. |
+| 4 | | Select **#10 Rank results** | **⧗ waiting for searchRecipes in src/search.js (#9)**. Two subtasks of #3 want the same function; #9 is changing it, #10 waits its turn and is woken, with #9's change merged in, when #9 lands. Other functions in the file stay free. |
+| 5 | | Select **#3**, press `h`; then `esc`, `tab` to the home shell and `baton show 3` | History: **session 1 rolled over** (its context was nearly full). `baton show` prints the summary it left: it keeps the person's requests in order ("match whole words (replaces earlier: match any substring)"), what was tried and failed, and the files. A fresh session continued from it. |
+| 6 | | Select **#5**, look at the card | **✗ checks fail**: the agent's checkpoint said tests pass; Baton re-ran them and they don't. The test skill's step ended blocked with the reason. |
+| 7 | | Press `,` (or click ⚙ top right) | Settings: bug log, history, rollover (←→ moves the threshold). `tab` → every command and what it does; `tab` → the files you can edit to customize Baton (your skills, style guide, this repo's deploy steps). `esc` closes. |
+| 8 | `4-all-skills` | `q`, then `cd ../4-all-skills && baton`; select #1, press `h` | The four skills in order, each with its summary and output: the plan, the commits, the test report, the pushed branch. Open `.baton/deploy.md`: this repo replaced the default GitHub deploy steps with its own. |
+| 9 | `1-just-started` | `q`, `cd ../1-just-started && baton`; select #2, press `s`, pick **plan** | Step mode: Baton starts a real Claude and types `/baton:plan`. (Costs a real session; skip if recording offline.) |
+| 10 | `3-finished` | `baton recap 3`, then `baton why "whole words"` | The same record as a paste-ready summary; search across every task's decisions. |
 
-## Functional vs. not yet
+Talking points between steps:
+- Nothing is installed globally: every agent launch gets its hooks, MCP tools and skills on
+  the command line, so your own Claude setup is untouched.
+- Subtasks work in their own git worktrees. A parent pauses its own writing while a subtask
+  changes code, and continues from the merged result.
+- The skills (plan, write, test, deploy) are plain files you can edit: `baton skills edit plan`.
 
-Working in the alpha:
-- Goals and tasks (CLI), task lifecycle (close / archive / reopen / delete with guards)
-- Per-launch Claude Code sessions in tmux; sidebar with live status (working, needs
-  you, idle, starting, no agent); switching panes; dead-pane detection
-- Structured checkpoints with git metadata; task brief injected at session start;
-  `tam open` (continue the last conversation, or `--fresh` from the brief)
-- `delegate_task` → child task + worktree + agent; `submit_handoff`; delivery on the
-  parent's next prompt
-- Drift nudges (save a checkpoint after 3+ unsaved commits) and an automatic snapshot
-  when a session ends with unsaved work; `tam why` search over every task's record
-- `tam verify`: re-runs a checkpoint's recorded test commands; contradicted claims
-  show in the sidebar and the next brief
-- "Since you last looked": news markers in the sidebar, a catch-up in `tam open`, and
-  `tam inbox`
-- Task chains: `tam new --after`, `tam chain`, `delegate_task` `after`; the waiting task
-  starts when its dependencies finish
-- `tam land`: preview and merge a finished subtask's branch
+## Recording
 
-Placeholders / not yet built:
-- `tam done` doesn't yet require a recent checkpoint
-- No `/checkpoint` slash command; ask the agent in words
-- Delegation: no 4-child limit, no clean-worktree enforcement, no conversation fork,
-  no worktree cleanup command
-- Codex and Gemini CLI adapters (`--agent`) are untested against the real CLIs; no live
-  status for them; Gemini gets no tam MCP tools
+The repo holds text captures only (`demo/captures/`). To make screenshots and video:
+
+1. `baton demo` to reset the projects.
+2. Set the terminal to about 160×45, a dark theme, and a font size readable at 1080p.
+3. Record each row of the script as its own clip, so a mistake costs one clip.
+4. Screenshots worth having: the halfway sidebar (step 1), the flow card (3), the waiting
+   subtask (4), the rollover history (5), each settings tab (7), and the four-skill history (8).
 
 ## Rehearsal
 
-`demo/rehearse.sh <new-dir>` runs this whole script against real Claude Code on a
-private tmux server and saves a text capture after each step to `demo/captures/`.
+`demo/rehearse.sh <new-dir>` drives the older single-project walkthrough against real
+Claude Code on a private tmux server and saves a text capture after each step to
+`demo/captures/`. It uses real model calls and answers the agent's permission prompts
+itself, so run it only in the sandbox folder it creates.

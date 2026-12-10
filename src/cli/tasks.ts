@@ -299,8 +299,12 @@ export function registerTaskCommands(program: Command): void {
             cp
               ? `  ${dim(cp.kind === "manual" ? "checkpoint" : "auto snapshot")} ${dim(shortTime(cp.createdAt))}`
               : `  ${dim("no checkpoint yet")}`,
+            cp ? list("asked", cp.requests) : "",
+            cp?.current ? `    ${dim("now")} ${cp.current}` : "",
             cp ? list("done", cp.completed) : "",
             cp ? list("decided", cp.decisions) : "",
+            cp ? list("tried", cp.tried) : "",
+            cp ? list("touched", cp.files) : "",
             cp
               ? list(
                   "checked",

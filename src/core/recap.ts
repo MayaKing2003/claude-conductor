@@ -46,6 +46,11 @@ export function recapFromHistory(
   };
   if (!latest) out.push("", "_No checkpoints saved yet._");
   section(
+    "Requests",
+    (latest?.requests ?? []).map((s) => `- ${s}`),
+  );
+  if (latest?.current) out.push("", `**In progress:** ${latest.current}`);
+  section(
     "Done",
     unique(checkpoints.flatMap((c) => c.completed)).map((s) => `- ${s}`),
   );
@@ -58,6 +63,10 @@ export function recapFromHistory(
     (latest?.verification ?? []).map(
       (v) => `- \`${v.command}\`: ${v.result.replace("_", " ")}${v.note ? ` (${v.note})` : ""}`,
     ),
+  );
+  section(
+    "Tried and failed",
+    unique(checkpoints.flatMap((c) => c.tried)).map((s) => `- ${s}`),
   );
   section("Subtasks", h.children.map(childLine));
   section(

@@ -131,7 +131,9 @@ export function historyEntries(h: TaskHistory, now = new Date().toISOString()): 
         add(
           end,
           "session-end",
-          `session ${n} ended after ${formatDuration(s.startedAt, end)}${s.exitReason ? ` (${s.exitReason})` : ""}`,
+          s.exitReason === "rolled over"
+            ? `session ${n} rolled over after ${formatDuration(s.startedAt, end)}: its context was nearly full, so a fresh session continued from its summary`
+            : `session ${n} ended after ${formatDuration(s.startedAt, end)}${s.exitReason ? ` (${s.exitReason})` : ""}`,
         );
       } else {
         add(

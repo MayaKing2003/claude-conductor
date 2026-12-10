@@ -69,6 +69,21 @@ describe("buildRecap", () => {
     expect(md.endsWith("### Next steps\n1. write README\n2. open PR")).toBe(true);
   });
 
+  it("includes the summary's requests, work in progress and failed approaches", () => {
+    const g = createGoal(db, { title: "g" }).id;
+    const t = createTask(db, { goalId: g, title: "parser" });
+    saveCheckpoint(db, {
+      taskId: t.id,
+      requests: ['"tabs" (replaces earlier: "2 spaces")'],
+      current: "rewriting parse()",
+      tried: ["regex parser: too slow"],
+    });
+    const md = buildRecap(db, t.id);
+    expect(md).toContain('### Requests\n- "tabs" (replaces earlier: "2 spaces")');
+    expect(md).toContain("**In progress:** rewriting parse()");
+    expect(md).toContain("### Tried and failed\n- regex parser: too slow");
+  });
+
   it("says so when there's nothing saved yet", () => {
     const g = createGoal(db, { title: "g" }).id;
     const t = createTask(db, { goalId: g, title: "fresh" });
