@@ -114,7 +114,19 @@ describe("the bug log", () => {
     const kept = readBugs(now + 1000);
     expect(kept).toHaveLength(MAX_BUGS);
     expect(kept[0]?.title).toBe("bug 5"); // the oldest went first
+    // the aged and torn lines went at the first log; the rest waits for 50 lines of slack
+    expect(readFileSync(bugLogPath(), "utf8").trim().split("\n")).toHaveLength(MAX_BUGS + 5);
+    for (let i = 0; i < 46; i++)
+      logBug(bug({ title: `more ${i}` }), { repo: "r" }, new Date(now + 300 + i));
     expect(readFileSync(bugLogPath(), "utf8").trim().split("\n")).toHaveLength(MAX_BUGS);
+  });
+
+  it("skips lines that aren't bug entries instead of failing", () => {
+    toggleSetting("bugs");
+    writeFileSync(bugLogPath(), 'null\n42\n"text"\n{}\n');
+    expect(readBugs()).toEqual([]);
+    expect(logBug(bug(), { repo: "r" }).saved).toBe(true);
+    expect(readBugs()).toHaveLength(1);
   });
 
   it("finds patterns: tallies, average attempts, similar lessons merged", () => {

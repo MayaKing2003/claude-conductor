@@ -2,9 +2,10 @@
 import { addDependency, startReadyTasks } from "./chains";
 import type { Db } from "./db";
 import { TamError } from "./errors";
-import { flowKickoff, queueFlow, resolveFlow } from "./flows";
+import { flowKickoff, queueFlow, resolveFlow, undoKickoff } from "./flows";
 import { launchSession, mainRepoRoot } from "./launch";
 import { createTask, getTask } from "./tasks";
+import type { Session } from "./types";
 import { createWorktree } from "./worktree";
 
 export interface DelegateInput {
@@ -114,11 +115,18 @@ export function delegateTask(db: Db, input: DelegateInput): DelegateResult {
     };
   }
   const wt = createWorktree(db, child.id, { parentCwd: input.parentCwd, baseRef: input.baseRef });
-  const { session } = launchSession(db, child.id, {
-    root: mainRepoRoot(input.parentCwd),
-    dbPath: input.dbPath,
-    initialPrompt: flowKickoff(db, child, childKickoff(child.title)),
-  });
+  const initialPrompt = flowKickoff(db, child, childKickoff(child.title));
+  let session: Session;
+  try {
+    ({ session } = launchSession(db, child.id, {
+      root: mainRepoRoot(input.parentCwd),
+      dbPath: input.dbPath,
+      initialPrompt,
+    }));
+  } catch (err) {
+    undoKickoff(db, child.id); // \`baton open\` later starts the flow from its first step
+    throw err;
+  }
   return {
     childTaskId: child.id,
     sessionId: session.id,

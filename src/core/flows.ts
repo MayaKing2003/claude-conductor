@@ -4,7 +4,7 @@
 // with the next skill. Anything the user types that isn't the run's own step pauses it.
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { readConfig } from "./config";
+import { configPath, readConfig } from "./config";
 import type { Db } from "./db";
 import { TamError } from "./errors";
 import { sendPing } from "./notify";
@@ -113,7 +113,13 @@ function setRun(
 
 /** A named flow from the config (default: plan, write, test, deploy) or a list of skills. */
 export function resolveFlow(name?: string, skills?: string[]): { name: string; skills: string[] } {
-  if (skills?.length) {
+  if (skills) {
+    if (!skills.length)
+      throw new TamError(
+        "INVALID_INPUT",
+        "--skills is empty",
+        "name at least one skill, e.g. --skills plan,write",
+      );
     for (const s of skills) checkSkill(s);
     return { name: name ?? skills.join("-"), skills };
   }
@@ -124,16 +130,36 @@ export function resolveFlow(name?: string, skills?: string[]): { name: string; s
     throw new TamError(
       "NOT_FOUND",
       `no flow named ${flowName}`,
-      `flows: ${Object.keys(flows).join(", ")} (edit them in \`baton skills\` config), or pass --skills`,
+      `flows: ${Object.keys(flows).join(", ")} (they're under "flows" in ${configPath()}), or pass --skills`,
     );
   }
-  for (const s of list) checkSkill(s);
-  return { name: flowName, skills: list };
+  // a skill you turned off is skipped (that's what \`baton skills rm\` promises)
+  const on = list.filter((s) => resolveSkill(s).enabled);
+  if (!on.length) {
+    throw new TamError(
+      "INVALID_INPUT",
+      `every skill in flow ${flowName} is turned off`,
+      `turn one back on with \`baton skills restore <skill>\``,
+    );
+  }
+  return { name: flowName, skills: on };
 }
 
 /** The steps this run has recorded, oldest first. */
 const runSteps = (db: Db, run: FlowRun): Step[] =>
   listSteps(db, run.taskId).filter((s) => s.runId === run.id);
+
+/** The run's latest step, if it has recorded one. */
+export const lastRunStep = (db: Db, run: FlowRun): Step | undefined => runSteps(db, run).at(-1);
+
+/**
+ * A done step whose named output isn't there. An output is a file (relative to the task's
+ * checkout) or a URL (a PR or release), which isn't checked.
+ */
+export function missingOutput(step: Step, cwd: string): boolean {
+  if (!step.output || /^[a-z][a-z0-9+.-]*:\/\//i.test(step.output)) return false;
+  return !existsSync(isAbsolute(step.output) ? step.output : join(cwd, step.output));
+}
 
 /** Input for a step: `mode=auto`, the run's request, and what earlier steps wrote. */
 export function stepInput(run: Pick<FlowRun, "input">, outputs: string[]): string {
@@ -172,6 +198,17 @@ interface StartOptions {
 }
 
 function createRun(
+  db: Db,
+  taskId: number,
+  flow: { name: string; skills: string[] },
+  input: string,
+  status: RunStatus,
+): FlowRun {
+  // immediate: two \`baton flow\` commands can't both see no run and both insert one
+  return db.transaction(() => insertRun(db, taskId, flow, input, status)).immediate();
+}
+
+function insertRun(
   db: Db,
   taskId: number,
   flow: { name: string; skills: string[] },
@@ -246,6 +283,16 @@ export function flowKickoff(db: Db, task: Task, fallback: string, context?: stri
   return skillPrompt(task.agent, skill, input);
 }
 
+/** The agent didn't start after flowKickoff: queue the run again so the next start sends it. */
+export function undoKickoff(db: Db, taskId: number): void {
+  const run = activeRun(db, taskId);
+  if (run?.status !== "running") return;
+  db.prepare(
+    "UPDATE steps SET status = 'abandoned' WHERE run_id = ? AND status IN ('sent', 'running')",
+  ).run(run.id);
+  setRun(db, run.id, { status: "queued", position: 0 });
+}
+
 /** `baton flow resume`: rerun an interrupted or blocked step, or start the next one. */
 export function resumeFlow(db: Db, taskId: number, opts: Omit<StartOptions, "name" | "skills">) {
   const run = activeRun(db, taskId);
@@ -256,8 +303,10 @@ export function resumeFlow(db: Db, taskId: number, opts: Omit<StartOptions, "nam
       "start one: baton flow <task>",
     );
   }
-  const last = runSteps(db, run).at(-1);
-  const index = last?.status === "done" ? run.position + 1 : run.position;
+  const last = lastRunStep(db, run);
+  const task = getTask(db, taskId);
+  const advance = last?.status === "done" && !missingOutput(last, task.worktreePath ?? opts.root);
+  const index = advance ? run.position + 1 : run.position;
   if (index >= run.skills.length) {
     return { run: setRun(db, run.id, { status: "done", reason: null }), finished: true as const };
   }
@@ -271,7 +320,7 @@ export function resumeFlow(db: Db, taskId: number, opts: Omit<StartOptions, "nam
     });
     return { run: getRun(db, run.id), ...sent, finished: false as const };
   } catch (err) {
-    setRun(db, run.id, { status: run.status, position: run.position, reason: run.reason ?? "" });
+    setRun(db, run.id, { status: run.status, position: run.position, reason: run.reason });
     throw err;
   }
 }
@@ -309,6 +358,11 @@ export type Advance =
  * current step's gate and decide what happens next. `cwd` resolves output paths.
  */
 export function advanceRun(db: Db, run: FlowRun, cwd: string, after: "stop" | "finish"): Advance {
+  // read and decide against the latest state: a \`baton flow stop\` can land at any time
+  return db.transaction(() => advance(db, getRun(db, run.id), cwd, after)).immediate();
+}
+
+function advance(db: Db, run: FlowRun, cwd: string, after: "stop" | "finish"): Advance {
   if (run.status !== "running") return { kind: "none" };
   const step = runSteps(db, run).at(-1);
   if (!step || step.status === "sent" || step.status === "abandoned") return { kind: "none" };
@@ -329,7 +383,7 @@ export function advanceRun(db: Db, run: FlowRun, cwd: string, after: "stop" | "f
     return { kind: "halted" };
   }
   // done: the output it named must exist
-  if (step.output && !existsSync(isAbsolute(step.output) ? step.output : join(cwd, step.output))) {
+  if (missingOutput(step, cwd)) {
     halt(db, run, "blocked", `${step.skill} named ${step.output}, which doesn't exist`);
     return { kind: "halted" };
   }
@@ -381,10 +435,16 @@ export function flowOnStop(db: Db, session: Session): string | undefined {
  * UserPromptSubmit: the user typed something. Unless it's the run's own step (Baton
  * typed it), the run pauses: the person is steering now (step mode).
  */
-export function flowOnPrompt(db: Db, taskId: number, noted: Step | undefined): void {
+export function flowOnPrompt(
+  db: Db,
+  taskId: number,
+  noted: Step | undefined,
+  prompt?: string,
+): void {
   const run = activeRun(db, taskId);
   if (run?.status !== "running") return;
   if (noted && noted.runId === run.id) return;
+  if (!noted && prompt?.startsWith("[baton]")) return; // Baton typed it (a wake-up), not the person
   setRun(db, run.id, {
     status: "paused",
     reason: noted ? `you ran ${noted.skill} by hand` : "you typed a message",

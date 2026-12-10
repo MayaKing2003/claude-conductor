@@ -19,7 +19,7 @@ export function configDir(env: NodeJS.ProcessEnv = process.env): string {
   if (env.TAM_CONFIG_DIR) return env.TAM_CONFIG_DIR;
   return join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "baton");
 }
-const configPath = () => join(configDir(), "config.json");
+export const configPath = () => join(configDir(), "config.json");
 
 export const SkillName = z
   .string()

@@ -168,13 +168,13 @@ export function buildBrief(ctx: Omit<TaskContext, "brief">): string {
   }
   lines.push("");
   if (latestCheckpoint) lines.push(...formatCheckpoint(latestCheckpoint));
+  else lines.push("No checkpoint yet: this task is starting fresh.");
   if (ctx.previousTranscript) {
     lines.push(
       `Previous conversation: ${ctx.previousTranscript} (read it only for a detail the checkpoint lacks).`,
     );
   }
   if (verification) lines.push("", ...verificationBrief(verification));
-  else lines.push("No checkpoint yet: this task is starting fresh.");
   if (pendingHandoffs.length) {
     const titles = new Map(children.map((c) => [c.id, c.title]));
     lines.push(

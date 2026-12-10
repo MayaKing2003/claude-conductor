@@ -185,12 +185,14 @@ export interface FinishStepInput {
 /** finish_step: close the task's step in flight, recording one first if there is none. */
 export function finishStep(db: Db, f: FinishStepInput): Step {
   return db.transaction(() => {
+    // the step in flight is the one finishing, whatever name the agent gives it (it may say
+    // "baton:plan" or "/baton:plan"); recording another would abandon a flow's step
     let step = openStep(db, f.taskId);
-    if (!step || (f.skill && step.skill !== f.skill)) {
+    if (!step) {
       step = recordStep(db, {
         taskId: f.taskId,
         sessionId: f.sessionId,
-        skill: f.skill ?? step?.skill ?? "unknown",
+        skill: f.skill?.replace(/^\/?(?:baton:)?/, "") || "unknown",
         status: "running",
       });
     }
@@ -269,7 +271,12 @@ export function sendStep(
     mode: opts.mode,
     status: reports ? "sent" : "running",
   });
-  typeLine(session.tmuxPane, line);
+  try {
+    typeLine(session.tmuxPane, line);
+  } catch (err) {
+    db.prepare("UPDATE steps SET status = 'abandoned' WHERE id = ?").run(step.id);
+    throw err;
+  }
   if (!reports) {
     recordSessionStatus(db, session.id, "working");
     return { step, line, confirmed: true };

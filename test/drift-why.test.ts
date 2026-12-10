@@ -97,6 +97,30 @@ describe("checkpoint drift", () => {
     expect(snapshotOnEnd(db, s.id)).toBeUndefined(); // nothing new since
   });
 
+  it("an automatic snapshot carries the last summary forward", () => {
+    saveCheckpoint(db, {
+      taskId: s.taskId,
+      sessionId: s.id,
+      requests: ['"keep the API stable"'],
+      current: "rewriting parse()",
+      tried: ["regex parser: too slow"],
+      files: ["src/parse.ts"],
+      verification: [{ command: "npm test", result: "passed" }],
+      nextSteps: ["error cases"],
+      git: gitState(repo.dir),
+    });
+    commit(repo.dir, "parser");
+    expect(snapshotOnEnd(db, s.id)).toMatchObject({
+      kind: "auto",
+      requests: ['"keep the API stable"'],
+      current: "rewriting parse()",
+      tried: ["regex parser: too slow"],
+      files: ["src/parse.ts"],
+      nextSteps: ["error cases"],
+      completed: ["commit: parser"],
+    });
+  });
+
   it("snapshots uncommitted changes, but not the same ones twice", () => {
     writeFileSync(join(repo.dir, "wip.txt"), "x");
     expect(snapshotOnEnd(db, s.id)?.git.dirty).toBe(true);

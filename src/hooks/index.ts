@@ -209,7 +209,7 @@ export function handleHook(
   if (event === "UserPromptSubmit" && typeof input.prompt === "string") {
     try {
       const step = noteStepPrompt(db, session.taskId, session.id, input.prompt); // /baton:<skill>
-      flowOnPrompt(db, session.taskId, step); // anything else the user types pauses a flow
+      flowOnPrompt(db, session.taskId, step, input.prompt); // anything else the user types pauses a flow
     } catch (err) {
       logHookError(process.env.TAM_DB, event, err);
     }

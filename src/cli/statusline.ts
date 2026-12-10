@@ -5,7 +5,15 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Command } from "commander";
-import { contextUse, findSession, noteContext, openDb, resolveDbPath, rollSession } from "../core";
+import {
+  contextUse,
+  findSession,
+  mainRepoRoot,
+  noteContext,
+  openDb,
+  resolveDbPath,
+  rollSession,
+} from "../core";
 import { action } from "./output";
 
 async function readStdin(): Promise<string> {
@@ -16,13 +24,18 @@ async function readStdin(): Promise<string> {
 }
 
 /** The person's own status line command, in Claude Code's settings order (ours aside). */
-export function ownStatusLine(projectDir: string, env = process.env): string | undefined {
+export function ownStatusLine(
+  projectDir: string | undefined,
+  env = process.env,
+): string | undefined {
   const userDir = env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
-  for (const file of [
-    join(projectDir, ".claude", "settings.local.json"),
-    join(projectDir, ".claude", "settings.json"),
-    join(userDir, "settings.json"),
-  ]) {
+  const project = projectDir
+    ? [
+        join(projectDir, ".claude", "settings.local.json"),
+        join(projectDir, ".claude", "settings.json"),
+      ]
+    : [];
+  for (const file of [...project, join(userDir, "settings.json")]) {
     try {
       if (!existsSync(file)) continue;
       const s = JSON.parse(readFileSync(file, "utf8")) as { statusLine?: { command?: unknown } };
@@ -65,8 +78,16 @@ export function registerStatusLineCommands(program: Command): void {
           // the status line must always print
         }
       }
+      // project settings come from the main checkout only: a subtask's worktree (which its
+      // agent can write) never gets to choose a command Baton runs
       const dir = input.workspace?.project_dir ?? input.cwd ?? process.cwd();
-      const own = ownStatusLine(dir);
+      let root: string | undefined;
+      try {
+        root = mainRepoRoot(dir);
+      } catch {
+        root = undefined; // not a git checkout: only the person's own settings count
+      }
+      const own = ownStatusLine(root);
       if (own) {
         const r = spawnSync("sh", ["-c", own], {
           input: raw,
@@ -74,8 +95,11 @@ export function registerStatusLineCommands(program: Command): void {
           cwd: dir,
           timeout: 3000,
         });
-        process.stdout.write(r.stdout ?? "");
-        return;
+        if (r.status === 0 && r.stdout) {
+          process.stdout.write(r.stdout);
+          return;
+        }
+        // theirs failed or timed out: show ours rather than nothing
       }
       const pct = use.pct === null ? "" : ` · ${Math.round(use.pct)}% context`;
       process.stdout.write(`baton${task === undefined ? "" : ` #${task}`}${pct}\n`);
@@ -90,13 +114,20 @@ export function registerStatusLineCommands(program: Command): void {
           const db = openDb(process.env.TAM_DB ?? resolveDbPath());
           try {
             const r = rollSession(db, sessionId, { dbPath: process.env.TAM_DB ?? resolveDbPath() });
-            return { from: r.from, to: r.to.id, flowStep: r.flowStep ?? null };
+            return {
+              from: r.from,
+              to: r.to?.id ?? null,
+              skipped: r.skipped ?? null,
+              flowStep: r.flowStep ?? null,
+            };
           } finally {
             db.close();
           }
         },
         (r) =>
-          `Rolled over ${r.from} to ${r.to}${r.flowStep ? ` (flow resumes at ${r.flowStep})` : ""}`,
+          r.to
+            ? `Rolled over ${r.from} to ${r.to}${r.flowStep ? ` (flow goes on with ${r.flowStep})` : ""}`
+            : `Didn't roll over ${r.from}: ${r.skipped}`,
         { db: false },
       ),
     );

@@ -18,12 +18,14 @@ import {
   listSteps,
   openDb,
   queueFlow,
+  resolveFlow,
   runLine,
   type Session,
   setTaskAgent,
   shQuote,
   startSession,
   stepInput,
+  undoKickoff,
 } from "../src/core";
 import { handleHook } from "../src/hooks";
 import { runTam, tamJson, tempRepo } from "./helpers";
@@ -129,6 +131,51 @@ describe("flows", () => {
     });
     finish(); // the hand-run step finishing doesn't restart the flow
     expect(stop()).toBeUndefined();
+  });
+
+  it("finish_step closes the step in flight whatever skill name the agent gives", () => {
+    const run = begin(["plan", "write"]);
+    finishStep(db, {
+      taskId,
+      sessionId: s.id,
+      summary: "ok",
+      outcome: "done",
+      skill: "baton:plan",
+    });
+    expect(stop()?.reason).toContain('"write"');
+    expect(listSteps(db, taskId).map((x) => [x.skill, x.status])).toEqual([
+      ["plan", "done"],
+      ["write", "running"],
+    ]);
+    expect(getRun(db, run.id).status).toBe("running");
+  });
+
+  it("a URL output (a PR, a release) isn't checked as a file", () => {
+    const run = begin(["deploy", "plan"]);
+    finish("done", "https://github.com/o/r/pull/7");
+    expect(stop()?.reason).toContain('"plan"');
+    expect(getRun(db, run.id).status).toBe("running");
+  });
+
+  it("Baton's own typed messages (wake-ups) don't pause a flow", () => {
+    const run = begin(["plan", "write"]);
+    handleHook(db, s.id, "UserPromptSubmit", { prompt: "[baton] It's your turn to change x.ts" });
+    expect(getRun(db, run.id).status).toBe("running");
+  });
+
+  it("a launch that fails after the kickoff queues the flow again", () => {
+    const run = queueFlow(db, taskId, { skills: ["plan", "write"] });
+    flowKickoff(db, { ...run, id: taskId, agent: "claude" } as never, "fallback");
+    expect(getRun(db, run.id).status).toBe("running");
+    undoKickoff(db, taskId);
+    expect(getRun(db, run.id)).toMatchObject({ status: "queued", position: 0 });
+    expect(listSteps(db, taskId)[0]?.status).toBe("abandoned");
+    // the next start sends the first step again
+    expect(flowKickoff(db, { ...run, id: taskId, agent: "claude" } as never, "x")).toMatch(/plan/);
+  });
+
+  it("an empty --skills is an error, not the default flow", () => {
+    expect(() => resolveFlow(undefined, [])).toThrow(/--skills is empty/);
   });
 
   it("allows one flow per task", () => {

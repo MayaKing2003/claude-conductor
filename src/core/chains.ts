@@ -4,7 +4,7 @@
 // from the finished sibling's commit, so the work builds on it.
 import type { Db } from "./db";
 import { TamError } from "./errors";
-import { flowKickoff } from "./flows";
+import { flowKickoff, undoKickoff } from "./flows";
 import { listHandoffsFrom } from "./handoffs";
 import { launchSession, mainRepoRoot } from "./launch";
 import { NOW } from "./sql";
@@ -131,6 +131,10 @@ export const chainKickoff = (task: Task, deps: Dependency[]) => {
   return `${after} finished, so your baton task "${task.title}" can start now. What they produced is in the baton task brief above (Started after); build on it. Your instructions are there too; ${finish}`;
 };
 
+/** The part of the kickoff a flow's first step needs (its own steps say when to hand off). */
+export const chainContext = (deps: Dependency[]) =>
+  `${deps.map((d) => `#${d.task.id} "${d.task.title}"`).join(", ")} finished; what they produced is in the brief (Started after). Build on it.`;
+
 export interface ChainStart {
   taskId: number;
   sessionId?: string;
@@ -177,11 +181,20 @@ export function startReadyTasks(db: Db, opts: StartReadyOptions): ChainStart[] {
         task = getTask(db, taskId);
       }
       const kickoff = chainKickoff(task, deps);
-      const prompt = flowKickoff(db, task, kickoff, kickoff);
-      const sessionId = opts.launch
-        ? opts.launch(taskId, prompt)
-        : launchSession(db, taskId, { root: opts.root, dbPath: opts.dbPath, initialPrompt: prompt })
-            .session.id;
+      const prompt = flowKickoff(db, task, kickoff, chainContext(deps));
+      let sessionId: string;
+      try {
+        sessionId = opts.launch
+          ? opts.launch(taskId, prompt)
+          : launchSession(db, taskId, {
+              root: opts.root,
+              dbPath: opts.dbPath,
+              initialPrompt: prompt,
+            }).session.id;
+      } catch (err) {
+        undoKickoff(db, taskId);
+        throw err;
+      }
       started.push({ taskId, sessionId });
     } catch (err) {
       started.push({ taskId, error: err instanceof Error ? err.message : String(err) });

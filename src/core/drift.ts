@@ -111,8 +111,14 @@ export function snapshotOnEnd(db: Db, sessionId: string): Checkpoint | undefined
     taskId: session.taskId,
     sessionId: session.id,
     kind: "auto",
-    completed: [...d.commits].reverse().map((c) => `commit: ${c}`),
+    // carry the last summary forward: the brief reads only the latest checkpoint
+    requests: prev?.requests ?? [],
+    current: prev?.current ?? undefined,
+    completed: [...(prev?.completed ?? []), ...[...d.commits].reverse().map((c) => `commit: ${c}`)],
     decisions: prev?.decisions ?? [],
+    tried: prev?.tried ?? [],
+    files: prev?.files ?? [],
+    verification: prev?.verification ?? [],
     blockers: prev?.blockers ?? [],
     nextSteps: prev?.nextSteps ?? [],
     notes: [

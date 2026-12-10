@@ -3,18 +3,26 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  activeRun,
   configDir,
   contextUse,
   createGoal,
   createTask,
   type Db,
+  endSession,
   findResumableConversation,
+  finishStep,
+  flowKickoff,
+  getRun,
+  getTask,
   getTaskContext,
   listAllCheckpoints,
   noteContext,
   openDb,
+  queueFlow,
   ROLLOVER_REQUEST,
   rolloverOnStop,
+  rollSession,
   type Session,
   saveCheckpoint,
   setTranscriptPath,
@@ -100,6 +108,65 @@ describe("rollover", () => {
     expect(rolloverOnStop(db, session, start)).toBe("rolling");
   });
 
+  it("waits before asking again after a failed rollover; frees a stuck one", () => {
+    db.prepare(
+      `UPDATE sessions SET rollover = NULL, rollover_at = ${"strftime('%Y-%m-%dT%H:%M:%fZ','now')"} WHERE id = ?`,
+    ).run(session.id);
+    expect(noteContext(db, session.id, { pct: 90, tokens: 1, size: 2 })).toBe(false);
+    db.prepare("UPDATE sessions SET rollover_at = '2020-01-01T00:00:00.000Z' WHERE id = ?").run(
+      session.id,
+    );
+    expect(noteContext(db, session.id, { pct: 90, tokens: 1, size: 2 })).toBe(true);
+
+    db.prepare(
+      "UPDATE sessions SET rollover = 'rolling', rollover_at = '2020-01-01T00:00:00.000Z' WHERE id = ?",
+    ).run(session.id);
+    expect(rolloverOnStop(db, session, () => {})).toBeUndefined();
+    expect(state(db, session.id)).toBeNull();
+  });
+
+  it("holds back what the flow says next for the fresh session, applying its gates now", () => {
+    const child = createTask(db, { goalId: 1, title: "child", parentTaskId: taskId });
+    const cs = startSession(db, { taskId: child.id, cwd: "/nowhere" });
+    queueFlow(db, child.id, { skills: ["write"] });
+    handleHook(db, cs.id, "UserPromptSubmit", { prompt: flowKickoff(db, child, "x") });
+    finishStep(db, { taskId: child.id, sessionId: cs.id, summary: "ok", outcome: "done" });
+    noteContext(db, cs.id, { pct: 80, tokens: 1, size: 2 });
+    expect(handleHook(db, cs.id, "Stop", {})?.reason).toBe(ROLLOVER_REQUEST);
+    expect(activeRun(db, child.id)).toBeUndefined(); // the flow finished (and pinged)
+    const held = db.prepare("SELECT rollover_next FROM sessions WHERE id = ?").get(cs.id) as {
+      rollover_next: string | null;
+    };
+    expect(held.rollover_next).toContain("submit_handoff");
+
+    // a blocked step halts the flow at once; nothing is held back
+    const t2 = createTask(db, { goalId: 1, title: "t2" }).id;
+    const s2 = startSession(db, { taskId: t2, cwd: "/nowhere" });
+    const run = queueFlow(db, t2, { skills: ["plan", "write"] });
+    handleHook(db, s2.id, "UserPromptSubmit", { prompt: flowKickoff(db, getTask(db, t2), "x") });
+    finishStep(db, { taskId: t2, sessionId: s2.id, summary: "no", outcome: "blocked" });
+    noteContext(db, s2.id, { pct: 80, tokens: 1, size: 2 });
+    handleHook(db, s2.id, "Stop", {});
+    expect(getRun(db, run.id).status).toBe("blocked");
+  });
+
+  it("never cuts a busy agent's turn short, and skips a session that already ended", () => {
+    noteContext(db, session.id, { pct: 80, tokens: 1, size: 2 });
+    rolloverOnStop(db, session, () => {});
+    rolloverOnStop(db, session, () => {}); // rolling
+    db.prepare("UPDATE sessions SET status = 'working' WHERE id = ?").run(session.id);
+    const r = rollSession(db, session.id, { dbPath: ":memory:", idleWaitMs: 0 });
+    expect(r.to).toBeUndefined();
+    expect(r.skipped).toMatch(/busy/);
+    expect(state(db, session.id)).toBe("asked");
+    expect(rolloverOnStop(db, session, () => {})).toBe("rolling"); // at the end of that turn
+
+    endSession(db, session.id, "session end");
+    const r2 = rollSession(db, session.id, { dbPath: ":memory:", idleWaitMs: 0 });
+    expect(r2.skipped).toMatch(/already ended/);
+    expect(state(db, session.id)).toBe("done");
+  });
+
   it("the Stop hook sends the request; PreCompact gets the same summary rules", () => {
     noteContext(db, session.id, { pct: 80, tokens: 1, size: 2 });
     expect(handleHook(db, session.id, "Stop", {})).toEqual({
@@ -118,8 +185,30 @@ describe("rollover", () => {
     writeFileSync(file, "");
     setTranscriptPath(db, session.id, file);
     expect(findResumableConversation(db, taskId)).toBe(session.claudeSessionId);
+    // due (or asked, or a stuck rolling) never rolled: still the conversation to resume
     noteContext(db, session.id, { pct: 80, tokens: 1, size: 2 });
+    expect(findResumableConversation(db, taskId)).toBe(session.claudeSessionId);
+    db.prepare("UPDATE sessions SET rollover = 'done' WHERE id = ?").run(session.id);
     expect(findResumableConversation(db, taskId)).toBeUndefined();
+  });
+
+  it("never falls back past a finished rollover to an older conversation", () => {
+    const dir = join(configDir(), "t2");
+    mkdirSync(dir, { recursive: true });
+    const older = join(dir, "older.jsonl");
+    writeFileSync(older, "");
+    setTranscriptPath(db, session.id, older);
+    db.prepare(
+      "UPDATE sessions SET rollover = 'done', started_at = '2026-01-01T00:00:00.000Z' WHERE id = ?",
+    ).run(session.id);
+    endSession(db, session.id, "rolled over");
+    // the fresh session hasn't written a transcript yet
+    const fresh = startSession(db, { taskId, cwd: "/tmp" });
+    expect(findResumableConversation(db, taskId)).toBeUndefined();
+    const file = join(dir, "fresh.jsonl");
+    writeFileSync(file, "");
+    setTranscriptPath(db, fresh.id, file);
+    expect(findResumableConversation(db, taskId)).toBe(fresh.claudeSessionId);
   });
 });
 
@@ -147,6 +236,7 @@ describe("the summary and history mode", () => {
     expect(brief).toMatch(/In progress: rewriting parse\(\)/);
     expect(brief).toMatch(/Tried and failed:\n- regex parser/);
     expect(brief).toMatch(/Files:\n- src\/parse.ts/);
+    expect(brief).not.toContain("No checkpoint yet");
   });
 
   it("with history on, every checkpoint is kept", () => {

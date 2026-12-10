@@ -2,6 +2,7 @@
 import { readSettings } from "./config";
 import type { Db } from "./db";
 import { TamError } from "./errors";
+import { flowKickoff, undoKickoff } from "./flows";
 import { launchSession } from "./launch";
 import {
   endSession,
@@ -57,12 +58,21 @@ export function startTask(
     opts.mode === "resume" && getTask(db, taskId).agent === "claude" && readSettings().history
       ? findResumableConversation(db, taskId)
       : undefined;
-  const { session } = launchSession(db, taskId, {
-    root: opts.root,
-    dbPath: opts.dbPath,
-    resumeClaudeSessionId: previous,
-    initialPrompt: opts.initialPrompt,
-  });
+  // a flow queued for the task (e.g. its first launch failed) starts with this agent
+  const initialPrompt =
+    opts.initialPrompt ?? (flowKickoff(db, getTask(db, taskId), "") || undefined);
+  let session: Session;
+  try {
+    ({ session } = launchSession(db, taskId, {
+      root: opts.root,
+      dbPath: opts.dbPath,
+      resumeClaudeSessionId: previous,
+      initialPrompt,
+    }));
+  } catch (err) {
+    if (initialPrompt && !opts.initialPrompt) undoKickoff(db, taskId);
+    throw err;
+  }
   return { session, resumed: previous !== undefined };
 }
 

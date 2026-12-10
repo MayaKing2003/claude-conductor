@@ -298,4 +298,9 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE sessions ADD COLUMN rollover TEXT CHECK (rollover IN ('due', 'asked', 'rolling', 'done'));
   ALTER TABLE sessions ADD COLUMN rollover_at TEXT;
   `,
+  // 16: what the old session would have been told next (a flow's handoff, a write
+  // wake-up), held back during the summary turn and given to the fresh session instead
+  `
+  ALTER TABLE sessions ADD COLUMN rollover_next TEXT;
+  `,
 ];

@@ -1,7 +1,7 @@
 // The bug log: the bigger bugs the test skill fixed (or gave up on), saved when the `bugs`
 // setting is on, so patterns across them can improve the skills. One JSON line per bug in
 // the user's config folder, across repos, pruned to a 90-day, 200-entry window.
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { configDir, readSettings } from "./config";
@@ -57,25 +57,46 @@ export const bugLogPath = () => join(configDir(), "bugs.jsonl");
 
 const inWindow = (r: Bug, now: number) => now - Date.parse(r.at) <= MAX_BUG_AGE_DAYS * 86_400_000;
 
-/** Logged bugs in the window, oldest first. Rewrites the file when some fell out. */
-export function readBugs(now = Date.now()): Bug[] {
-  const file = bugLogPath();
-  if (!existsSync(file)) return [];
+/** Every parseable entry in the file, oldest first (torn or hand-broken lines are skipped). */
+function readAll(file: string): { bugs: Bug[]; lines: number } {
+  if (!existsSync(file)) return { bugs: [], lines: 0 };
   const lines = readFileSync(file, "utf8").split("\n").filter(Boolean);
-  const all: Bug[] = [];
+  const bugs: Bug[] = [];
   for (const line of lines) {
     try {
-      all.push(JSON.parse(line) as Bug);
+      const r = JSON.parse(line) as unknown;
+      if (r && typeof r === "object" && typeof (r as Bug).at === "string") bugs.push(r as Bug);
     } catch {
-      // a torn or hand-edited line: drop it
+      // skip it
     }
   }
-  const kept = all.filter((r) => inWindow(r, now)).slice(-MAX_BUGS);
-  if (kept.length !== lines.length) {
-    writeFileSync(file, kept.map((r) => `${JSON.stringify(r)}\n`).join(""));
-  }
-  return kept;
+  return { bugs, lines: lines.length };
 }
+
+/** Logged bugs in the window, oldest first. Reading never rewrites the file. */
+export function readBugs(now = Date.now()): Bug[] {
+  return readAll(bugLogPath())
+    .bugs.filter((r) => inWindow(r, now))
+    .slice(-MAX_BUGS);
+}
+
+/**
+ * Drop entries outside the window. Only once the file is well past the limit or its oldest
+ * entry has aged out, so most logs are a plain append; the rewrite is atomic (rename).
+ */
+function prune(now: number): void {
+  const file = bugLogPath();
+  const { bugs, lines } = readAll(file);
+  const aged = bugs.length > 0 && !inWindow(bugs[0] as Bug, now);
+  if (!aged && lines <= MAX_BUGS + PRUNE_SLACK) return;
+  const kept = bugs.filter((r) => inWindow(r, now)).slice(-MAX_BUGS);
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, kept.map((r) => `${JSON.stringify(r)}\n`).join(""));
+  renameSync(tmp, file);
+}
+
+/** How far past MAX_BUGS the file may grow before it's trimmed. */
+const PRUNE_SLACK = 50;
 
 export type LogBugResult = { saved: true; bug: Bug } | { saved: false; reason: string };
 
@@ -96,7 +117,7 @@ export function logBug(
     skill: meta.skill ?? null,
   };
   appendFileSync(bugLogPath(), `${JSON.stringify(bug)}\n`);
-  readBugs(now.getTime()); // prune
+  prune(now.getTime());
   return { saved: true, bug };
 }
 

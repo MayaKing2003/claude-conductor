@@ -9,13 +9,15 @@ import { spawn } from "node:child_process";
 import { readSettings } from "./config";
 import type { Db } from "./db";
 import { snapshotOnEnd } from "./drift";
-import { activeRun, resumeFlow } from "./flows";
+import { activeRun, advanceRun, lastRunStep } from "./flows";
 import { mainRepoRoot, TAM_BIN } from "./launch";
 import { wakeOnStop } from "./leases";
 import { endSession, findSession, getSession } from "./sessions";
+import { skillPrompt } from "./skills";
 import { NOW } from "./sql";
 import { sleepSync } from "./steps";
 import { startTask } from "./switch";
+import { getTask } from "./tasks";
 import { killPane, workspaceName } from "./tmux";
 import type { Session } from "./types";
 import { paneInView, showPane } from "./workspace";
@@ -51,6 +53,9 @@ export function contextUse(input: unknown): ContextUse {
   return { pct, tokens, size };
 }
 
+/** After a failed rollover, wait this long before asking again. */
+const RETRY_MINUTES = 30;
+
 /** Status line: save the session's context use; mark it due for rollover at the threshold. */
 export function noteContext(db: Db, sessionId: string, use: ContextUse): boolean {
   const session = findSession(db, sessionId);
@@ -62,7 +67,8 @@ export function noteContext(db: Db, sessionId: string, use: ContextUse): boolean
   if (at === false || use.pct === null || use.pct < at || session.agent !== "claude") return false;
   const r = db
     .prepare(
-      `UPDATE sessions SET rollover = 'due', rollover_at = ${NOW} WHERE id = ? AND rollover IS NULL`,
+      `UPDATE sessions SET rollover = 'due', rollover_at = ${NOW} WHERE id = ? AND rollover IS NULL
+         AND (rollover_at IS NULL OR rollover_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${RETRY_MINUTES} minutes'))`,
     )
     .run(sessionId);
   return r.changes > 0;
@@ -75,15 +81,41 @@ function rolloverState(db: Db, sessionId: string): { state: string | null; at: s
   return { state: row?.rollover ?? null, at: row?.rollover_at ?? null };
 }
 
-const setState = (db: Db, sessionId: string, state: string) =>
+const setState = (db: Db, sessionId: string, state: string | null) =>
   db
     .prepare(`UPDATE sessions SET rollover = ?, rollover_at = ${NOW} WHERE id = ?`)
     .run(state, sessionId);
 
+/** A stuck 'rolling' (the detached process never ran) stops blocking after this long. */
+const STUCK_MS = 10 * 60_000;
+
+/** First prompt of a subtask's fresh session when nothing else is pending. */
+export const CONTINUE_PROMPT =
+  "[baton] This is a fresh session for your task: the previous one's context was nearly full. Your summary is in the brief above. Carry on from what's in progress and the next steps.";
+
 /**
- * Stop hook, before anything else: the summary request when the session is due; once the
- * agent has answered it, start the rollover (detached) and return "rolling" so nothing
- * else (a flow's next step) starts in the old session.
+ * What the session would be told next at the end of this turn, applying the flow's gates
+ * now (a blocked step halts, a finished flow pings). A step left in flight is resent in
+ * the fresh session instead (see rollSession), so it isn't nudged here.
+ */
+function heldBackNext(db: Db, session: Session): string | undefined {
+  const run = activeRun(db, session.taskId);
+  const last = run ? lastRunStep(db, run) : undefined;
+  const inFlight =
+    run?.status === "running" && (last?.status === "sent" || last?.status === "running");
+  let next: string | undefined;
+  if (run && !inFlight) {
+    const a = advanceRun(db, run, session.cwd, "stop");
+    // a next step is recorded as in flight; rollSession sends it as its own line
+    if (a.kind === "continue" && !a.step) next = a.text;
+  }
+  return next ?? wakeOnStop(db, session.taskId);
+}
+
+/**
+ * Stop hook, before anything else: the summary request when the session is due (holding
+ * back whatever came next for the fresh session); once the agent has answered it, start
+ * the rollover (detached) and return "rolling" so nothing else starts in the old session.
  */
 export function rolloverOnStop(
   db: Db,
@@ -92,8 +124,15 @@ export function rolloverOnStop(
 ): string | "rolling" | undefined {
   const { state, at } = rolloverState(db, session.id);
   if (state === "due") {
-    setState(db, session.id, "asked");
+    const next = heldBackNext(db, session);
+    db.prepare(
+      `UPDATE sessions SET rollover = 'asked', rollover_at = ${NOW}, rollover_next = ? WHERE id = ?`,
+    ).run(next ?? null, session.id);
     return ROLLOVER_REQUEST;
+  }
+  if (state === "rolling" && at && Date.now() - Date.parse(at) > STUCK_MS) {
+    setState(db, session.id, null); // it can roll again once it's due
+    return undefined;
   }
   if (state !== "asked") return undefined;
   const saved = db
@@ -112,21 +151,24 @@ function startRollover(session: Session): void {
     detached: true,
     stdio: "ignore",
   });
-  child.on("error", () => {}); // a hook never crashes over it; the session just doesn't roll
+  child.on("error", () => {}); // a hook never crashes over it; STUCK_MS frees the state
   child.unref();
 }
 
 export interface RolloverResult {
   from: string;
-  to: Session;
+  /** The fresh session; missing when the rollover didn't happen (`skipped` says why). */
+  to?: Session;
+  skipped?: string;
   /** The flow step the new session started with, if a flow was running. */
   flowStep?: string;
 }
 
 /**
  * `baton rollover <session>`: once the old agent is idle, start a fresh session for the
- * task (a running flow resumes in it; a pending write wake-up is passed on), show it
- * where the old one was, and end the old one.
+ * task, show it where the old one was, and end the old one. The fresh session gets the
+ * flow step that was in flight, or what the old one would have been told next, or (a
+ * subtask, which works on its own) a prompt to carry on.
  */
 export function rollSession(
   db: Db,
@@ -134,40 +176,60 @@ export function rollSession(
   opts: { dbPath: string; idleWaitMs?: number },
 ): RolloverResult {
   const deadline = Date.now() + (opts.idleWaitMs ?? 60_000);
-  while (Date.now() < deadline && getSession(db, sessionId).status === "working") sleepSync(250);
+  const busy = (s: Session) => s.status === "working" || s.status === "waiting";
+  while (Date.now() < deadline && busy(getSession(db, sessionId))) sleepSync(250);
   const old = getSession(db, sessionId);
-  const root = mainRepoRoot(old.cwd);
-  const ws = workspaceName(root);
-  let inView = false;
-  try {
-    inView = paneInView(ws)?.id === old.tmuxPane;
-  } catch {
-    // no workspace
+  if (old.status === "stopped") {
+    // the person closed it meanwhile; the summary is saved, the next start is fresh
+    setState(db, old.id, "done");
+    return { from: old.id, skipped: "the session already ended" };
   }
-  endSession(db, old.id, "rolled over");
+  if (busy(old)) {
+    // the person (or a permission prompt) has it busy: never cut a turn short; roll at the
+    // end of this one instead (the summary is already saved, so it won't be asked again)
+    db.prepare("UPDATE sessions SET rollover = 'asked' WHERE id = ?").run(old.id);
+    return { from: old.id, skipped: "the agent is busy; it rolls over when this turn ends" };
+  }
   let to: Session;
   let flowStep: string | undefined;
+  let inView = false;
+  let ws = "";
   try {
-    const run = activeRun(db, old.taskId);
-    if (run?.status === "running") {
-      const r = resumeFlow(db, old.taskId, { root, dbPath: opts.dbPath });
-      flowStep = r.finished ? undefined : r.step.skill;
+    const root = mainRepoRoot(old.cwd);
+    ws = workspaceName(root);
+    try {
+      inView = paneInView(ws)?.id === old.tmuxPane;
+    } catch {
+      // no workspace
     }
+    const task = getTask(db, old.taskId);
+    const held = db.prepare("SELECT rollover_next FROM sessions WHERE id = ?").get(old.id) as {
+      rollover_next: string | null;
+    };
+    endSession(db, old.id, "rolled over");
+    let initialPrompt = held.rollover_next ?? undefined;
+    const run = activeRun(db, old.taskId);
+    const last = run?.status === "running" ? lastRunStep(db, run) : undefined;
+    if (last && (last.status === "sent" || last.status === "running")) {
+      // the step goes on in the fresh session: send its line again, confirmed as it starts
+      db.prepare("UPDATE steps SET status = 'sent', session_id = NULL WHERE id = ?").run(last.id);
+      initialPrompt = skillPrompt(task.agent, last.skill, last.input);
+      flowStep = last.skill;
+    }
+    if (!initialPrompt && task.parentTaskId !== null) initialPrompt = CONTINUE_PROMPT;
     const live = db
       .prepare("SELECT id FROM sessions WHERE task_id = ? AND status <> 'stopped'")
       .get(old.taskId) as { id: string } | undefined;
     to = live
       ? getSession(db, live.id)
-      : startTask(db, old.taskId, {
-          root,
-          dbPath: opts.dbPath,
-          mode: "new",
-          initialPrompt: wakeOnStop(db, old.taskId),
-        }).session;
+      : startTask(db, old.taskId, { root, dbPath: opts.dbPath, mode: "new", initialPrompt })
+          .session;
   } catch (err) {
-    // the new session didn't start: bring the old one back rather than lose the agent
+    // the new session didn't start: bring the old one back rather than lose the agent, and
+    // wait a while before trying again (rollover_at is the backoff clock)
     db.prepare(
-      "UPDATE sessions SET status = 'idle', exit_reason = NULL, ended_at = NULL, rollover = NULL WHERE id = ?",
+      `UPDATE sessions SET status = 'idle', exit_reason = NULL, ended_at = NULL, rollover = NULL,
+         rollover_at = ${NOW} WHERE id = ?`,
     ).run(old.id);
     throw err;
   }
