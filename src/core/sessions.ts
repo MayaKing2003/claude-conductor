@@ -59,7 +59,7 @@ export function startSession(db: Db, input: StartSessionInput): Session {
       throw new TamError(
         "NOT_OPEN",
         `task ${task.id} is ${task.lifecycle}`,
-        `reopen it with \`tam task reopen ${task.id}\``,
+        `reopen it with \`baton task reopen ${task.id}\``,
       );
     }
     try {

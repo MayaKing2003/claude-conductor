@@ -41,10 +41,10 @@ describe("findbugs: CLI arguments", () => {
     expect(top.stdout).toContain("Everyday:");
     const one = runTam(repo.dir, ["help", "open"]);
     expect(one.code).toBe(0);
-    expect(one.stdout).toContain("Usage: tam open [options] <task>");
+    expect(one.stdout).toContain("Usage: baton open [options] <task>");
   });
 
-  it("`tam task --help` only names commands that exist under `task`", () => {
+  it("`baton task --help` only names commands that exist under `task`", () => {
     const help = runTam(repo.dir, ["task", "--help"]).stdout;
     const described = help.match(/long forms ([^)]*)\)/)?.[1] ?? "";
     for (const name of described.split(/,\s*/)) {
@@ -52,7 +52,7 @@ describe("findbugs: CLI arguments", () => {
     }
   });
 
-  it("`tam sessions` uses the same words as everything else", () => {
+  it("`baton sessions` uses the same words as everything else", () => {
     const db = openRepoDb(repo.dir);
     const s = startSession(db, { taskId: 1, cwd: repo.dir });
     recordSessionStatus(db, s.id, "waiting");
@@ -63,7 +63,7 @@ describe("findbugs: CLI arguments", () => {
   });
 });
 
-describe("findbugs: tam open --background with a stale session", () => {
+describe("findbugs: baton open --background with a stale session", () => {
   it("does not claim an agent is running when the tmux server is gone", () => {
     // A session left 'working' in the DB (e.g. after a reboot), pane on a dead server.
     const db = openRepoDb(repo.dir);

@@ -1,4 +1,4 @@
-// `tam ui` and `tam sidebar`.
+// `baton ui` and `baton sidebar`.
 import type { Command } from "commander";
 import { attachWorkspace, ensureWorkspace, focusSidebar, mainRepoRoot, toTamError } from "../core";
 import { EVERYDAY } from "./output";
@@ -24,7 +24,7 @@ export function registerUiCommands(program: Command): void {
     .command("ui")
     .helpGroup(EVERYDAY)
     .description(
-      "Open the workspace: task sidebar on the left, the selected agent on the right (same as plain `tam`)",
+      "Open the workspace: task sidebar on the left, the selected agent on the right (same as plain `baton`)",
     )
     .option("--no-attach", "set up the workspace without attaching")
     .action((opts: { attach: boolean }) => openWorkspace(opts));
@@ -48,7 +48,7 @@ export function registerMcpCommand(program: Command): void {
         await runMcpServer();
       } catch (err) {
         const e = toTamError(err);
-        process.stderr.write(`tam mcp: [${e.code}] ${e.message}\n`);
+        process.stderr.write(`baton mcp: [${e.code}] ${e.message}\n`);
         process.exitCode = 1;
       }
     });

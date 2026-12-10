@@ -27,7 +27,7 @@ describe("task brief", () => {
     expect(latestCheckpoint).toBeNull();
     expect(brief).toBe(
       [
-        "# tam task #1: Login page",
+        "# baton task #1: Login page",
         "Goal: Ship OAuth",
         "",
         "## Instructions",
@@ -59,7 +59,7 @@ describe("task brief", () => {
       childTaskId: child.id,
       outcome: "completed",
       summary: "12 tests added",
-      git: { branch: "tam/2-write-tests", commit: "1234567890" },
+      git: { branch: "baton/2-write-tests", commit: "1234567890" },
     });
 
     const { brief, pendingHandoffs } = getTaskContext(db, parent.id);
@@ -71,7 +71,7 @@ describe("task brief", () => {
     expect(brief).not.toContain("Blockers");
     expect(brief).toContain("Next steps:\n1. callback route\n2. tests");
     expect(brief).toContain(
-      '- Child #2 "Write tests" — completed (tam/2-write-tests @ 1234567): 12 tests added',
+      '- Child #2 "Write tests" — completed (baton/2-write-tests @ 1234567): 12 tests added',
     );
     expect(brief).toContain("## Child tasks\n- #2 Write tests [starting]");
     // reading context doesn't deliver the handoff
@@ -82,7 +82,7 @@ describe("task brief", () => {
     const parent = createTask(db, { goalId, title: "Login page" });
     const child = createTask(db, { goalId, title: "Write tests", parentTaskId: parent.id });
     setTaskWorktree(db, child.id, {
-      branch: "tam/2-write-tests",
+      branch: "baton/2-write-tests",
       worktreePath: "/repo/.tam/wt/2",
       baseRef: "abcdef1234",
     });
@@ -90,7 +90,7 @@ describe("task brief", () => {
     expect(ctx.parent).toEqual({ id: parent.id, title: "Login page" });
     expect(ctx.brief).toContain("Delegated by parent task #1: Login page");
     expect(ctx.brief).toContain(
-      "Worktree: /repo/.tam/wt/2 (branch tam/2-write-tests, from abcdef1)",
+      "Worktree: /repo/.tam/wt/2 (branch baton/2-write-tests, from abcdef1)",
     );
   });
 });

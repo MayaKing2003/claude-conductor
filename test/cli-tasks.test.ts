@@ -7,7 +7,7 @@ beforeEach(() => {
 });
 afterEach(() => repo.cleanup());
 
-describe("tam goal / task / list", () => {
+describe("baton goal / task / list", () => {
   it("creates goals and tasks and lists them as a tree", () => {
     expect(runTam(repo.dir, ["goal", "add", "Ship OAuth"]).stdout).toMatch(/Created goal 1/);
     // only one goal → --goal is optional

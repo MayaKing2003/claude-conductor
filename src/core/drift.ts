@@ -68,7 +68,7 @@ export function driftNudge(d: Drift, now = new Date().toISOString()): string | u
   const since = d.latest
     ? `since the last checkpoint (${formatDuration(d.latest.createdAt, now)} ago)`
     : "and no checkpoint yet";
-  return `[tam] This task has ${what} ${since}. When you reach a stopping point, call save_checkpoint so the next session can pick up from here.`;
+  return `[baton] This task has ${what} ${since}. When you reach a stopping point, call save_checkpoint so the next session can pick up from here.`;
 }
 
 /** Nudge text for this session's next prompt, at most once per NUDGE_EVERY_MS. */

@@ -289,7 +289,7 @@ export function App({
     const sel = rows.find((r): r is TaskRow => isTask(r) && r.task.id === selectedRef.current);
     const goalId = sel?.task.goalId ?? rows.find((r) => r.kind === "goal")?.goalId;
     if (goalId === undefined) {
-      setMessage('no goal yet: run tam goal new "…"');
+      setMessage('no goal yet: run baton goal new "…"');
       return;
     }
     try {
@@ -517,8 +517,8 @@ export function App({
         {rows.length === 0 && (
           <Box flexDirection="column" paddingX={1}>
             <Text dimColor>No goals yet. In a shell:</Text>
-            <Text color="cyan">tam goal new "…"</Text>
-            <Text color="cyan">tam new "…"</Text>
+            <Text color="cyan">baton goal new "…"</Text>
+            <Text color="cyan">baton new "…"</Text>
           </Box>
         )}
         {rows.length > 0 && visible.length === 0 && (
@@ -757,7 +757,7 @@ function Detail({ row, news }: { row: TaskRow; news: HistoryEntry[] }) {
       )}
       {row.readyToLand && (
         <Text color="green" wrap="truncate">
-          ⇡ ready to land: tam land {row.task.id}
+          ⇡ ready to land: baton land {row.task.id}
         </Text>
       )}
       {row.unseen > 0 && (

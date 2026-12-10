@@ -2,9 +2,9 @@
 //
 // Every launch is configured on the command line, so nothing is installed globally:
 //   claude --session-id <id>            (or --resume <id>)  — we know the id up front
-//          --settings <file>             hooks that report status back via `tam hook`
+//          --settings <file>             hooks that report status back via `baton hook`
 //          --mcp-config <file>           the tam MCP server (agent-facing tools)
-//          --allowedTools mcp__tam       so those tools never prompt
+//          --allowedTools mcp__baton     so those tools never prompt
 //          --append-system-prompt <...>  tells the agent which task it's on
 // The agent's environment carries TAM_TASK_ID / TAM_SESSION_ID / TAM_DB, which hooks and
 // the MCP server (child processes of the agent) inherit.
@@ -21,12 +21,12 @@ import { getTask } from "./tasks";
 import { ensureSession, newHiddenPane, setPaneRole, shQuote, workspaceName } from "./tmux";
 import type { Session, Task } from "./types";
 
-/** Absolute path to the `tam` entry point, for hook and MCP commands. */
+/** Absolute path to the `baton` entry point, for hook and MCP commands. */
 export const TAM_BIN = fileURLToPath(new URL("../../bin/tam.mjs", import.meta.url));
 const tamCommand = (...args: string[]) =>
   [process.execPath, TAM_BIN, ...args].map(shQuote).join(" ");
 
-/** Hook events we subscribe to; each runs `tam hook <Event>`. */
+/** Hook events we subscribe to; each runs `baton hook <Event>`. */
 export const HOOK_EVENTS = [
   "SessionStart",
   "UserPromptSubmit",
@@ -97,14 +97,16 @@ export function hookSettings(): object {
 
 export function mcpConfig(env: Record<string, string>): object {
   return {
-    mcpServers: { tam: { type: "stdio", command: process.execPath, args: [TAM_BIN, "mcp"], env } },
+    mcpServers: {
+      baton: { type: "stdio", command: process.execPath, args: [TAM_BIN, "mcp"], env },
+    },
   };
 }
 
 export function systemPrompt(task: Task): string {
   return [
-    `You are working on tam task #${task.id}: "${task.title}".`,
-    "tam keeps this task's saved context across sessions. Use the tam MCP tools:",
+    `You are working on baton task #${task.id}: "${task.title}".`,
+    "Baton keeps this task's saved context across sessions. Use the baton MCP tools:",
     "get_task_context to recover instructions and progress, save_checkpoint to record",
     "progress before stopping, and delegate_task to hand a well-scoped subtask to a child agent.",
   ].join(" ");
@@ -176,11 +178,11 @@ export function launchSession(db: Db, taskId: number, opts: LaunchOptions): Laun
       "--mcp-config",
       mcpPath,
       "--allowedTools",
-      "mcp__tam",
+      "mcp__baton",
       "--append-system-prompt",
       systemPrompt(task),
       "-n",
-      `tam #${task.id} ${task.title}`,
+      `baton #${task.id} ${task.title}`,
       ...(opts.initialPrompt ? ["--", opts.initialPrompt] : []),
     ];
     const agentArgs = other ? other.args : claudeArgs;

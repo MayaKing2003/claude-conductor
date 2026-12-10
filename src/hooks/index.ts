@@ -1,4 +1,4 @@
-// Claude Code hook handlers. Each managed session's hooks run `tam hook <Event>` with the
+// Claude Code hook handlers. Each managed session's hooks run `baton hook <Event>` with the
 // event JSON on stdin and TAM_SESSION_ID / TAM_DB in the environment.
 //
 // Rules: never block or break the agent. Unmanaged sessions (no TAM_SESSION_ID) are
@@ -71,7 +71,7 @@ export const briefProvider: ContextProvider = (db, session, event) => {
   if (event !== "SessionStart") return undefined;
   const { brief } = getTaskContext(db, session.taskId);
   return [
-    "[tam] Saved context for the task this session is working on:",
+    "[baton] Saved context for the task this session is working on:",
     "",
     brief,
     "",
@@ -92,7 +92,7 @@ export const handoffProvider: ContextProvider = (db, session, event) => {
   const lines = handoffs.map((h) => formatHandoff(h, findTask(db, h.childTaskId)?.title));
   const branches = [...new Set(handoffs.map((h) => h.gitBranch).filter(Boolean))];
   return [
-    `[tam] ${handoffs.length === 1 ? "A delegated child task has" : `${handoffs.length} delegated child tasks have`} reported back:`,
+    `[baton] ${handoffs.length === 1 ? "A delegated child task has" : `${handoffs.length} delegated child tasks have`} reported back:`,
     ...lines,
     branches.length
       ? `Their work is on ${branches.map((b) => `\`${b}\``).join(", ")}, not merged. Review it, and merge only if the user agrees.`

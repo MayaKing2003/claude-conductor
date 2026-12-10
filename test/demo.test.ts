@@ -1,4 +1,4 @@
-// `tam demo` builds three save points of a sample project.
+// `baton demo` builds three save points of a sample project.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,7 +26,7 @@ afterEach(() => {
 
 const dbOf = (path: string) => openDb(join(path, ".git", "tam", "tam.db"));
 
-describe("tam demo", () => {
+describe("baton demo", () => {
   it("builds just-started, halfway and finished projects", () => {
     const [start, half, done] = buildDemo({ dir });
     const s = dbOf(start?.path as string);
@@ -83,7 +83,7 @@ describe("tam demo", () => {
     // Core 3: the subtask's result is waiting for the parent, and lands with one command
     expect(show).toContain("result from #7 (completed)");
     expect(tam(h, "history", "3")).toMatch(/handed off to #3: completed/);
-    expect(tam(h, "land", "7")).toContain("Ready to land: tam land 7 --merge");
+    expect(tam(h, "land", "7")).toContain("Ready to land: baton land 7 --merge");
     expect(tam(h, "land", "7", "--merge")).toMatch(/Landed #7 into main/);
     // claims get checked: #5's checkpoint said its tests passed; they don't
     expect(tam(h, "verify", "5")).toContain("contradicted");
@@ -99,6 +99,8 @@ describe("tam demo", () => {
     const other = join(dir, "2-halfway");
     mkdirSync(other);
     writeFileSync(join(other, "keep.txt"), "mine");
-    expect(() => buildDemo({ dir, stages: [2], agents: false })).toThrow(/wasn't made by tam demo/);
+    expect(() => buildDemo({ dir, stages: [2], agents: false })).toThrow(
+      /wasn't made by baton demo/,
+    );
   });
 });

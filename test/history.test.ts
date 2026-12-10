@@ -112,7 +112,7 @@ describe("task history", () => {
   });
 });
 
-describe("tam history / tam session list", () => {
+describe("baton history / baton session list", () => {
   let repo: ReturnType<typeof tempRepo>;
   beforeEach(() => {
     repo = tempRepo();

@@ -223,7 +223,7 @@ describe("<App>", () => {
   it("shows a detail card for the selected task", async () => {
     const r = {
       ...task(1, "idle"),
-      task: { id: 1, title: "task 1", lifecycle: "open", branch: "tam/1-x" } as any,
+      task: { id: 1, title: "task 1", lifecycle: "open", branch: "baton/1-x" } as any,
       sessionCount: 3,
       since: new Date(Date.now() - 12 * 60_000).toISOString(),
       statusSince: new Date(Date.now() - 3 * 60_000).toISOString(),
@@ -233,7 +233,7 @@ describe("<App>", () => {
     const f = render(<App title="t" load={() => [r]} open={() => {}} />).lastFrame() ?? "";
     expect(f).toContain("○ idle for 3m · up 12m");
     expect(f).toContain("3 sessions · saved 5m ago");
-    expect(f).toContain("⎇ tam/1-x");
+    expect(f).toContain("⎇ baton/1-x");
     expect(f).toContain("↩ 2 subtask results waiting");
     expect(f).toMatch(/⏎ open +\/ find +\? keys *$/m);
   });
@@ -255,7 +255,7 @@ describe("<App>", () => {
   });
 });
 
-describe("tam sidebar in tmux (end to end)", () => {
+describe("baton sidebar in tmux (end to end)", () => {
   const FAKE = join(import.meta.dirname, "fixtures", "fake-agent.mjs");
   let repo: ReturnType<typeof tempRepo>;
   let socket: string;

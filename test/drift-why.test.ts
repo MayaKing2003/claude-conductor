@@ -64,7 +64,7 @@ describe("checkpoint drift", () => {
     const base = { dirty: false, head: "x", latest };
     expect(driftNudge({ ...base, commits: ["a", "b"] }, at(60_000))).toBeUndefined();
     expect(driftNudge({ ...base, commits: ["a", "b", "c"] }, at(60_000))).toMatch(
-      /^\[tam\] This task has 3 commits since the last checkpoint \(.+ ago\)\. .*save_checkpoint/,
+      /^\[baton\] This task has 3 commits since the last checkpoint \(.+ ago\)\. .*save_checkpoint/,
     );
     expect(driftNudge({ ...base, commits: [] }, at(NUDGE_AGE_MS + 1))).toBeUndefined();
     expect(driftNudge({ ...base, commits: [], dirty: true }, at(NUDGE_AGE_MS + 1))).toContain(
@@ -168,7 +168,7 @@ describe("searchRecord", () => {
   });
 });
 
-describe("tam why", () => {
+describe("baton why", () => {
   let repo: ReturnType<typeof tempRepo>;
   beforeEach(() => {
     repo = tempRepo();

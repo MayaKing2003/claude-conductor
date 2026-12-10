@@ -1,11 +1,11 @@
-// `tam demo`: builds a sample project ("recipe-box") at three save points, so a demo can
+// `baton demo`: builds a sample project ("recipe-box") at three save points, so a demo can
 // jump between a barely started, a half-finished and a finished project without waiting
 // for agents. Everything is made through tam's own core functions; only the clock is
 // faked, so history reads like hours of work instead of the few seconds the build takes.
 //
 //   1-just-started   a goal and four tasks, no agents yet (⏎ starts a real one)
 //   2-halfway        needs you · working · ready to land · checks fail · waiting in a chain
-//   3-finished       everything landed and verified; history, recap and `tam why` to show
+//   3-finished       everything landed and verified; history, recap and `baton why` to show
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -43,7 +43,7 @@ const MARKER = ".tam-demo";
 const STAND_IN = join(dirname(fileURLToPath(import.meta.url)), "stand-in.mjs");
 
 export interface DemoOptions {
-  /** Folder that holds the three projects (default ~/tam-demo). */
+  /** Folder that holds the three projects (default ~/baton-demo). */
   dir?: string;
   /** Build only these stages (default all three). */
   stages?: Stage[];
@@ -57,7 +57,7 @@ export interface DemoProject {
   workspace: string;
 }
 
-export const defaultDemoDir = () => join(homedir(), "tam-demo");
+export const defaultDemoDir = () => join(homedir(), "baton-demo");
 
 export function buildDemo(opts: DemoOptions = {}): DemoProject[] {
   const base = opts.dir ?? defaultDemoDir();
@@ -82,7 +82,7 @@ function resetDir(path: string): void {
     if (!existsSync(join(path, MARKER))) {
       throw new TamError(
         "CONFLICT",
-        `${path} exists and wasn't made by tam demo`,
+        `${path} exists and wasn't made by baton demo`,
         "move it aside or pass --dir <empty folder>",
       );
     }
@@ -110,9 +110,9 @@ class Project {
     readonly stage: Stage,
   ) {
     this.start = Date.now() - STORY_START[stage] * 60_000;
-    writeFileSync(join(root, MARKER), "made by `tam demo`; rebuilt (deleted) on the next run\n");
+    writeFileSync(join(root, MARKER), "made by `baton demo`; rebuilt (deleted) on the next run\n");
     this.git("init", "--quiet", "--initial-branch=main");
-    this.git("config", "user.name", "tam demo");
+    this.git("config", "user.name", "baton demo");
     this.git("config", "user.email", "demo@example.invalid");
     this.git("config", "commit.gpgsign", "false");
     this.dbPath = resolveDbPath(root);
@@ -384,7 +384,10 @@ class Project {
     this.at(280, () => {
       this.commit(wt6, "Export: put the recipe name in the heading", FILES.exportFixed);
       this.checkpoint(exportT, wt6, s6b, {
-        completed: ["fixed the missing heading tam's re-run caught", "`recipe export` in the CLI"],
+        completed: [
+          "fixed the missing heading Baton's re-run caught",
+          "`recipe export` in the CLI",
+        ],
         decisions: ["re-ran the tests instead of trusting the old checkpoint"],
         ran: ["node --test"],
       });

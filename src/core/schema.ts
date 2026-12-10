@@ -18,7 +18,7 @@ export const CHECKPOINT_KINDS = ["manual", "auto"] as const;
 const list = (values: readonly string[]) => values.map((v) => `'${v}'`).join(", ");
 
 // Every checkpoint item and handoff summary is a row in record_fts (section says which),
-// kept in step by triggers so `tam why` never sees a stale index.
+// kept in step by triggers so `baton why` never sees a stale index.
 const CHECKPOINT_SECTIONS: [string, string][] = [
   ["completed", "completed"],
   ["decision", "decisions"],

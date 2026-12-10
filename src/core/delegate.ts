@@ -32,7 +32,7 @@ export interface DelegateResult {
 }
 
 export const childKickoff = (title: string) =>
-  `Start on your delegated tam task "${title}". Your instructions are in the tam task brief above; work in this worktree, commit as you go, and call submit_handoff when done or blocked.`;
+  `Start on your delegated baton task "${title}". Your instructions are in the baton task brief above; work in this worktree, commit as you go, and call submit_handoff when done or blocked.`;
 
 /** Most child agents one parent can have running at once (waiting ones don't count). */
 export const MAX_LIVE_CHILDREN = 4;

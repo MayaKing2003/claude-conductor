@@ -71,7 +71,7 @@ describe("submit_handoff tool", () => {
     });
     expect(r.isError).toBe(false);
     expect(r.data).toMatchObject({
-      branch: "tam/2-tests",
+      branch: "baton/2-tests",
       commit: git(wt, "rev-parse", "HEAD"),
       warnings: [],
     });

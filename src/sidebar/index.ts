@@ -1,4 +1,4 @@
-// `tam sidebar`: runs in the left pane of the workspace's main window.
+// `baton sidebar`: runs in the left pane of the workspace's main window.
 import { basename } from "node:path";
 import { render } from "ink";
 import { createElement } from "react";
@@ -88,7 +88,7 @@ export async function runSidebar(): Promise<void> {
   const bell = process.env.TAM_BELL === "0" ? undefined : () => process.stdout.write("\x07");
 
   const props = {
-    title: `tam · ${basename(root)}`,
+    title: `baton · ${basename(root)}`,
     load,
     inView,
     open,

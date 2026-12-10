@@ -162,7 +162,7 @@ describe("launch config cleanup", () => {
     db.close();
   });
 
-  it("`tam session exited` removes that session's config", () => {
+  it("`baton session exited` removes that session's config", () => {
     const dbPath = resolveDbPath(repo.dir);
     const db = openDb(dbPath);
     seed(db, 1);

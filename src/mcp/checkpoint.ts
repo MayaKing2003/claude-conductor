@@ -5,7 +5,7 @@ import { defineTool } from "./server";
 export const saveCheckpointTool = defineTool({
   name: "save_checkpoint",
   description: [
-    "Save a checkpoint of progress on your current tam task, so any later session (or the",
+    "Save a checkpoint of progress on your current baton task, so any later session (or the",
     "user) can resume from it. Be concise: short bullet-style strings.",
     "completed: what is done. decisions: choices made and why. verification: commands run",
     "and whether they passed/failed/not_run. blockers: what stops progress. nextSteps: what",

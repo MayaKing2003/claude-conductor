@@ -42,7 +42,7 @@ afterEach(() => {
   repo.cleanup();
 });
 
-describe("tam ui", () => {
+describe("baton ui", () => {
   it("builds main = [sidebar | home] and is idempotent", () => {
     const r = runTam(repo.dir, ["ui", "--no-attach"], env);
     expect(r.code).toBe(0);
@@ -54,7 +54,7 @@ describe("tam ui", () => {
     expect(tmux("display", "-p", "-t", sidebar, "#{pane_width}")).toBe("38");
   });
 
-  it("adopts a workspace created by `tam start` and keeps agents hidden", () => {
+  it("adopts a workspace created by `baton start` and keeps agents hidden", () => {
     runTam(repo.dir, ["goal", "add", "g"]);
     runTam(repo.dir, ["task", "add", "t"]);
     expect(runTam(repo.dir, ["start", "1"], env).code).toBe(0);
@@ -77,7 +77,7 @@ describe("tam ui", () => {
   });
 });
 
-describe("tam switch", () => {
+describe("baton switch", () => {
   const sessionPane = (task: number) =>
     tamJson(repo.dir, ["task", "show", String(task)]).data.session?.tmuxPane as string;
   const inView = () => panes().find(([w, r]) => w === "main" && r !== "sidebar") as string[];
@@ -113,7 +113,7 @@ describe("tam switch", () => {
   it("requires a live session unless --start", () => {
     const r = tamJson(repo.dir, ["switch", "3"]);
     expect(r.code).toBe(1);
-    expect(r.data.error).toMatchObject({ code: "NOT_FOUND", hint: "open it with `tam open 3`" });
+    expect(r.data.error).toMatchObject({ code: "NOT_FOUND", hint: "open it with `baton open 3`" });
     const ok = runTam(repo.dir, ["--json", "switch", "3", "--start"], env);
     expect(ok.code).toBe(0);
     expect(inView()[2]).toBe(sessionPane(3));

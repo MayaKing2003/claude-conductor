@@ -46,7 +46,7 @@ describe("buildRecap", () => {
       childTaskId: done.id,
       outcome: "completed",
       summary: "8 tests, all pass",
-      git: { branch: "tam/2-tests", commit: "1234567890" },
+      git: { branch: "baton/2-tests", commit: "1234567890" },
     });
 
     const md = buildRecap(db, t.id);
@@ -63,7 +63,7 @@ describe("buildRecap", () => {
     expect(md).toContain("### Verification\n- `node --test`: passed (8 tests)\n");
     expect(md).not.toContain("node -e");
     expect(md).toContain(
-      "### Subtasks\n- #2 Tests — **completed** (`tam/2-tests` @ 1234567): 8 tests, all pass\n- #3 Docs — no agent, hasn't reported back yet",
+      "### Subtasks\n- #2 Tests — **completed** (`baton/2-tests` @ 1234567): 8 tests, all pass\n- #3 Docs — no agent, hasn't reported back yet",
     );
     expect(md).toContain("### Blockers\n- need a decision on BigInt");
     expect(md.endsWith("### Next steps\n1. write README\n2. open PR")).toBe(true);
@@ -79,7 +79,7 @@ describe("buildRecap", () => {
   });
 });
 
-describe("tam recap", () => {
+describe("baton recap", () => {
   it("prints markdown, or {markdown} with --json", () => {
     const repo = tempRepo();
     try {

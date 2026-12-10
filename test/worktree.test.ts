@@ -41,14 +41,14 @@ describe("worktrees", () => {
   it("names branches and paths from the task", () => {
     expect(slugify("Write tests: OAuth callback!")).toBe("write-tests-oauth-callback");
     expect(slugify("???")).toBe("task");
-    expect(branchFor({ id: 7, title: "Fix  the BUG" })).toBe("tam/7-fix-the-bug");
+    expect(branchFor({ id: 7, title: "Fix  the BUG" })).toBe("baton/7-fix-the-bug");
   });
 
   it("creates the child worktree at the parent's HEAD and records it", () => {
     const head = git(repo.dir, "rev-parse", "HEAD");
     const r = createWorktree(db, child, { parentCwd: repo.dir });
     expect(r).toMatchObject({
-      branch: "tam/2-write-tests-oauth-callback",
+      branch: "baton/2-write-tests-oauth-callback",
       path: join(repo.dir, ".tam", "worktrees", "2-write-tests-oauth-callback"),
       baseRef: head,
       warnings: [],
@@ -101,7 +101,7 @@ describe("worktrees", () => {
   });
 });
 
-describe("tam clean (worktree cleanup)", () => {
+describe("baton clean (worktree cleanup)", () => {
   it("removes a finished subtask's worktree, keeps its branch, and refuses unsaved work", () => {
     const r = tempRepo();
     try {

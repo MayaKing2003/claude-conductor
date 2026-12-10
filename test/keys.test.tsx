@@ -253,7 +253,7 @@ describe("workspace keys and stopping agents (real tmux)", () => {
     expect(lines[0]).toContain("display-message");
   });
 
-  it("tam stop kills the agent's pane and keeps the task open", () => {
+  it("baton stop kills the agent's pane and keeps the task open", () => {
     runTam(repo.dir, ["goal", "add", "g"]);
     runTam(repo.dir, ["task", "add", "t"]);
     expect(runTam(repo.dir, ["start", "1"], env).code).toBe(0);
@@ -287,7 +287,7 @@ describe("workspace keys and stopping agents (real tmux)", () => {
     expect(active()).toBe("1 0");
   });
 
-  it("tam done --force closes the agent's pane too", () => {
+  it("baton done --force closes the agent's pane too", () => {
     runTam(repo.dir, ["goal", "add", "g"]);
     runTam(repo.dir, ["task", "add", "t"]);
     runTam(repo.dir, ["start", "1"], env);

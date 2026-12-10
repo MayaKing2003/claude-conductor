@@ -1,4 +1,4 @@
-// `tam` command-line interface.
+// `baton` command-line interface.
 import { Command, Help } from "commander";
 import { VERSION } from "../core/index";
 import { registerDemoCommand } from "./demo";
@@ -9,9 +9,9 @@ import { openWorkspace, registerMcpCommand, registerUiCommands } from "./ui";
 
 export function buildProgram(): Command {
   const program = new Command()
-    .name("tam")
+    .name("baton")
     .description(
-      "Task manager for Claude Code agents: tasks keep their context across sessions.\nRun `tam` on its own to open the workspace.",
+      "Task manager for Claude Code agents: tasks keep their context across sessions.\nRun `baton` on its own to open the workspace.",
     )
     .version(VERSION)
     .option("--json", "machine-readable output (errors too)");
@@ -46,7 +46,7 @@ export function buildProgram(): Command {
 }
 
 export async function main(argv: string[]): Promise<void> {
-  // `tam` on its own opens the workspace. Handled here rather than as a root action, so
+  // `baton` on its own opens the workspace. Handled here rather than as a root action, so
   // Commander keeps its `help` command and "Did you mean …?" for typos.
   if (argv.length <= 2) {
     openWorkspace({ attach: true });

@@ -99,7 +99,7 @@ export function formatHandoff(h: Handoff, childTitle?: string): string {
 export function buildBrief(ctx: Omit<TaskContext, "brief">): string {
   const { task, goal, parent, children, latestCheckpoint, pendingHandoffs, worktree } = ctx;
   const { latestVerification: verification, after } = ctx;
-  const lines = [`# tam task #${task.id}: ${task.title}`, `Goal: ${goal.title}`];
+  const lines = [`# baton task #${task.id}: ${task.title}`, `Goal: ${goal.title}`];
   if (parent) {
     lines.push(
       `Delegated by parent task #${parent.id}: ${parent.title}`,

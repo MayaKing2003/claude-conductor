@@ -1,4 +1,4 @@
-// `tam demo`: build the sample project at three save points for a quick demo.
+// `baton demo`: build the sample project at three save points for a quick demo.
 import type { Command } from "commander";
 import { buildDemo, defaultDemoDir, STAGES, type Stage } from "../demo/build";
 import { action, MORE } from "./output";
@@ -9,7 +9,7 @@ export function registerDemoCommand(program: Command): void {
     .command("demo")
     .helpGroup(MORE)
     .description(
-      "Build a sample project at three save points (just started, halfway, finished) to demo tam",
+      "Build a sample project at three save points (just started, halfway, finished) to demo Baton",
     )
     .option("-d, --dir <path>", "where to build them", defaultDemoDir())
     .option("-s, --stage <n>", "rebuild only this stage (1, 2 or 3)")
@@ -32,12 +32,12 @@ export function registerDemoCommand(program: Command): void {
             bold("Demo projects ready:"),
             ...projects.map((p) => `  ${p.stage}. ${STAGES[p.stage - 1]}  ${dim(p.path)}`),
             "",
-            `Open one:  ${bold(`cd ${projects[0]?.path} && tam`)}`,
+            `Open one:  ${bold(`cd ${projects[0]?.path} && baton`)}`,
             dim(
-              "Switch: q leaves the sidebar, then cd to another and run tam (or run tam from any pane).",
+              "Switch: q leaves the sidebar, then cd to another and run baton (or run baton from any pane).",
             ),
             dim(
-              "Rebuild any time: tam demo (or tam demo --stage 2) resets them to their save points.",
+              "Rebuild any time: baton demo (or baton demo --stage 2) resets them to their save points.",
             ),
           ].join("\n"),
         { db: false },

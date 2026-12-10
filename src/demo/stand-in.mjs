@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A stand-in agent for `tam demo`: replays a short scripted scene in an agent pane so the
+// A stand-in agent for `baton demo`: replays a short scripted scene in an agent pane so the
 // halfway demo project has agents that "need you" and are "working" the moment it opens.
 // It ignores the agent arguments tam passes. Any key prints a note; ctrl+c exits.
 const scene = process.env.DEMO_SCENE ?? "working";
@@ -21,7 +21,7 @@ const SCENES = {
     w(`${green("⏺")} Read ${bold("src/store.js")} ${dim("(38 lines)")}`);
     w(`${green("⏺")} Edit ${bold("src/cli.js")} ${dim("+42 −3")}`);
     w(`    ${dim("added `add <name> --ingredients a,b,c` and `list [--tag t]`")}`);
-    w(`${green("⏺")} saved a checkpoint ${dim("(tam)")}`);
+    w(`${green("⏺")} saved a checkpoint ${dim("(baton)")}`);
     w();
     w(`${red("?")} ${bold("Allow this command?")}`);
     w(`    ${pink("rm -rf data/ && node src/cli.js add 'Pancakes' --ingredients flour,egg,milk")}`);
@@ -35,7 +35,7 @@ const SCENES = {
       [`${green("⏺")} Read ${bold("src/store.js")}`, 600],
       [`${green("⏺")} Write ${bold("src/search.js")} ${dim("+27")}`, 900],
       [`    ${dim("matches every ingredient given, case-insensitive")}`, 500],
-      [`${green("⏺")} delegate_task ${dim("(tam)")} → #7 Write search tests`, 900],
+      [`${green("⏺")} delegate_task ${dim("(baton)")} → #7 Write search tests`, 900],
       [`    ${dim("child works in its own git worktree")}`, 600],
       [`${green("⏺")} Bash ${bold("node --test")}`, 1200],
       [`    ${green("✓")} ${dim("5 passing")}`, 600],

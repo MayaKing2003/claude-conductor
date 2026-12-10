@@ -37,8 +37,11 @@ export function workspaceName(repoRoot: string): string {
     .replace(/[^A-Za-z0-9_-]/g, "-")
     .slice(0, 24);
   const hash = createHash("sha1").update(repoRoot).digest("hex").slice(0, 6);
-  return `tam-${slug}-${hash}`;
+  return `baton-${slug}-${hash}`;
 }
+
+/** The name tam used before the rename to Baton; such sessions are renamed on first use. */
+const legacyName = (name: string) => name.replace(/^baton-/, "tam-");
 
 export function hasSession(name: string): boolean {
   try {
@@ -49,9 +52,15 @@ export function hasSession(name: string): boolean {
   }
 }
 
-/** Create a detached tmux session if it doesn't exist. */
+/** Create a detached tmux session if it doesn't exist (adopting a pre-rename one). */
 export function ensureSession(name: string, cwd: string, firstWindow = "main"): void {
-  if (!hasSession(name)) tmux("new-session", "-d", "-s", name, "-n", firstWindow, "-c", cwd);
+  if (hasSession(name)) return;
+  const old = legacyName(name);
+  if (old !== name && hasSession(old)) {
+    tmux("rename-session", "-t", `=${old}`, name); // pane ids survive, so agents stay tracked
+    return;
+  }
+  tmux("new-session", "-d", "-s", name, "-n", firstWindow, "-c", cwd);
 }
 
 export interface NewPaneOptions {
