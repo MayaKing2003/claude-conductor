@@ -41,6 +41,12 @@ export interface SidebarProps {
   skills?: () => SkillChoice[];
   /** `s`: run a skill on the task (step mode). Throws if it can't run now. */
   runStep?: (taskId: number, skill: string) => void;
+  /** `f`: start the default flow on a task (after a y/n), or resume a paused one. */
+  flow?: {
+    skills: () => string[];
+    start: (taskId: number) => void;
+    resume: (taskId: number) => void;
+  };
 }
 
 export interface SkillChoice {
@@ -103,6 +109,7 @@ export const KEYMAP: { keys: string; footer?: string; help: string }[] = [
   { keys: "c", footer: "new", help: "new task (same goal)" },
   { keys: "C", help: "new subtask of selected" },
   { keys: "s", footer: "skill", help: "run a skill (step mode)" },
+  { keys: "f", help: "run the flow / resume it" },
   { keys: "x", help: "stop its agent" },
   { keys: "h", help: "history" },
   { keys: "a", help: "show done/archived too" },
@@ -122,6 +129,7 @@ function keyEnabled(keys: string, p: Partial<SidebarProps>): boolean {
   if (keys === "tab →" || keys === "^q") return Boolean(p.focusAgent);
   if (keys === "x") return Boolean(p.stop);
   if (keys === "s") return Boolean(p.runStep && p.skills);
+  if (keys === "f") return Boolean(p.flow);
   if (keys === "q") return Boolean(p.detach);
   return true;
 }
@@ -172,7 +180,8 @@ type Mode =
   | { kind: "filter" }
   | { kind: "create"; parentTaskId?: number }
   | { kind: "confirm-stop"; taskId: number }
-  | { kind: "pick-skill"; taskId: number; skills: SkillChoice[] };
+  | { kind: "pick-skill"; taskId: number; skills: SkillChoice[] }
+  | { kind: "confirm-flow"; taskId: number; skills: string[] };
 
 export function App({
   title,
@@ -188,6 +197,7 @@ export function App({
   detach,
   skills,
   runStep,
+  flow,
   intervalMs = 500,
   height,
 }: SidebarProps) {
@@ -336,6 +346,18 @@ export function App({
       }
       return;
     }
+    if (mode.kind === "confirm-flow") {
+      setMode({ kind: "normal" });
+      if (input !== "y" && input !== "Y") return;
+      try {
+        flow?.start(mode.taskId);
+        setMessage(`starting the flow on #${mode.taskId}…`);
+        refresh();
+      } catch (err) {
+        setMessage(errText(err));
+      }
+      return;
+    }
     if (mode.kind === "confirm-stop") {
       setMode({ kind: "normal" });
       if (input !== "y" && input !== "Y") {
@@ -426,6 +448,22 @@ export function App({
       } catch (err) {
         setMessage(errText(err));
       }
+    } else if (input === "f" && flow && selectedRef.current !== undefined) {
+      const id = selectedRef.current;
+      const row = rows.find((r): r is TaskRow => isTask(r) && r.task.id === id);
+      const st = row?.flow?.status;
+      try {
+        if (st === "paused" || st === "blocked") {
+          flow.resume(id);
+          setMessage(`resuming #${id}'s flow…`);
+        } else if (st === "running" || st === "queued") {
+          setMessage(`#${id}'s flow is running · baton flow stop ${id}`);
+        } else {
+          setMode({ kind: "confirm-flow", taskId: id, skills: flow.skills() });
+        }
+      } catch (err) {
+        setMessage(errText(err));
+      }
     } else if (input === "x" && stop && selectedRef.current !== undefined) {
       const id = selectedRef.current;
       const row = rows.find((r): r is TaskRow => isTask(r) && r.task.id === id);
@@ -481,7 +519,16 @@ export function App({
             Keys
           </Text>
           {KEYMAP.filter((k) =>
-            keyEnabled(k.keys, { history, create, focusAgent, stop, detach, skills, runStep }),
+            keyEnabled(k.keys, {
+              history,
+              create,
+              focusAgent,
+              stop,
+              detach,
+              skills,
+              runStep,
+              flow,
+            }),
           ).map((k) => (
             <Box key={k.keys}>
               <Box width={8} flexShrink={0}>
@@ -602,6 +649,22 @@ export function App({
               y
             </Text>{" "}
             stop · any other key keeps it
+          </Text>
+        </Card>
+      ) : mode.kind === "confirm-flow" ? (
+        <Card accent="blue">
+          <Text bold color="blue" wrap="truncate">
+            Run the flow on #{mode.taskId}?
+          </Text>
+          <Text wrap="wrap">{mode.skills.join(" → ")}</Text>
+          <Text dimColor wrap="wrap">
+            Each step starts when the last one is done; typing to the agent pauses it.
+          </Text>
+          <Text>
+            <Text color="blue" bold>
+              y
+            </Text>{" "}
+            run · any other key cancels
           </Text>
         </Card>
       ) : mode.kind === "pick-skill" ? (
@@ -775,6 +838,15 @@ const NEWS_LINES = 3;
 const ago = (iso: string) => formatDuration(iso, new Date().toISOString());
 
 /** Facts about the selected task. */
+const FLOW_COLOR: Record<string, string> = {
+  queued: "gray",
+  running: "blue",
+  paused: "yellow",
+  done: "green",
+  blocked: "red",
+  stopped: "gray",
+};
+
 const STEP_LOOK: Record<Step["status"], { color: string; word: string }> = {
   sent: { color: "gray", word: "sending" },
   running: { color: "blue", word: "running" },
@@ -835,7 +907,13 @@ function Detail({ row, news }: { row: TaskRow; news: HistoryEntry[] }) {
           ⎇ {row.task.branch}
         </Text>
       )}
-      {row.step && <StepLine step={row.step} />}
+      {row.flow && (
+        <Text wrap="truncate">
+          <Text color={FLOW_COLOR[row.flow.status]}>» {row.flow.line}</Text>
+          {row.flow.reason ? <Text dimColor> · {row.flow.reason}</Text> : null}
+        </Text>
+      )}
+      {row.step && !(row.flow && row.step.runId) && <StepLine step={row.step} />}
       {row.unreadHandoffs > 0 && (
         <Text color="yellow" wrap="truncate">
           ↩ {row.unreadHandoffs} subtask result{row.unreadHandoffs === 1 ? "" : "s"} waiting
@@ -888,6 +966,7 @@ const KIND_COLOR: Record<HistoryKind, string> = {
   verify: "blue",
   handoff: "yellow",
   step: "blue",
+  flow: "cyan",
 };
 
 const day = (iso: string) => {

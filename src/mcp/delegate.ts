@@ -28,6 +28,12 @@ export const delegateTaskTool = defineTool({
       .describe(
         "Ids of earlier subtasks to wait for: this one starts by itself once they all hand back completed results, branching from the newest one's commit",
       ),
+    flow: z
+      .string()
+      .optional()
+      .describe(
+        'Run a Baton flow as the child\'s work, e.g. "default" (plan, write, debug, test); the child hands off when it ends',
+      ),
   },
   run: (ctx, args) => {
     const parentCwd = getSession(ctx.db, ctx.sessionId).cwd;

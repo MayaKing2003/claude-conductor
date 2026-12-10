@@ -15,6 +15,8 @@ import {
   endSession,
   findSession,
   findTask,
+  flowOnPrompt,
+  flowOnStop,
   formatHandoff,
   getTask,
   getTaskContext,
@@ -46,7 +48,10 @@ export interface HookInput {
 }
 
 export interface HookOutput {
-  hookSpecificOutput: { hookEventName: HookEvent; additionalContext: string };
+  hookSpecificOutput?: { hookEventName: HookEvent; additionalContext: string };
+  /** Stop: "block" keeps the agent working, with `reason` as its next instruction. */
+  decision?: "block";
+  reason?: string;
 }
 
 /**
@@ -185,7 +190,19 @@ export function handleHook(
   if (status) recordSessionStatus(db, session.id, status);
   if (event === "UserPromptSubmit" && typeof input.prompt === "string") {
     try {
-      noteStepPrompt(db, session.taskId, session.id, input.prompt); // a /baton:<skill> step
+      const step = noteStepPrompt(db, session.taskId, session.id, input.prompt); // /baton:<skill>
+      flowOnPrompt(db, session.taskId, step); // anything else the user types pauses a flow
+    } catch (err) {
+      logHookError(process.env.TAM_DB, event, err);
+    }
+  }
+  if (event === "Stop") {
+    try {
+      const next = flowOnStop(db, session); // a flow's next step, after checking this one
+      if (next) {
+        recordSessionStatus(db, session.id, "working");
+        return { decision: "block", reason: next };
+      }
     } catch (err) {
       logHookError(process.env.TAM_DB, event, err);
     }

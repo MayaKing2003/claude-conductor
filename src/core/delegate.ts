@@ -2,6 +2,7 @@
 import { addDependency, startReadyTasks } from "./chains";
 import type { Db } from "./db";
 import { TamError } from "./errors";
+import { flowKickoff, queueFlow, resolveFlow } from "./flows";
 import { launchSession, mainRepoRoot } from "./launch";
 import { createTask, getTask } from "./tasks";
 import { createWorktree } from "./worktree";
@@ -17,6 +18,8 @@ export interface DelegateInput {
   dbPath: string;
   /** Sibling subtasks to wait for: the child starts when they all complete. */
   after?: number[];
+  /** Run this flow (e.g. "default": plan, write, debug, test) as the child's work. */
+  flow?: string;
 }
 
 export interface DelegateResult {
@@ -73,12 +76,19 @@ export function delegateTask(db: Db, input: DelegateInput): DelegateResult {
       );
     }
   }
+  if (input.flow) resolveFlow(input.flow); // fail before creating anything
   const child = createTask(db, {
     goalId: parent.goalId,
     parentTaskId: parent.id,
     title: input.title,
     instructions,
   });
+  if (input.flow) {
+    queueFlow(db, child.id, {
+      name: input.flow,
+      input: `the delegated task "${child.title}" (instructions in your baton task brief; work in this worktree and commit as you go)`,
+    });
+  }
   if (after.length) {
     // wait for those siblings; the worktree and agent come when they finish (chains.ts)
     for (const id of after) addDependency(db, child.id, id, { worktree: true });
@@ -107,7 +117,7 @@ export function delegateTask(db: Db, input: DelegateInput): DelegateResult {
   const { session } = launchSession(db, child.id, {
     root: mainRepoRoot(input.parentCwd),
     dbPath: input.dbPath,
-    initialPrompt: childKickoff(child.title),
+    initialPrompt: flowKickoff(db, child, childKickoff(child.title)),
   });
   return {
     childTaskId: child.id,

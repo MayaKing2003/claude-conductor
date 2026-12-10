@@ -130,6 +130,43 @@ describe("sidebar keys", () => {
     expect(r.lastFrame()).toContain("▸ plan done · wrote plans/3-login.md");
   });
 
+  it("f asks before starting the flow, and resumes a paused one", async () => {
+    const flow = { skills: () => ["plan", "write"], start: vi.fn(), resume: vi.fn() };
+    const paused = rows.map((r) =>
+      r.kind === "task" && r.task.id === 3
+        ? {
+            ...r,
+            flow: {
+              name: "default",
+              line: "plan ✓ write ‖",
+              status: "paused" as const,
+              reason: "you typed a message",
+            },
+          }
+        : r,
+    );
+    const r = render(<App title="t" load={() => paused} open={() => {}} flow={flow} />);
+    await tick();
+    r.stdin.write("f");
+    await tick();
+    expect(r.lastFrame()).toContain("Run the flow on #1?");
+    expect(r.lastFrame()).toContain("plan → write");
+    r.stdin.write("n");
+    await tick();
+    expect(flow.start).not.toHaveBeenCalled();
+    r.stdin.write("f");
+    await tick();
+    r.stdin.write("y");
+    await tick();
+    expect(flow.start).toHaveBeenCalledWith(1);
+    r.stdin.write("G"); // → #3, paused
+    await tick();
+    expect(r.lastFrame()).toContain("» plan ✓ write ‖ · you typed a message");
+    r.stdin.write("f");
+    await tick();
+    expect(flow.resume).toHaveBeenCalledWith(3);
+  });
+
   it("x asks before stopping the selected task's agent", async () => {
     const { stdin, lastFrame, stop } = app();
     await tick();

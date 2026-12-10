@@ -55,6 +55,7 @@ const KIND_COLOR: Record<HistoryEntry["kind"], keyof typeof colorFor> = {
   verify: "blue",
   handoff: "yellow",
   step: "blue",
+  flow: "cyan",
 };
 
 /** How a person reads a session status: the same words as the sidebar and `baton list`. */

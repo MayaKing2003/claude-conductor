@@ -2,6 +2,7 @@
 // of its subtasks, merged into one timeline. Read-only; built from the stored rows.
 import { listAllCheckpoints } from "./checkpoints";
 import type { Db } from "./db";
+import { type FlowRun, listRuns } from "./flows";
 import { listHandoffsFrom } from "./handoffs";
 import { listSessions } from "./sessions";
 import { listSteps, type Step } from "./steps";
@@ -21,6 +22,8 @@ export interface TaskHistory {
   verifications: Verification[];
   /** Skill steps, oldest first. */
   steps: Step[];
+  /** Flow runs, oldest first. */
+  runs: FlowRun[];
   children: TaskHistory[];
 }
 
@@ -32,7 +35,8 @@ export type HistoryKind =
   | "checkpoint"
   | "verify"
   | "handoff"
-  | "step";
+  | "step"
+  | "flow";
 
 export interface HistoryEntry {
   at: string;
@@ -54,6 +58,7 @@ export function getTaskHistory(db: Db, taskId: number): TaskHistory {
     handoffs: listHandoffsFrom(db, taskId),
     verifications: listVerifications(db, taskId),
     steps: listSteps(db, taskId),
+    runs: listRuns(db, taskId),
     children: listTasks(db, { parentTaskId: taskId, lifecycles: [...ALL] }).map((c) =>
       getTaskHistory(db, c.id),
     ),
@@ -139,6 +144,16 @@ export function historyEntries(h: TaskHistory, now = new Date().toISOString()): 
     for (const cp of node.checkpoints) add(cp.createdAt, "checkpoint", checkpointText(cp));
     for (const v of node.verifications) add(v.ranAt, "verify", verificationText(v));
     for (const st of node.steps ?? []) add(st.createdAt, "step", stepText(st));
+    for (const run of node.runs ?? []) {
+      add(run.createdAt, "flow", `flow ${run.name} started (${run.skills.join(" → ")})`);
+      if (run.status !== "running" && run.status !== "queued") {
+        add(
+          run.updatedAt,
+          "flow",
+          `flow ${run.name} ${run.status}${run.reason ? `: ${run.reason}` : ""}`,
+        );
+      }
+    }
     for (const hd of node.handoffs) {
       add(
         hd.createdAt,
@@ -166,6 +181,7 @@ export const HISTORY_SYMBOL: Record<HistoryKind, string> = {
   verify: "↻",
   handoff: "↩",
   step: "▸",
+  flow: "»",
 };
 
 /** Local "MM-DD HH:MM" for an ISO timestamp. */

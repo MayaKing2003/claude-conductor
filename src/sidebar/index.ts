@@ -4,6 +4,7 @@ import { basename } from "node:path";
 import { render } from "ink";
 import { createElement } from "react";
 import {
+  activeRun,
   catchUp,
   checkStep,
   createTask,
@@ -21,6 +22,7 @@ import {
   pruneLaunchConfigs,
   reconcileSessions,
   resolveDbPath,
+  resolveFlow,
   startReadyTasks,
   stopTask,
   TAM_BIN,
@@ -91,6 +93,17 @@ export async function runSidebar(): Promise<void> {
   // BEL makes tmux flag the window (and many terminals notify). TAM_BELL=0 turns it off.
   const bell = process.env.TAM_BELL === "0" ? undefined : () => process.stdout.write("\x07");
 
+  // Commands that type into an agent wait for it to confirm; run them in their own process
+  // so the sidebar never freezes (mistakes are caught by the checks before each call).
+  const background = (...args: string[]) => {
+    spawn(process.execPath, [TAM_BIN, ...args], {
+      cwd: root,
+      detached: true,
+      stdio: "ignore",
+    }).unref();
+    rows.invalidate();
+  };
+
   const props = {
     title: `baton · ${basename(root)}`,
     load,
@@ -111,16 +124,21 @@ export async function runSidebar(): Promise<void> {
       listSkills()
         .filter((s) => s.enabled)
         .map((s) => ({ name: s.name, summary: s.description.split(/(?<=\.)\s/)[0] ?? "" })),
-    // Checked here so mistakes show at once; the typing itself (which waits for the agent
-    // to confirm) runs in its own process so the sidebar never freezes.
     runStep: (taskId: number, skill: string) => {
       checkStep(db, taskId, skill);
-      spawn(process.execPath, [TAM_BIN, "step", String(taskId), skill], {
-        cwd: root,
-        detached: true,
-        stdio: "ignore",
-      }).unref();
-      rows.invalidate();
+      background("step", String(taskId), skill);
+    },
+    flow: {
+      skills: () => resolveFlow().skills,
+      start: (taskId: number) => {
+        checkStep(db, taskId, resolveFlow().skills[0] as string);
+        background("flow", String(taskId));
+      },
+      resume: (taskId: number) => {
+        const run = activeRun(db, taskId);
+        if (run) checkStep(db, taskId, run.skills[run.position] as string);
+        background("flow", "resume", String(taskId));
+      },
     },
   };
   let epoch = 0;

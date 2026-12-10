@@ -9,8 +9,9 @@
 // Env: FAKE_LOG (append one JSON line per prompt), FAKE_DROP_FIRST_ENTER=1 (ignore the
 // first Enter, like Claude just after startup), FAKE_OUTCOME (done|blocked), FAKE_OUTPUT,
 // FAKE_STEP_MS (time a step takes), FAKE_SKIP_FINISH=1 (never call finish_step).
+// A prompt asking for submit_handoff gets one (outcome completed).
 import { execSync } from "node:child_process";
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -55,27 +56,44 @@ async function callTool(name, args) {
   return client.callTool({ name, arguments: args });
 }
 
+// FAKE_WRITE_OUTPUTS=1: each step writes out-<skill>.md and reports it
+const output = (skill) => {
+  if (!process.env.FAKE_WRITE_OUTPUTS) return process.env.FAKE_OUTPUT;
+  writeFileSync(`out-${skill}.md`, `${skill}\n`);
+  return `out-${skill}.md`;
+};
+// FAKE_OUTCOME_FILE: read the outcome from this file at each step (tests change it mid-run)
+const outcome = () => {
+  const f = process.env.FAKE_OUTCOME_FILE;
+  if (f && existsSync(f)) return readFileSync(f, "utf8").trim();
+  return process.env.FAKE_OUTCOME ?? "done";
+};
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function handle(prompt) {
-  hook("UserPromptSubmit", { prompt });
-  log({ prompt });
-  const m = /^\/baton:([a-z0-9-]+)\s*(.*)$/.exec(prompt.trim());
+async function handle(prompt, continued = false) {
+  if (!continued) hook("UserPromptSubmit", { prompt }); // not fired for a Stop continuation
+  log({ prompt, continued });
+  const m =
+    /^\/baton:([a-z0-9-]+)\s*(.*)$/.exec(prompt.trim()) ??
+    /Baton skill "([a-z0-9-]+)"[\s\S]*?use: ([\s\S]*?) When it's done/.exec(prompt);
   let message = `ok: ${prompt}`;
-  if (m) {
+  if (/call submit_handoff/.test(prompt) && !m) {
+    await callTool("submit_handoff", { outcome: "completed", summary: "fake flow finished" });
+    message = "handed off";
+  } else if (m) {
     await sleep(Number(process.env.FAKE_STEP_MS ?? 0));
     if (!process.env.FAKE_SKIP_FINISH) {
       await callTool("finish_step", {
         skill: m[1],
         summary: `fake ran ${m[1]}${m[2] ? ` on ${m[2]}` : ""}`,
-        outcome: process.env.FAKE_OUTCOME ?? "done",
-        ...(process.env.FAKE_OUTPUT ? { output: process.env.FAKE_OUTPUT } : {}),
+        outcome: outcome(),
+        ...(output(m[1]) ? { output: output(m[1]) } : {}),
       });
     }
     message = `finished ${m[1]}`;
   }
   const stop = hook("Stop", { last_assistant_message: message, stop_hook_active: false });
-  if (stop?.decision === "block" && stop.reason) await handle(stop.reason);
+  if (stop?.decision === "block" && stop.reason) await handle(stop.reason, true);
 }
 
 // Prompts are handled one at a time, in order.

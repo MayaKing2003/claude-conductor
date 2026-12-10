@@ -2,6 +2,7 @@
 import { Command, Help } from "commander";
 import { VERSION } from "../core/index";
 import { registerDemoCommand } from "./demo";
+import { registerFlowCommands } from "./flows";
 import { registerHookCommand } from "./hook";
 import { registerSessionCommands } from "./sessions";
 import { registerSkillCommands } from "./skills";
@@ -22,6 +23,7 @@ export function buildProgram(): Command {
   registerSessionCommands(program);
   registerSkillCommands(program);
   registerStepCommands(program);
+  registerFlowCommands(program);
   registerHookCommand(program);
   registerMcpCommand(program);
   registerDemoCommand(program);
@@ -33,6 +35,7 @@ export function buildProgram(): Command {
     "list",
     "open",
     "step",
+    "flow",
     "show",
     "history",
     "recap",

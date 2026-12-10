@@ -2,10 +2,13 @@
 import {
   type Badge,
   type Db,
+  latestRuns,
   latestSteps,
   listGoals,
   listSessions,
   listTasks,
+  type RunStatus,
+  runLine,
   type SessionStatus,
   statusBadge,
   type Task,
@@ -13,6 +16,7 @@ import {
   unmetDependencies,
   unseenCounts,
 } from "../core";
+import type { FlowRun } from "../core/flows";
 import { parseJsonArray } from "../core/sql";
 import type { Step } from "../core/steps";
 import type { Verdict } from "../core/verify";
@@ -56,6 +60,8 @@ export interface TaskRow {
   readyToLand: boolean;
   /** The task's latest skill step (running, or how the last one ended). */
   step?: Step | null;
+  /** The task's latest flow run: `plan ✓ write ● debug · test`, its status and why. */
+  flow?: { name: string; line: string; status: RunStatus; reason: string | null } | null;
 }
 export type Row = GoalRow | TaskRow;
 
@@ -73,6 +79,11 @@ interface TaskStats {
  * Goals with their tasks, children nested under parents, in display order. Runs a fixed
  * number of queries however many tasks there are (the sidebar calls this on every change).
  */
+function flowOf(db: Db, run: FlowRun | undefined): TaskRow["flow"] {
+  if (!run || run.status === "stopped") return null;
+  return { name: run.name, line: runLine(db, run), status: run.status, reason: run.reason };
+}
+
 export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
   const everything = listTasks(db, { lifecycles: ["open", "closed", "archived"] });
   const tasks = filter.all ? everything : everything.filter((t) => t.lifecycle === "open");
@@ -126,6 +137,7 @@ export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
 
   const unseen = unseenCounts(db);
   const steps = latestSteps(db);
+  const runs = latestRuns(db);
   const waits = unmetDependencies(db);
   const landable = new Set(
     (
@@ -163,6 +175,7 @@ export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
       waitsFor: waits.get(t.id) ?? [],
       readyToLand: landable.has(t.id) && !s && t.lifecycle === "open" && t.branch !== null,
       step: steps.get(t.id) ?? null,
+      flow: flowOf(db, runs.get(t.id)),
     });
     const kids = children.get(t.id) ?? [];
     const childLead = depth === 0 ? "" : `${lead}${last ? "   " : "│  "}`;

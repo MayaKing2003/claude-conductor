@@ -4,6 +4,7 @@
 // from the finished sibling's commit, so the work builds on it.
 import type { Db } from "./db";
 import { TamError } from "./errors";
+import { flowKickoff } from "./flows";
 import { listHandoffsFrom } from "./handoffs";
 import { launchSession, mainRepoRoot } from "./launch";
 import { NOW } from "./sql";
@@ -175,7 +176,8 @@ export function startReadyTasks(db: Db, opts: StartReadyOptions): ChainStart[] {
         });
         task = getTask(db, taskId);
       }
-      const prompt = chainKickoff(task, deps);
+      const kickoff = chainKickoff(task, deps);
+      const prompt = flowKickoff(db, task, kickoff, kickoff);
       const sessionId = opts.launch
         ? opts.launch(taskId, prompt)
         : launchSession(db, taskId, { root: opts.root, dbPath: opts.dbPath, initialPrompt: prompt })

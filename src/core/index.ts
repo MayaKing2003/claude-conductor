@@ -12,6 +12,7 @@ export { type Db, migrate, openDb, openRepoDb, resolveDbPath } from "./db";
 export * from "./delegate";
 export * from "./drift";
 export * from "./errors";
+export * from "./flows";
 export * from "./git";
 export * from "./handoffs";
 export * from "./history";

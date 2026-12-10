@@ -241,4 +241,22 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX steps_task ON steps(task_id, id);
   `,
+  // 12: flow runs: skills run in order, each step starting when the last one finished
+  `
+  CREATE TABLE flow_runs (
+    id             INTEGER PRIMARY KEY,
+    task_id        INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    name           TEXT NOT NULL,
+    skills         TEXT NOT NULL,
+    input          TEXT NOT NULL DEFAULT '',
+    position       INTEGER NOT NULL DEFAULT 0,
+    status         TEXT NOT NULL
+                   CHECK (status IN ('queued', 'running', 'paused', 'done', 'blocked', 'stopped')),
+    reason         TEXT,
+    nudged_step_id INTEGER,
+    created_at     TEXT NOT NULL DEFAULT ${now},
+    updated_at     TEXT NOT NULL DEFAULT ${now}
+  );
+  CREATE INDEX flow_runs_task ON flow_runs(task_id, id);
+  `,
 ];

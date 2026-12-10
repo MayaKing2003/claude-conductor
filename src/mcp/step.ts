@@ -1,6 +1,6 @@
 // finish_step: report that a Baton skill step is finished, with its result.
 import { z } from "zod";
-import { finishStep } from "../core";
+import { activeRun, advanceRun, finishStep, getSession, getTask } from "../core";
 import { defineTool } from "./server";
 
 export const finishStepTool = defineTool({
@@ -19,6 +19,23 @@ export const finishStepTool = defineTool({
   },
   run: (ctx, args) => {
     const step = finishStep(ctx.db, { ...args, taskId: ctx.taskId, sessionId: ctx.sessionId });
-    return { stepId: step.id, skill: step.skill, status: step.status };
+    const result = { stepId: step.id, skill: step.skill, status: step.status };
+    const run = activeRun(ctx.db, ctx.taskId);
+    if (run?.status !== "running" || step.runId !== run.id) return result;
+    if (getTask(ctx.db, ctx.taskId).agent === "claude") {
+      // the Stop hook checks the step and sends the next one at the turn boundary
+      return { ...result, next: "End your turn now; Baton starts the next step of the flow." };
+    }
+    // agents without a Stop hook: the next step comes back here (one tracked step at a time)
+    const a = advanceRun(ctx.db, run, getSession(ctx.db, ctx.sessionId).cwd, "finish");
+    return {
+      ...result,
+      next:
+        a.kind === "continue"
+          ? a.text
+          : a.kind === "done"
+            ? "The flow is finished."
+            : "The flow stopped here; tell the user why.",
+    };
   },
 });

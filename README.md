@@ -91,6 +91,7 @@ creates a sandbox repo).
 | `baton inbox` | What wants you, in order: agents waiting on you, failed checks, news since you last looked |
 | `baton open <task> [--fresh] [--background]` | Prints what happened since you last looked, then brings its agent into view. No agent running? Continues the last conversation, or starts from the saved brief. `--fresh`: new conversation from the brief. `--background`: don't switch the view |
 | `baton step <task> <skill> [input]` | Run one skill on the task (step mode): types `/baton:<skill> input` into its agent when it's idle, or starts the agent with it |
+| `baton flow <task> [name] [-i text]` | Run skills in order (automatic mode, default plan → write → debug → test); each step starts when the last one reports done. `flow status`, `flow resume`, `flow stop`; `--skills a,b` for a one-off list |
 | `baton show <task>` | One task's details |
 | `baton history <task>` | Timeline of the task and its subtasks: sessions (running and ended), checkpoints, handoffs |
 | `baton verify <task>` | Re-run the last checkpoint's test commands in the task's checkout (`--dry-run` lists them); exits 1 if a claim fails |
@@ -127,6 +128,7 @@ Moving around:
 | `tab` or `→` | sidebar | jump to the agent pane |
 | `ctrl+q` | agent pane | jump back to the sidebar (works even when the agent ignores Esc) |
 | `s` | sidebar | run a skill on the task (pick by number) |
+| `f` | sidebar | run the default flow on the task (asks y/n), or resume a paused one |
 | `x` | sidebar | stop the task's agent (asks y/n; ⏎ restarts it) |
 | `esc` | anywhere | cancel · clear the filter · back |
 | `↑↓` `j k` `ctrl+n/p` | sidebar | move; `pgup`/`pgdn` page; `g G` / `home end` first/last |
@@ -162,6 +164,19 @@ agent, press `s` in the sidebar, or run `baton step <task> <skill>` from a shell
 are recorded, and `baton steps <task>` (or the task's card) shows what each step produced.
 Other agents get the same skill as a plain instruction to read its SKILL.md. Change a
 skill with `baton skills edit <name>`, add your own with `baton skills new <name>`.
+
+### Skills in a row (automatic mode)
+
+`baton flow <task>` (or `f` in the sidebar) runs a flow: plan, write, debug, test by
+default, or any list you name in `~/.config/baton/config.json` (`"flows": {"quick":
+["write", "test"]}`). Each skill ends by calling `finish_step` with what it produced;
+when the agent ends its turn, Baton checks the step (reported done, its output file
+exists) and continues the same session with the next skill, passing the earlier outputs
+along. A step that is blocked, or names a file that isn't there, stops the chain and
+pings you. Typing anything to the agent pauses the flow, so you can switch to running
+steps by hand at any point; `baton flow resume <task>` picks up at the next unfinished
+step. `delegate_task` takes `flow` too, so a subtask can run its own chain and hand back
+when it ends.
 
 ## How it works
 
