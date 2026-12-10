@@ -109,8 +109,11 @@ export async function runSidebar(): Promise<void> {
   // on every repaint (flicker).
   const height = () => Math.max(10, (process.stdout.rows || 24) - 1);
   // ctrl+c detaches (like q) instead of killing the sidebar
+  // interactive: the sidebar always runs in a tmux pane; without this, Ink draws nothing
+  // until exit whenever CI is set in the environment (e.g. inherited by the tmux server)
   const app = render(createElement(App, { ...props, epoch, height: height() }), {
     exitOnCtrlC: false,
+    interactive: true,
   });
   // When tmux resizes the pane (layout changes, window resize), Ink can leave stale
   // frames behind; wipe the screen and repaint from scratch.
