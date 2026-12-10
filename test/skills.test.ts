@@ -1,10 +1,14 @@
 // Skills library: bundled skills, your own, precedence, remove/restore, the plugin folder.
+import { spawn } from "node:child_process";
 import {
   existsSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
+  rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -161,6 +165,84 @@ describe("skills library", () => {
     expect(skillDescription('---\nname: x\ndescription: "Does x."\n---\n')).toBe("Does x.");
     expect(skillDescription("no frontmatter")).toBe("");
   });
+
+  it("reads descriptions from files with Windows line endings and from folded blocks", () => {
+    expect(skillDescription("---\r\nname: x\r\ndescription: Does x.\r\n---\r\nbody\r\n")).toBe(
+      "Does x.",
+    );
+    expect(
+      skillDescription("---\nname: x\ndescription: >\n  Does x,\n  then y.\nother: 1\n---\n"),
+    ).toBe("Does x, then y.");
+    expect(skillDescription("---\ndescription: |-\n  one\n  two\n---\n")).toBe("one\ntwo");
+  });
+
+  it("restores only the exact skill from the trash, not one whose name starts the same", () => {
+    newSkill("foo-bar");
+    removeSkill("foo-bar");
+    expect(() => restoreSkill("foo")).toThrow(/nothing in the trash/);
+    newSkill("foo");
+    removeSkill("foo");
+    expect(restoreSkill("foo").restored).toBe("from the trash");
+    expect(names()).toContain("foo:yours:on");
+    expect(names()).not.toContain("foo-bar:yours:on");
+    expect(restoreSkill("foo-bar").restored).toBe("from the trash");
+  });
+
+  it("turns off an edited skill without trashing it, so restore brings back your edits", () => {
+    const e = editSkill("plan");
+    writeFileSync(join(e.path, "SKILL.md"), "---\nname: plan\ndescription: Mine.\n---\nmine\n");
+    const r = removeSkill("plan");
+    expect(r).toMatchObject({ trashed: null, disabled: true });
+    expect(existsSync(join(cfg, "skills", ".trash"))).toBe(false);
+    expect(names()).toContain("plan:edited:off");
+    expect(restoreSkill("plan")).toMatchObject({ source: "edited", enabled: true });
+    expect(readFileSync(join(cfg, "skills", "plan", "SKILL.md"), "utf8")).toContain("mine");
+  });
+
+  it("names the config file and the fix when it isn't valid JSON", () => {
+    mkdirSync(cfg, { recursive: true });
+    writeFileSync(join(cfg, "config.json"), "{ nope");
+    expect(() => listSkills()).toThrow(
+      expect.objectContaining({
+        code: "INVALID_INPUT",
+        hint: expect.stringContaining(join(cfg, "config.json")),
+      }),
+    );
+  });
+
+  it("fixes the plugin folder in place: drops stale links, repoints wrong ones", () => {
+    const dbPath = join(repo.dir, ".git", "tam", "tam.db");
+    const dir = buildPlugin(dbPath, "1.0.0");
+    const skills = join(dir, "skills");
+    symlinkSync(BUNDLED_SKILLS_DIR, join(skills, "gone"), "dir");
+    rmSync(join(skills, "plan"));
+    symlinkSync(join(BUNDLED_SKILLS_DIR, "write"), join(skills, "plan"), "dir");
+    buildPlugin(dbPath, "1.0.0");
+    expect(readdirSync(skills).sort()).toEqual(["deploy", "plan", "research", "test", "write"]);
+    expect(readlinkSync(join(skills, "plan"))).toBe(join(BUNDLED_SKILLS_DIR, "plan"));
+  });
+
+  it("survives several launches building the plugin folder at the same time", async () => {
+    const dbPath = join(repo.dir, ".git", "tam", "tam.db");
+    const script = join(import.meta.dirname, "fixtures", "build-plugin.mjs");
+    const runs = Array.from(
+      { length: 4 },
+      () =>
+        new Promise<{ code: number | null; stderr: string }>((done) => {
+          const child = spawn(process.execPath, [script, dbPath, "40"], {
+            env: { ...process.env, TAM_CONFIG_DIR: cfg },
+          });
+          let stderr = "";
+          child.stderr.on("data", (d) => {
+            stderr += d;
+          });
+          child.on("close", (code) => done({ code, stderr }));
+        }),
+    );
+    for (const r of await Promise.all(runs)) expect(r).toEqual({ code: 0, stderr: "" });
+    const skills = join(repo.dir, ".git", "tam", "plugin", "skills");
+    expect(readdirSync(skills).sort()).toEqual(["deploy", "plan", "research", "test", "write"]);
+  }, 30_000);
 });
 
 describe("baton skills (CLI)", () => {

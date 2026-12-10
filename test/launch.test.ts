@@ -66,6 +66,9 @@ describe("baton start", () => {
     const plugin = argv[argv.indexOf("--plugin-dir") + 1] as string;
     expect(plugin).toBe(join(repo.dir, ".git", "tam", "plugin"));
     expect(existsSync(join(plugin, "skills", "plan", "SKILL.md"))).toBe(true);
+    // skill reports under .tam/ never show up as changes in the main checkout
+    const exclude = readFileSync(join(repo.dir, ".git", "info", "exclude"), "utf8");
+    expect(exclude.split("\n").filter((l) => l === "/.tam/")).toHaveLength(1);
 
     // the pane is live and recorded; a second start is refused
     expect(tamJson(repo.dir, ["task", "show", "1"]).data.session).toMatchObject({

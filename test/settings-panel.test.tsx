@@ -1,18 +1,19 @@
 // The sidebar's settings panel (⚙ or `,`) and the mouse filter behind the ⚙ click.
+import { PassThrough } from "node:stream";
 import { render } from "ink-testing-library";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildProgram } from "../src/cli/index";
 import { App } from "../src/sidebar/App";
 import { commandList, customFiles } from "../src/sidebar/index";
 import type { Row } from "../src/sidebar/model";
-import { takeClicks } from "../src/sidebar/mouse";
+import { mouseInput, takeClicks } from "../src/sidebar/mouse";
 import type { SettingsState } from "../src/sidebar/Settings";
 
 const tick = () => new Promise((r) => setTimeout(r, 30));
 const ESC = "\u001B";
 const rows: Row[] = [{ kind: "goal", key: "g1", goalId: 1, title: "G", done: 0, total: 0 }];
 
-function setup() {
+function setup(extra: Partial<Parameters<typeof App>[0]> = {}) {
   let state: SettingsState = { bugs: false, history: true, rollover: 75 };
   const calls: string[] = [];
   let click: ((col: number, row: number) => void) | undefined;
@@ -44,6 +45,7 @@ function setup() {
         };
       }}
       height={30}
+      {...extra}
     />,
   );
   return { ...app, calls, click: (c: number, r: number) => click?.(c, r) };
@@ -103,6 +105,42 @@ describe("settings panel", () => {
     await tick();
     expect(lastFrame()).not.toContain("[Settings]");
   });
+
+  it("a ⚙ click doesn't open it over a half-typed title or help", async () => {
+    const create = vi.fn(() => 7);
+    const { lastFrame, stdin, click } = setup({ create });
+    stdin.write("c");
+    await tick();
+    stdin.write("fix");
+    await tick();
+    click(99, 2);
+    await tick();
+    expect(lastFrame()).not.toContain("[Settings]");
+    stdin.write("q");
+    await tick();
+    expect(lastFrame()).toContain("fixq");
+    stdin.write(ESC);
+    await tick();
+    stdin.write("?");
+    await tick();
+    click(99, 2);
+    await tick();
+    expect(lastFrame()).not.toContain("[Settings]");
+  });
+
+  it("while open, keys go only to the panel, and ctrl+c closes it", async () => {
+    const detach = vi.fn();
+    const { lastFrame, stdin } = setup({ detach });
+    stdin.write(",");
+    await tick();
+    stdin.write("?"); // would open help underneath
+    await tick();
+    stdin.write("\u0003");
+    await tick();
+    expect(lastFrame()).not.toContain("[Settings]");
+    expect(lastFrame()).not.toContain("Keys");
+    expect(detach).not.toHaveBeenCalled();
+  });
 });
 
 describe("the ⚙ click filter", () => {
@@ -122,6 +160,21 @@ describe("the ⚙ click filter", () => {
     expect(first).toEqual({ clicks: [], rest: "x", held: "\u001B[<0;3" });
     expect(takeClicks(`${first.held}7;2M`)).toEqual({ clicks: [[37, 2]], rest: "", held: "" });
     expect(takeClicks(ESC)).toEqual({ clicks: [], rest: ESC, held: "" }); // the esc key
+  });
+
+  it("keeps a character split across two reads whole", async () => {
+    const source = new PassThrough() as unknown as NodeJS.ReadStream;
+    const out = new PassThrough() as unknown as NodeJS.WriteStream;
+    const { stdin } = mouseInput(source, out);
+    let typed = "";
+    stdin.on("data", (d: Buffer | string) => {
+      typed += d.toString();
+    });
+    const bytes = Buffer.from("a🎉b");
+    (source as unknown as PassThrough).write(bytes.subarray(0, 3));
+    (source as unknown as PassThrough).write(bytes.subarray(3));
+    await tick();
+    expect(typed).toBe("a🎉b");
   });
 });
 

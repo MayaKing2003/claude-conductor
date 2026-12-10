@@ -79,6 +79,26 @@ describe("style guide", () => {
     );
   });
 
+  it("refuses a bad mode before creating anything", () => {
+    expect(() => initStyle(repo.dir, "bogus" as never)).toThrow(/unknown documentation mode/);
+    expect(existsSync(join(repo.dir, ".baton", "style.md"))).toBe(false);
+  });
+
+  it("sets the mode in a guide with no title or no mode line", () => {
+    const file = join(repo.dir, ".baton", "style.md");
+    mkdirSync(join(repo.dir, ".baton"), { recursive: true });
+    writeFileSync(file, "## Naming\n- Short names.\n");
+    expect(setDocMode(repo.dir, "agents").mode).toBe("agents");
+    expect(readFileSync(file, "utf8")).toBe(
+      "Documentation mode: agents\n\n## Naming\n- Short names.\n",
+    );
+    writeFileSync(file, "<!-- top -->\n# Style\n## Naming\n");
+    expect(setDocMode(repo.dir, "humans").mode).toBe("humans");
+    expect(readFileSync(file, "utf8")).toBe(
+      "<!-- top -->\n# Style\n\nDocumentation mode: humans\n## Naming\n",
+    );
+  });
+
   it("tells duplicates and contradictions apart from unrelated rules", () => {
     expect(
       compareGuidelines(

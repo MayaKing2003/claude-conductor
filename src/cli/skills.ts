@@ -1,10 +1,10 @@
 // `baton skills`: list, add, edit, remove, and restore the skills agents can run.
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Command } from "commander";
 import {
   editSkill,
+  firstSentence,
   listSkills,
   newSkill,
   readConfig,
@@ -13,6 +13,7 @@ import {
   restoreSkill,
   type SkillInfo,
 } from "../core";
+import { openEditor } from "./editor";
 import { action, TASKS } from "./output";
 import { bold, dim, green, yellow } from "./style";
 
@@ -23,8 +24,7 @@ function skillTable(skills: SkillInfo[], flows: Record<string, string[]>): strin
   const width = Math.max(...skills.map((s) => s.name.length));
   const lines = skills.map((s) => {
     const state = s.enabled ? green("on ") : yellow("off");
-    const summary = s.description.split(/(?<=\.)\s/)[0] ?? "";
-    return `${state} ${bold(s.name.padEnd(width))}  ${dim(SOURCE_LABEL[s.source].padEnd(14))} ${summary}`;
+    return `${state} ${bold(s.name.padEnd(width))}  ${dim(SOURCE_LABEL[s.source].padEnd(14))} ${firstSentence(s.description)}`;
   });
   const flowLines = Object.entries(flows).map(
     ([name, steps]) => `  ${bold(name)}: ${steps.join(" → ")}`,
@@ -39,14 +39,6 @@ function skillTable(skills: SkillInfo[], flows: Record<string, string[]>): strin
       "In a Claude session started by Baton, type /baton:<skill>. Edit: baton skills edit <name>",
     ),
   ].join("\n");
-}
-
-/** Open `file` in $VISUAL / $EDITOR when a person is at the terminal. */
-function openEditor(file: string, json: boolean): boolean {
-  const editor = process.env.VISUAL || process.env.EDITOR;
-  if (json || !editor || !process.stdin.isTTY || !process.stdout.isTTY) return false;
-  spawnSync(editor, [file], { stdio: "inherit", shell: true });
-  return true;
 }
 
 export function registerSkillCommands(program: Command): void {
@@ -119,7 +111,9 @@ export function registerSkillCommands(program: Command): void {
 
   skills
     .command("rm <name>")
-    .description("Remove a skill (your files go to the trash; bundled ones are turned off)")
+    .description(
+      "Remove a skill (your own go to the trash; bundled and edited ones are turned off)",
+    )
     .action(
       action(
         (_ctx, name: string) => removeSkill(name),
@@ -127,9 +121,10 @@ export function registerSkillCommands(program: Command): void {
           [
             r.trashed ? `Moved your ${r.name} to ${r.trashed}` : "",
             r.disabled ? `Turned off ${r.name}.` : "",
+            r.kept ? `Your edited copy stays in ${r.kept}.` : "",
             r.inFlows.length
               ? yellow(
-                  `Still listed in flow ${r.inFlows.join(", ")}; those flows skip it until you edit them.`,
+                  `Still listed in flow ${r.inFlows.join(", ")}; those flows skip it while it's off.`,
                 )
               : "",
             dim(`Undo: baton skills restore ${r.name}`),
@@ -143,7 +138,7 @@ export function registerSkillCommands(program: Command): void {
   skills
     .command("restore <name>")
     .description(
-      "Undo: turn a skill back on, go back to the bundled version, or bring yours back from the trash",
+      "Undo: turn a skill back on (with your edits), go back to the bundled version, or bring yours back from the trash",
     )
     .action(
       action(

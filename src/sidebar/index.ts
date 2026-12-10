@@ -14,6 +14,7 @@ import {
   createTask,
   detachWorkspace,
   ensureWorkspace,
+  firstSentence,
   focusPaneInView,
   getTaskHistory,
   historyEntries,
@@ -175,7 +176,7 @@ export async function runSidebar(): Promise<void> {
     skills: () =>
       listSkills()
         .filter((s) => s.enabled)
-        .map((s) => ({ name: s.name, summary: s.description.split(/(?<=\.)\s/)[0] ?? "" })),
+        .map((s) => ({ name: s.name, summary: firstSentence(s.description) })),
     runStep: (taskId: number, skill: string) => {
       checkStep(db, taskId, skill);
       background("step", String(taskId), skill);
@@ -197,7 +198,8 @@ export async function runSidebar(): Promise<void> {
   // One row short of the pane: a frame as tall as the terminal makes Ink clear the screen
   // on every repaint (flicker).
   const height = () => Math.max(10, (process.stdout.rows || 24) - 1);
-  // ctrl+c detaches (like q) instead of killing the sidebar
+  // ctrl+c never kills the sidebar: like q, it detaches from the list and backs out of a
+  // panel, prompt or text field (App handles it)
   // interactive: the sidebar always runs in a tmux pane; without this, Ink draws nothing
   // until exit whenever CI is set in the environment (e.g. inherited by the tmux server)
   mouse?.enable();

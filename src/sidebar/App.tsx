@@ -190,7 +190,7 @@ type Mode =
   | { kind: "filter" }
   | { kind: "create"; parentTaskId?: number }
   | { kind: "confirm-stop"; taskId: number }
-  | { kind: "pick-skill"; taskId: number; skills: SkillChoice[] }
+  | { kind: "pick-skill"; taskId: number; skills: SkillChoice[]; more: number }
   | { kind: "confirm-flow"; taskId: number; skills: string[] };
 
 export function App({
@@ -238,13 +238,21 @@ export function App({
   const [draft, setDraft] = useState("");
   const [showHelp, setShowHelp] = useState(false);
   const { stdout } = useStdout();
-  // a click on ⚙ (the header's top-right corner) opens or closes settings
+  // A click on ⚙ (the header's top-right corner) closes settings, or opens it from the
+  // plain list; not over help, history, a prompt, or a half-typed title. Read through a
+  // ref so the click handler stays subscribed (no gap where a click is lost).
+  const gearRef = useRef({ open: false, canOpen: true });
+  gearRef.current = {
+    open: view.kind === "settings",
+    canOpen: mode.kind === "normal" && view.kind === "list" && !showHelp,
+  };
   useEffect(() => {
     if (!clicks || !settings) return;
     return clicks((col, row) => {
-      if (row <= 3 && col >= ((stdout as { columns?: number }).columns || 38) - 3) {
-        setView((v) => (v.kind === "settings" ? { kind: "list" } : { kind: "settings" }));
-      }
+      if (row > 3 || col < ((stdout as { columns?: number }).columns || 38) - 3) return;
+      const { open, canOpen } = gearRef.current;
+      if (open) setView({ kind: "list" });
+      else if (canOpen) setView({ kind: "settings" });
     });
   }, [clicks, settings, stdout]);
   // The list scrolls: measure the space it gets, and draw from `topRef` down.
@@ -351,6 +359,7 @@ export function App({
   };
 
   useInput((input, key) => {
+    if (view.kind === "settings") return; // the panel handles its own keys
     if (mode.kind === "pick-skill") {
       const n = Number(input);
       const choice = Number.isInteger(n) && n >= 1 ? mode.skills[n - 1] : undefined;
@@ -423,7 +432,6 @@ export function App({
       }
       return;
     }
-    if (view.kind === "settings") return; // the panel handles its own keys
     if (showHelp) {
       setShowHelp(false); // any key closes help
       return;
@@ -433,7 +441,14 @@ export function App({
     const first = input === "g" || key.home;
     const last = input === "G" || key.end;
     if (view.kind === "history") {
-      if (input === "h" || input === "q" || key.escape || key.leftArrow) setView({ kind: "list" });
+      if (
+        input === "h" ||
+        input === "q" ||
+        key.escape ||
+        key.leftArrow ||
+        (key.ctrl && input === "c")
+      )
+        setView({ kind: "list" });
       else if (step !== 0 || first || last) {
         // functional updates: several keys can be handled before React re-renders
         const end = Math.max(0, entries.length - 1);
@@ -465,9 +480,15 @@ export function App({
       }
     } else if (input === "s" && runStep && skills && selectedRef.current !== undefined) {
       try {
-        const list = skills().slice(0, 9);
-        if (list.length === 0) setMessage("no skills turned on: baton skills");
-        else setMode({ kind: "pick-skill", taskId: selectedRef.current, skills: list });
+        const all = skills();
+        if (all.length === 0) setMessage("no skills turned on: baton skills");
+        else
+          setMode({
+            kind: "pick-skill",
+            taskId: selectedRef.current,
+            skills: all.slice(0, 9), // one key each
+            more: Math.max(0, all.length - 9),
+          });
       } catch (err) {
         setMessage(errText(err));
       }
@@ -713,6 +734,11 @@ export function App({
               {sk.name} <Text dimColor>{sk.summary}</Text>
             </Text>
           ))}
+          {mode.more > 0 ? (
+            <Text dimColor wrap="truncate">
+              +{mode.more} more: baton step {mode.taskId} {"<skill>"}
+            </Text>
+          ) : null}
           <Text dimColor>number to run · esc cancel</Text>
         </Card>
       ) : mode.kind === "create" ? (
@@ -880,7 +906,6 @@ const NEWS_LINES = 3;
 
 const ago = (iso: string) => formatDuration(iso, new Date().toISOString());
 
-/** Facts about the selected task. */
 const FLOW_COLOR: Record<string, string> = {
   queued: "gray",
   running: "blue",
@@ -912,6 +937,7 @@ function StepLine({ step }: { step: Step }) {
   );
 }
 
+/** Facts about the selected task. */
 function Detail({ row, news }: { row: TaskRow; news: HistoryEntry[] }) {
   const b = badge(row.status, row.task.lifecycle);
   const state = row.status

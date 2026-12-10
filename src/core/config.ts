@@ -50,14 +50,18 @@ export function readConfig(): BatonConfig {
   try {
     raw = JSON.parse(readFileSync(file, "utf8"));
   } catch (err) {
-    throw new TamError("INVALID_INPUT", `${file} isn't valid JSON: ${(err as Error).message}`);
+    throw new TamError(
+      "INVALID_INPUT",
+      `${file} isn't valid JSON: ${(err as Error).message}`,
+      `fix ${file}, or delete it to go back to the defaults`,
+    );
   }
   const parsed = Config.safeParse(raw);
   if (!parsed.success) {
     throw new TamError(
       "INVALID_INPUT",
       `${file}: ${parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}`,
-      "fix the file or delete it to go back to the defaults",
+      `fix ${file}, or delete it to go back to the defaults`,
     );
   }
   const config = parsed.data;

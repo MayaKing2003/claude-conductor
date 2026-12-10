@@ -8,8 +8,11 @@ import {
   createTask,
   type Db,
   endSession,
+  type FlowRun,
+  latestRuns,
   openDb,
   recordSessionStatus,
+  runLine,
   saveCheckpoint,
   setTaskLifecycle,
   shQuote,
@@ -37,6 +40,49 @@ describe("loadRows", () => {
     saveCheckpoint(db, { taskId: t.id, nextSteps: ["write docs", "ship"] });
     const row = loadRows(db).find((r) => r.kind === "task");
     expect(row).toMatchObject({ nextStep: "write docs" });
+  });
+
+  it("runs the same number of queries however many tasks have flows, with runLine's lines", () => {
+    const g = createGoal(db, { title: "g" }).id;
+    const addRun = (status: string, position: number, last?: string) => {
+      const t = createTask(db, { goalId: g, title: `t${status}` }).id;
+      const run = db
+        .prepare(
+          "INSERT INTO flow_runs (task_id, name, skills, status, position) VALUES (?, 'default', ?, ?, ?) RETURNING id",
+        )
+        .get(t, JSON.stringify(["plan", "write", "test"]), status, position) as { id: number };
+      if (last) {
+        db.prepare(
+          "INSERT INTO steps (task_id, run_id, skill, mode, status) VALUES (?, ?, 'plan', 'auto', ?)",
+        ).run(t, run.id, last);
+      }
+    };
+    const countQueries = () => {
+      const prepare = db.prepare.bind(db);
+      let n = 0;
+      const spy = vi.spyOn(db, "prepare").mockImplementation((sql: string) => {
+        n++;
+        return prepare(sql);
+      });
+      loadRows(db);
+      spy.mockRestore();
+      return n;
+    };
+    addRun("running", 1, "running");
+    const one = countQueries();
+    addRun("running", 1, "done");
+    addRun("blocked", 0, "blocked");
+    addRun("paused", 2);
+    addRun("done", 2, "done");
+    expect(countQueries()).toBe(one);
+    const runs = latestRuns(db);
+    const lines = loadRows(db).flatMap((r) =>
+      r.kind === "task" && r.flow
+        ? [[r.flow.line, runLine(db, runs.get(r.task.id) as FlowRun)]]
+        : [],
+    );
+    expect(lines).toHaveLength(5);
+    for (const [mine, core] of lines) expect(mine).toBe(core);
   });
 
   it("nests open tasks under goals and parents, with live status", () => {

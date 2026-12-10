@@ -16,8 +16,12 @@ Input: $ARGUMENTS
 instead of steps 1-8 (keep the rules at the end). It's where a team writes its policy;
 the steps below are the default for a GitHub repo.
 
-**A Baton subtask doesn't deploy:** it lands in its parent. Commit, call `submit_handoff`
-(outcome `completed`), and finish.
+**A Baton subtask doesn't deploy:** it lands in its parent. Commit your work (steps 2
+and 3), then:
+- In a flow (Baton's `finish_step` tool is available and a step is open): call
+  `finish_step` with `outcome` `done` and summary "Subtask: deploying is left for the
+  parent." Don't call `submit_handoff`; the flow sends the handoff when it ends.
+- Not in a flow: call `submit_handoff` (outcome `completed`) and finish.
 
 `<main>` below is the default branch: `git symbolic-ref --short refs/remotes/origin/HEAD`
 without `origin/` (usually `main`). `<check>` is the repo's full check (CLAUDE.md, README,
@@ -30,7 +34,8 @@ git status --porcelain       # only this task's changes
 <check>                      # must pass
 ```
 On `<main>`: create a task branch (`git switch -c <task-id>-<slug>`). Unrelated changes in
-the tree: stop and ask. If the test step's report (`.tam/runs/<task id>/test.md`) is
+the tree: stop and ask. The skills' reports (`.tam/`, `test-report.md`) don't count; leave
+them uncommitted. If the test step's report (`.tam/runs/<task id>/test.md`) is
 missing or says not done, stop: run `/baton:test` first.
 
 ## 2. Review the diff
@@ -40,7 +45,9 @@ git diff origin/<main>...HEAD; git diff    # committed and uncommitted
 git diff origin/<main>...HEAD | grep -inE '(api[_-]?key|secret|token|passw(or)?d|BEGIN [A-Z ]*PRIVATE KEY)' || true
 ```
 Remove secrets (and say so: a pushed secret must be rotated), debug output and leftover
-`debugger` / `.only` / commented-out code, and changes unrelated to the task.
+`debugger` / `.only` / commented-out code, and changes unrelated to the task. Never
+commit the skills' reports: anything under `.tam/` (like `.tam/runs/<task id>/test.md`)
+or `test-report.md`. They are notes about this work, not part of it.
 
 ## 3. Commit
 ```sh
@@ -73,7 +80,7 @@ gh pr merge <n> --squash --delete-branch    # or --merge / --rebase if the repo 
 git switch <main> && git pull
 ```
 `mode=auto`: don't ask or merge. Call `finish_step` with `outcome` `done`, `output` the PR
-URL, and summary "PR ready and green: merging needs your approval (run /baton:deploy)."
+URL (a URL is fine where a file path would go), and summary "PR ready and green: merging needs your approval (run /baton:deploy)."
 
 ## 7. Release (only with `release`, or when the repo's docs say every merge releases)
 Show the commands and ask once before running them:
@@ -96,8 +103,8 @@ then ask before merging it.
 ## Finish
 Print what shipped (PR URL, merge commit, release tag) and the step 8 result. Save a
 checkpoint if Baton's `save_checkpoint` is available. If Baton's `finish_step` tool is
-available, call it with `output` the PR or release URL, a `summary`, and `outcome` `done`,
-or `blocked` with the failing step.
+available, call it with `output` the PR or release URL (`output` takes a file path or a
+URL), a `summary`, and `outcome` `done`, or `blocked` with the failing step.
 
 ## Rules
 - Never push to `<main>` directly, force-push anything but your own task branch (and then

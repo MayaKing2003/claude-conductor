@@ -89,7 +89,7 @@ export function SettingsPanel({ read, toggle, commands, files, close, height }: 
   };
 
   useInput((input, key) => {
-    if (key.escape || input === "q" || input === ",") return close();
+    if (key.escape || input === "q" || input === "," || (key.ctrl && input === "c")) return close();
     const move = (d: number) => {
       const i = (SETTINGS_TABS.indexOf(tab) + d + SETTINGS_TABS.length) % SETTINGS_TABS.length;
       setTab(SETTINGS_TABS[i] as Tab);
