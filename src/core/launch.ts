@@ -90,6 +90,18 @@ export function pruneLaunchConfigs(db: Db, dbPath: string): number {
   return removed;
 }
 
+/**
+ * Settings the agent's hooks and MCP server must share with Baton: which tmux server
+ * (a landing started from an agent's tools kills and types into panes) and whether
+ * finished subtasks land by themselves. MCP servers get only the env in their config.
+ */
+const PASS_THROUGH = ["TAM_TMUX_SOCKET", "TAM_TMUX_BIN", "TAM_AUTO_LAND", "TAM_CONFIG_DIR"];
+function passThroughEnv(): Record<string, string> {
+  return Object.fromEntries(
+    PASS_THROUGH.flatMap((k) => (process.env[k] ? [[k, process.env[k] as string]] : [])),
+  );
+}
+
 export function hookSettings(): object {
   const hooks: Record<string, unknown> = {};
   for (const event of HOOK_EVENTS) {
@@ -154,6 +166,7 @@ export function launchSession(db: Db, taskId: number, opts: LaunchOptions): Laun
       TAM_DB: opts.dbPath,
       TAM_TASK_ID: String(task.id),
       TAM_SESSION_ID: session.id,
+      ...passThroughEnv(),
     };
     const configDir = launchConfigDir(opts.dbPath, session.id);
     mkdirSync(configDir, { recursive: true });

@@ -11,6 +11,7 @@
 import { appendFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
+  checkWrite,
   type Db,
   endSession,
   findSession,
@@ -32,6 +33,8 @@ import {
   takeDriftNudge,
   takeUndeliveredHandoffs,
   toTamError,
+  wakeOnStop,
+  writeTarget,
 } from "../core";
 
 export type HookEvent = (typeof HOOK_EVENTS)[number];
@@ -48,7 +51,13 @@ export interface HookInput {
 }
 
 export interface HookOutput {
-  hookSpecificOutput?: { hookEventName: HookEvent; additionalContext: string };
+  hookSpecificOutput?: {
+    hookEventName: HookEvent;
+    additionalContext?: string;
+    /** PreToolUse: "deny" blocks the tool call; the reason is shown to the agent. */
+    permissionDecision?: "deny";
+    permissionDecisionReason?: string;
+  };
   /** Stop: "block" keeps the agent working, with `reason` as its next instruction. */
   decision?: "block";
   reason?: string;
@@ -196,9 +205,29 @@ export function handleHook(
       logHookError(process.env.TAM_DB, event, err);
     }
   }
+  if (event === "PreToolUse") {
+    // writes: subtasks take turns per file; a parent waits for its subtasks' work to land
+    const path = writeTarget(
+      typeof input.tool_name === "string" ? input.tool_name : undefined,
+      input.tool_input,
+      session.cwd,
+    );
+    if (path) {
+      const d = checkWrite(db, session.taskId, path);
+      if (!d.allow) {
+        return {
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            permissionDecision: "deny",
+            permissionDecisionReason: d.reason,
+          },
+        };
+      }
+    }
+  }
   if (event === "Stop") {
     try {
-      const next = flowOnStop(db, session); // a flow's next step, after checking this one
+      const next = flowOnStop(db, session) ?? wakeOnStop(db, session.taskId);
       if (next) {
         recordSessionStatus(db, session.id, "working");
         return { decision: "block", reason: next };

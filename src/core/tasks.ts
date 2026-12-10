@@ -163,6 +163,12 @@ export function setTaskLifecycle(
       }
     }
     if (task.lifecycle === lifecycle) return task;
+    if (lifecycle !== "open") {
+      // a closed task's claims on files end with it (see leases.ts)
+      db.prepare(
+        `UPDATE leases SET released_at = ${NOW} WHERE task_id = ? AND released_at IS NULL`,
+      ).run(taskId);
+    }
     const row = db
       .prepare(`UPDATE tasks SET lifecycle = ?, updated_at = ${NOW} WHERE id = ? RETURNING *`)
       .get(lifecycle, taskId) as TaskRow;

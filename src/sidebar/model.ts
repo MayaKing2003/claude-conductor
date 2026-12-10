@@ -15,6 +15,7 @@ import {
   type TaskLifecycle,
   unmetDependencies,
   unseenCounts,
+  writeWaits,
 } from "../core";
 import type { FlowRun } from "../core/flows";
 import { parseJsonArray } from "../core/sql";
@@ -62,6 +63,8 @@ export interface TaskRow {
   step?: Step | null;
   /** The task's latest flow run: `plan ✓ write ● debug · test`, its status and why. */
   flow?: { name: string; line: string; status: RunStatus; reason: string | null } | null;
+  /** Why its agent can't write right now ("waiting for src/x.ts (#7)"), if it was told. */
+  writeWait?: string | null;
 }
 export type Row = GoalRow | TaskRow;
 
@@ -138,6 +141,7 @@ export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
   const unseen = unseenCounts(db);
   const steps = latestSteps(db);
   const runs = latestRuns(db);
+  const writeBlocks = writeWaits(db);
   const waits = unmetDependencies(db);
   const landable = new Set(
     (
@@ -176,6 +180,9 @@ export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
       readyToLand: landable.has(t.id) && !s && t.lifecycle === "open" && t.branch !== null,
       step: steps.get(t.id) ?? null,
       flow: flowOf(db, runs.get(t.id)),
+      writeWait: writeBlocks.get(t.id)?.startsWith("ready:")
+        ? null
+        : (writeBlocks.get(t.id) ?? null),
     });
     const kids = children.get(t.id) ?? [];
     const childLead = depth === 0 ? "" : `${lead}${last ? "   " : "│  "}`;

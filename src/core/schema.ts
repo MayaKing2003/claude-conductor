@@ -259,4 +259,23 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX flow_runs_task ON flow_runs(task_id, id);
   `,
+  // 13: write leases: a subtask's claim on a file until its work lands (first come, first
+  // served), and who was told to wait, so they can be woken when the way is clear
+  `
+  CREATE TABLE leases (
+    id           INTEGER PRIMARY KEY,
+    task_id      INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    path         TEXT NOT NULL,
+    requested_at TEXT NOT NULL DEFAULT ${now},
+    granted_at   TEXT,
+    released_at  TEXT
+  );
+  CREATE UNIQUE INDEX leases_active ON leases(task_id, path) WHERE released_at IS NULL;
+  CREATE INDEX leases_path ON leases(path, released_at, id);
+  CREATE TABLE write_waits (
+    task_id INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+    label   TEXT NOT NULL,
+    since   TEXT NOT NULL DEFAULT ${now}
+  );
+  `,
 ];

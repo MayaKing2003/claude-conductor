@@ -914,6 +914,11 @@ function Detail({ row, news }: { row: TaskRow; news: HistoryEntry[] }) {
         </Text>
       )}
       {row.step && !(row.flow && row.step.runId) && <StepLine step={row.step} />}
+      {row.writeWait && (
+        <Text color="yellow" wrap="truncate">
+          ⧗ {row.writeWait}
+        </Text>
+      )}
       {row.unreadHandoffs > 0 && (
         <Text color="yellow" wrap="truncate">
           ↩ {row.unreadHandoffs} subtask result{row.unreadHandoffs === 1 ? "" : "s"} waiting

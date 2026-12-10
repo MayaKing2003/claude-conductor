@@ -1,7 +1,9 @@
 // `baton new / list / show / recap / done`, `baton goal ...`, and `baton task ...`.
-import { type Command, InvalidArgumentError } from "commander";
+import { type Command, InvalidArgumentError, Option } from "commander";
 import {
+  activeLeases,
   addDependency,
+  autoLand,
   buildRecap,
   type ChainStart,
   createGoal,
@@ -25,6 +27,7 @@ import {
   planPr,
   postRecap,
   previewLanding,
+  releaseLeases,
   removeDependencies,
   removeWorktree,
   resolveDbPath,
@@ -38,6 +41,8 @@ import {
   TamError,
   type Task,
   type TaskLifecycle,
+  wakeWaiting,
+  writeWaits,
 } from "../core";
 import { action, EVERYDAY, MORE, parseId, TASKS } from "./output";
 import { blue, bold, colorFor, dim } from "./style";
@@ -264,7 +269,17 @@ export function registerTaskCommands(program: Command): void {
           const t = withSession(db, getTask(db, parseId(id)));
           const checkpoint = getLatestCheckpoint(db, t.id) ?? null;
           const results = listHandoffs(db, t.id, { unreadOnly: true });
-          return { ...t, checkpoint, waitingResults: results };
+          const wait = writeWaits(db).get(t.id);
+          return {
+            ...t,
+            checkpoint,
+            waitingResults: results,
+            files: activeLeases(db, { taskId: t.id }).map((l) => ({
+              path: l.path,
+              granted: l.grantedAt !== null,
+            })),
+            writeWait: wait?.startsWith("ready:") ? null : (wait ?? null),
+          };
         },
         (t) => {
           const cp = t.checkpoint;
@@ -278,6 +293,10 @@ export function registerTaskCommands(program: Command): void {
               ? `  ${dim("branch")} ${t.branch}  ${dim("worktree")} ${t.worktreePath ?? "removed"}`
               : "",
             t.agent !== "claude" ? `  ${dim("agent")} ${t.agent}` : "",
+            t.files.length
+              ? `  ${dim("files")} ${t.files.map((f) => (f.granted ? f.path : `${f.path} ${dim("(in line)")}`)).join(", ")}`
+              : "",
+            t.writeWait ? `  ${colorFor.yellow(`⧗ ${t.writeWait}`)}` : "",
             cp
               ? `  ${dim(cp.kind === "manual" ? "checkpoint" : "auto snapshot")} ${dim(shortTime(cp.createdAt))}`
               : `  ${dim("no checkpoint yet")}`,
@@ -481,24 +500,61 @@ export function registerTaskCommands(program: Command): void {
       "Preview merging a subtask's branch into its parent (commits, files, conflicts); --merge to merge it and mark it done",
     )
     .option("-m, --merge", "merge it (no fast-forward) and close the subtask")
-    .action(function (this: Command, id: string, opts: { merge?: boolean }) {
+    .addOption(
+      new Option(
+        "--auto",
+        "land as soon as its agent ends its turn, if clean (run by Baton)",
+      ).hideHelp(),
+    )
+    .action(function (this: Command, id: string, opts: { merge?: boolean; auto?: boolean }) {
       return action(
         ({ db }) => {
           const taskId = parseId(id);
+          const where = { cwd: process.cwd(), dbPath: resolveDbPath() };
+          if (opts.auto) {
+            const r = autoLand(db, taskId, where);
+            if (!r.result) return { notLanded: r.blockers };
+            return r.result;
+          }
           if (!opts.merge) return { preview: previewLanding(db, taskId, process.cwd()) };
-          return landTask(db, taskId, { cwd: process.cwd(), dbPath: resolveDbPath() });
+          return landTask(db, taskId, where);
         },
         (r) =>
           "commit" in r
             ? [
                 `Landed #${r.preview.child.id} into ${r.preview.into.branch} (${r.commit.slice(0, 7)}); #${r.preview.child.id} is done`,
                 startedText(r.started),
+                ...r.warnings.map((w) => colorFor.yellow(w)),
+                r.woke.length
+                  ? `Told ${r.woke.map((w) => `#${w.taskId}`).join(", ")} they can write again`
+                  : "",
               ]
                 .filter(Boolean)
                 .join("\n")
-            : formatLanding(r.preview),
+            : "notLanded" in r && r.notLanded
+              ? `Not landed: ${r.notLanded.join("; ")}`
+              : formatLanding(r.preview as LandingPreview),
       ).call(this);
     });
+
+  program
+    .command("unlock <task>")
+    .helpGroup(MORE)
+    .description("Release a subtask's claims on files (if it's stuck), so others waiting can write")
+    .action(
+      action(
+        ({ db }, id: string) => {
+          const taskId = parseId(id);
+          const freed = releaseLeases(db, taskId);
+          const woke = wakeWaiting(db, mainRepoRoot(process.cwd()));
+          return { freed, woke };
+        },
+        (r) =>
+          r.freed.length
+            ? `Released ${r.freed.join(", ")}${r.woke.length ? `; told ${r.woke.map((w) => `#${w.taskId}`).join(", ")} to go on` : ""}`
+            : "It held no files.",
+      ),
+    );
   lifecycle("archive", "archived", "archive");
   lifecycle("reopen", "open", "reopen");
 

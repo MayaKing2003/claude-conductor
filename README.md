@@ -110,6 +110,7 @@ creates a sandbox repo).
 | `baton sessions [--all] [--task <id>]` | Agent sessions: running, or with `--all` ended ones too |
 | `baton skills` / `show` / `new` / `edit` / `rm` / `restore` | The skills agents run: bundled plan, write, debug, test, and your own in `~/.config/baton/skills` |
 | `baton steps <task>` | The skill steps run on a task, with each one's result |
+| `baton unlock <task>` | Release a stuck subtask's claims on files, so others waiting can write |
 
 In the sidebar, `n` walks your inbox: tasks waiting on you (longest wait first), then
 checkpoints whose checks failed, then tasks with news. A cyan • marks a task with news
@@ -164,6 +165,19 @@ agent, press `s` in the sidebar, or run `baton step <task> <skill>` from a shell
 are recorded, and `baton steps <task>` (or the task's card) shows what each step produced.
 Other agents get the same skill as a plain instruction to read its SKILL.md. Change a
 skill with `baton skills edit <name>`, add your own with `baton skills new <name>`.
+
+### Subtasks and the parent never write over each other
+
+Each subtask works in its own git worktree, and Baton also orders the writes. A
+subtask's first edit of a file claims it until the subtask's work lands; another subtask
+that wants the same file is told who has it and its place in line, and gets its turn
+(with the first one's changes already merged into its branch) when that work lands.
+While any subtask holds or waits for a file, the parent can read, plan and talk but not
+write; it is told when the work is merged into its checkout. A subtask that hands back
+a completed result lands by itself once its turn ends, one landing at a time, in order;
+if the merge isn't clean it waits for `baton land` and you get pinged. `baton show`
+and the sidebar show who holds which files and who is waiting. This covers Claude's
+edit tools; a file changed from the shell is caught at landing (a warning) instead.
 
 ### Skills in a row (automatic mode)
 

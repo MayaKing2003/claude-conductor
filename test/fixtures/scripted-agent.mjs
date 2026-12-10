@@ -10,7 +10,10 @@
 // first Enter, like Claude just after startup), FAKE_OUTCOME (done|blocked), FAKE_OUTPUT,
 // FAKE_STEP_MS (time a step takes), FAKE_SKIP_FINISH=1 (never call finish_step).
 // A prompt asking for submit_handoff gets one (outcome completed).
-import { execSync } from "node:child_process";
+// Scripted work: "DO: EDIT <file> <text>; WAIT <ms>; HANDOFF" in a prompt (or in a delegated
+// task's instructions, read with get_task_context at kickoff). EDIT asks the PreToolUse hook
+// first; if denied, the rest waits until Baton says it can write again.
+import { execFileSync, execSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -28,7 +31,10 @@ const dashdash = argv.indexOf("--");
 const firstPrompt = dashdash === -1 ? undefined : argv[dashdash + 1];
 
 const log = (entry) => {
-  if (process.env.FAKE_LOG) appendFileSync(process.env.FAKE_LOG, `${JSON.stringify(entry)}\n`);
+  if (process.env.FAKE_LOG) {
+    const line = JSON.stringify({ task: Number(process.env.TAM_TASK_ID), ...entry });
+    appendFileSync(process.env.FAKE_LOG, `${line}\n`);
+  }
 };
 
 function hook(event, input) {
@@ -70,9 +76,68 @@ const outcome = () => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+let pending = [];
+async function work(commands) {
+  while (commands.length) {
+    const [cmd, ...rest] = commands[0].trim().split(" ");
+    if (cmd === "EDIT") {
+      const file = rest[0];
+      const out = hook("PreToolUse", {
+        tool_name: "Edit",
+        tool_input: { file_path: `${process.cwd()}/${file}`, old_string: "", new_string: "" },
+      });
+      if (out?.hookSpecificOutput?.permissionDecision === "deny") {
+        log({ denied: file, reason: out.hookSpecificOutput.permissionDecisionReason });
+        pending = commands;
+        return;
+      }
+      appendFileSync(file, `${rest.slice(1).join(" ")}\n`);
+      execFileSync("git", ["add", "-A"]);
+      execFileSync("git", [
+        "-c",
+        "user.email=f@f",
+        "-c",
+        "user.name=f",
+        "commit",
+        "-qm",
+        `edit ${file}`,
+      ]);
+      log({ edited: file });
+    } else if (cmd === "WAIT") {
+      await sleep(Number(rest[0]));
+    } else if (cmd === "HANDOFF") {
+      await callTool("submit_handoff", { outcome: "completed", summary: "scripted work done" });
+      log({ handoff: true });
+    }
+    commands = commands.slice(1);
+  }
+  pending = [];
+}
+const script = (text) => {
+  const i = text.indexOf("DO:");
+  return i === -1
+    ? undefined
+    : text
+        .slice(i + 3)
+        .split(";")
+        .filter((c) => c.trim());
+};
+
 async function handle(prompt, continued = false) {
   if (!continued) hook("UserPromptSubmit", { prompt }); // not fired for a Stop continuation
   log({ prompt, continued });
+  let commands = script(prompt);
+  if (!commands && prompt.startsWith("Start on your delegated baton task")) {
+    const r = await callTool("get_task_context", {});
+    commands = script(JSON.parse(r.content[0].text).task.instructions ?? "");
+  }
+  if (!commands && /write again|your turn/.test(prompt) && pending.length) commands = pending;
+  if (commands) {
+    await work(commands);
+    const stop = hook("Stop", { last_assistant_message: "worked", stop_hook_active: false });
+    if (stop?.decision === "block" && stop.reason) await handle(stop.reason, true);
+    return;
+  }
   const m =
     /^\/baton:([a-z0-9-]+)\s*(.*)$/.exec(prompt.trim()) ??
     /Baton skill "([a-z0-9-]+)"[\s\S]*?use: ([\s\S]*?) When it's done/.exec(prompt);

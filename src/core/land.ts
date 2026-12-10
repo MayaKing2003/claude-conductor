@@ -2,6 +2,8 @@
 // merging the child's branch into its parent's checkout would do (commits, files,
 // conflicts, the child's result); `landTask` merges it and closes the child.
 import { execFileSync } from "node:child_process";
+import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { ChainStart } from "./chains";
 import { startReadyTasks } from "./chains";
 import { getLatestCheckpoint } from "./checkpoints";
@@ -10,8 +12,12 @@ import { TamError } from "./errors";
 import { git } from "./git";
 import { listHandoffsFrom } from "./handoffs";
 import { mainRepoRoot } from "./launch";
-import { getActiveSession } from "./sessions";
+import { unleasedConflicts, type Wake, wakeWaiting } from "./leases";
+import { sendPing } from "./notify";
+import { endSession, getActiveSession } from "./sessions";
+import { sleepSync } from "./steps";
 import { getTask, setTaskLifecycle } from "./tasks";
+import { killPane } from "./tmux";
 import type { Handoff, Task } from "./types";
 import { latestVerification, type Verdict } from "./verify";
 
@@ -42,7 +48,13 @@ function tryGit(cwd: string, ...args: string[]): { ok: boolean; out: string } {
   }
 }
 
-export function previewLanding(db: Db, childId: number, cwd: string): LandingPreview {
+export function previewLanding(
+  db: Db,
+  childId: number,
+  cwd: string,
+  /** Auto-land: the child handed back and finished its turn; its agent is stopped after. */
+  opts: { allowLiveAgent?: boolean } = {},
+): LandingPreview {
   const child = getTask(db, childId);
   if (child.parentTaskId === null) {
     throw new TamError(
@@ -92,10 +104,18 @@ export function previewLanding(db: Db, childId: number, cwd: string): LandingPre
     blockers.push(
       `merging would conflict in ${conflicts.length} file${conflicts.length === 1 ? "" : "s"}`,
     );
-  if (getActiveSession(db, child.id)) blockers.push(`#${child.id}'s agent is still running`);
+  if (!opts.allowLiveAgent && getActiveSession(db, child.id)) {
+    blockers.push(`#${child.id}'s agent is still running`);
+  }
   if (!into.branch) blockers.push(`${path} isn't on a branch (detached HEAD)`);
-  if (tryGit(path, "status", "--porcelain", "--untracked-files=no").out) {
-    blockers.push(`${path} has uncommitted changes`);
+  // git merges over uncommitted changes as long as they're in other files
+  const dirty = tryGit(path, "status", "--porcelain", "--untracked-files=no")
+    .out.split("\n")
+    .filter(Boolean)
+    .map((l) => l.slice(3).replace(/^.* -> /, ""));
+  const touched = dirty.filter((f) => files.includes(f));
+  if (touched.length) {
+    blockers.push(`${path} has uncommitted changes in ${touched.join(", ")}`);
   }
 
   const cp = getLatestCheckpoint(db, child.id);
@@ -119,15 +139,19 @@ export interface LandResult {
   commit: string;
   /** Tasks that were waiting for this one and started. */
   started: ChainStart[];
+  /** Files the child changed without a lease that another task holds (shell writes). */
+  warnings: string[];
+  /** Tasks that were waiting to write and were told they can go on. */
+  woke: Wake[];
 }
 
 /** Merge the child's branch into the parent's checkout (no fast-forward) and close it. */
 export function landTask(
   db: Db,
   childId: number,
-  opts: { cwd: string; dbPath: string },
+  opts: { cwd: string; dbPath: string; allowLiveAgent?: boolean },
 ): LandResult {
-  const preview = previewLanding(db, childId, opts.cwd);
+  const preview = previewLanding(db, childId, opts.cwd, opts);
   if (preview.blockers.length) {
     throw new TamError("CONFLICT", `can't land #${childId}: ${preview.blockers.join("; ")}`);
   }
@@ -153,12 +177,109 @@ export function landTask(
     );
   }
   const commit = git(path, "rev-parse", "HEAD");
-  setTaskLifecycle(db, childId, "closed");
+  const conflicts = unleasedConflicts(db, childId, preview.files);
+  const warnings = conflicts.length
+    ? [
+        `#${childId} changed ${conflicts.join(", ")} without a lease while another subtask holds one (a shell write?); check the merge`,
+      ]
+    : [];
+  const live = getActiveSession(db, childId);
+  if (live) {
+    if (live.tmuxPane) killPane(live.tmuxPane);
+    endSession(db, live.id, "landed");
+  }
+  setTaskLifecycle(db, childId, "closed"); // also releases its leases
+  let woke: Wake[] = [];
+  try {
+    woke = wakeWaiting(db, mainRepoRoot(opts.cwd));
+  } catch {
+    // best effort: waiting agents are also told on their next Stop
+  }
   let started: ChainStart[] = [];
   try {
     started = startReadyTasks(db, { root: mainRepoRoot(opts.cwd), dbPath: opts.dbPath });
   } catch {
     // best effort
   }
-  return { preview, commit, started };
+  return { preview, commit, started, warnings, woke };
+}
+
+/** One landing at a time: an exclusive lock file next to the DB. */
+function withLandLock<T>(dbPath: string, waitMs: number, fn: () => T): T {
+  const file = join(dirname(dbPath), "land.lock");
+  const end = Date.now() + waitMs;
+  for (;;) {
+    try {
+      writeFileSync(file, String(process.pid), { flag: "wx" });
+      break;
+    } catch {
+      if (lockIsStale(file)) {
+        rmSync(file, { force: true });
+        continue;
+      }
+      if (Date.now() > end) throw new TamError("CONFLICT", "another landing is taking too long");
+      sleepSync(250);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    rmSync(file, { force: true });
+  }
+}
+
+function lockIsStale(file: string): boolean {
+  try {
+    const pid = Number(readFileSync(file, "utf8"));
+    if (!pid) return Date.now() - statSync(file).mtimeMs > 60_000;
+    process.kill(pid, 0); // throws if that process is gone
+    return Date.now() - statSync(file).mtimeMs > 10 * 60_000;
+  } catch (err) {
+    return (err as { code?: string }).code !== "EPERM";
+  }
+}
+
+export interface AutoLandResult {
+  landed: boolean;
+  result?: LandResult;
+  blockers: string[];
+}
+
+/**
+ * Land a subtask that handed back a completed result, with no one at the keyboard: waits
+ * for its agent to end its turn, then lands in request order (the land lock). Not clean
+ * (conflicts, overlapping uncommitted changes): leaves it for `baton land` and pings.
+ */
+export function autoLand(
+  db: Db,
+  childId: number,
+  opts: { cwd: string; dbPath: string; turnWaitMs?: number; lockWaitMs?: number },
+): AutoLandResult {
+  const turnEnd = Date.now() + (opts.turnWaitMs ?? 120_000);
+  while (Date.now() < turnEnd) {
+    const s = getActiveSession(db, childId);
+    if (!s || (s.status !== "working" && s.status !== "starting")) break;
+    sleepSync(250);
+  }
+  return withLandLock(opts.dbPath, opts.lockWaitMs ?? 10 * 60_000, () => {
+    const child = getTask(db, childId);
+    if (child.lifecycle !== "open")
+      return { landed: false, blockers: [`#${childId} is ${child.lifecycle}`] };
+    const preview = previewLanding(db, childId, opts.cwd, { allowLiveAgent: true });
+    if (preview.blockers.length) {
+      try {
+        sendPing(db, {
+          kind: "needs-you",
+          taskId: preview.parent.id,
+          title: child.title,
+          message: `Subtask #${childId} can't land by itself: ${preview.blockers.join("; ")}. Run baton land ${childId}.`,
+        });
+      } catch {
+        // best effort
+      }
+      return { landed: false, blockers: preview.blockers };
+    }
+    const result = landTask(db, childId, { ...opts, allowLiveAgent: true });
+    return { landed: true, result, blockers: [] };
+  });
 }

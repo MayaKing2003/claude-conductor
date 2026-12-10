@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -77,13 +77,22 @@ describe("landing a subtask", () => {
     expect(p.conflicts).toEqual(["f.txt"]);
     expect(p.blockers).toEqual([
       "merging would conflict in 1 file",
-      `${repo.dir} has uncommitted changes`,
+      `${repo.dir} has uncommitted changes in f.txt`,
     ]);
     expect(() => landTask(db, child, { cwd: repo.dir, dbPath: ":memory:" })).toThrow(
       /can't land #2/,
     );
     expect(git(repo.dir, "log", "-1", "--format=%s")).toBe("main edit");
     expect(() => previewLanding(db, 1, repo.dir)).toThrow(/isn't a subtask/);
+  });
+
+  it("lands over uncommitted changes in files the merge doesn't touch", () => {
+    commitFile(wt, "f.txt", "child\n", "child edit");
+    commitFile(repo.dir, "other.txt", "a\n", "other");
+    writeFileSync(join(repo.dir, "other.txt"), "work in progress\n");
+    expect(previewLanding(db, child, repo.dir).blockers).toEqual([]);
+    landTask(db, child, { cwd: repo.dir, dbPath: ":memory:" });
+    expect(readFileSync(join(repo.dir, "other.txt"), "utf8")).toBe("work in progress\n");
   });
 });
 

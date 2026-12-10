@@ -1,4 +1,5 @@
 // submit_handoff: a child task reports its result to the parent.
+import { spawn } from "node:child_process";
 import { z } from "zod";
 import {
   CheckpointContent,
@@ -8,10 +9,14 @@ import {
   gitState,
   HANDOFF_OUTCOMES,
   listHandoffs,
+  mainRepoRoot,
+  releaseLeases,
   saveCheckpoint,
   sendPing,
   startReadyTasksFrom,
   submitHandoff,
+  TAM_BIN,
+  wakeWaiting,
 } from "../core";
 import { defineTool } from "./server";
 
@@ -70,6 +75,25 @@ export const submitHandoffTool = defineTool({
       });
     } catch {
       // best effort
+    }
+    if (outcome === "completed") {
+      // land it once this turn ends (its own process: landing stops this agent)
+      if (process.env.TAM_AUTO_LAND !== "0") {
+        spawn(process.execPath, [TAM_BIN, "land", String(ctx.taskId), "--auto"], {
+          cwd: session.cwd,
+          detached: true,
+          stdio: "ignore",
+        }).unref();
+      }
+    } else {
+      // it won't land, so its claims on files end here
+      try {
+        if (releaseLeases(ctx.db, ctx.taskId).length) {
+          wakeWaiting(ctx.db, mainRepoRoot(session.cwd));
+        }
+      } catch {
+        // best effort
+      }
     }
     // a completed result may be what a waiting sibling or other task needs to start
     const started =

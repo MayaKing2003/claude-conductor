@@ -27,7 +27,6 @@ const task = (id: number, status: "working" | null): Row => ({
   depth: 0,
   status,
   sessionId: status ? `s${id}` : null,
-  // biome-ignore lint/suspicious/noExplicitAny: a partial task is enough for the UI
   task: { id, title: `task ${id}`, lifecycle: "open", branch: null } as any,
   guide: "",
   nextStep: null,

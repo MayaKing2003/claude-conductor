@@ -18,6 +18,7 @@ export * from "./handoffs";
 export * from "./history";
 export * from "./land";
 export * from "./launch";
+export * from "./leases";
 export * from "./notify";
 export * from "./recap";
 export * from "./schema";
