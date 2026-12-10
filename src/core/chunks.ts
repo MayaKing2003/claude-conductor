@@ -107,24 +107,72 @@ export function topLevelBlocks(text: string): Block[] {
   return blocks;
 }
 
-/** The chunk an edit of `oldText` (found in `text`) falls in. */
-export function chunkOfEdit(text: string, oldText: string, replaceAll = false): string {
-  if (!oldText || replaceAll) return WHOLE_FILE;
-  const at = text.indexOf(oldText);
-  if (at === -1 || text.indexOf(oldText, at + 1) !== -1) return WHOLE_FILE;
-  const first = text.slice(0, at).split("\n").length - 1;
-  const last = first + oldText.replace(/\n$/, "").split("\n").length - 1;
-  const lines = text.split("\n");
-  const block = topLevelBlocks(text).find((b) => b.start <= first && last <= b.end);
+/** Several chunks as one lease value: sorted names joined by commas (`*` absorbs the rest). */
+export function joinChunks(chunks: Iterable<string>): string {
+  const set = new Set(chunks);
+  if (set.has(WHOLE_FILE) || set.size === 0) return WHOLE_FILE;
+  return [...set].sort().join(",");
+}
+
+/** The single chunks a lease value covers. */
+export function splitChunk(chunk: string): string[] {
+  return chunk.split(",");
+}
+
+const straightQuotes = (s: string) => s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+
+/**
+ * The chunk an edit of `oldText` (found in `text`) falls in, or null when the text isn't in
+ * the file: the edit will fail, so it needs no lease.
+ *
+ * An edit that touches a block's first or last line can add code in the blank gap next to
+ * it, and git conflicts when two branches add lines to the same gap, so such an edit also
+ * claims the block on the other side of that gap.
+ */
+export function chunkOfEdit(text: string, oldText: string, replaceAll = false): string | null {
+  if (!oldText) return WHOLE_FILE;
+  const body = text.replace(/\r\n/g, "\n");
+  const old = oldText.replace(/\r\n/g, "\n");
+  const at = body.indexOf(old);
+  if (at === -1) {
+    // the agent's editor may still match it with straightened quotes
+    return straightQuotes(body).includes(straightQuotes(old)) ? WHOLE_FILE : null;
+  }
+  if (replaceAll || body.indexOf(old, at + 1) !== -1) return WHOLE_FILE;
+  const first = body.slice(0, at).split("\n").length - 1;
+  const last = first + old.replace(/\n$/, "").split("\n").length - 1;
+  const lines = body.split("\n");
+  const blocks = topLevelBlocks(body);
+  const block = blocks.find((b) => b.start <= first && last <= b.end);
   if (!block) return WHOLE_FILE;
   // touching a block's edge next to a non-blank line: git would see adjacent changes
   if (first === block.start && !blank(lines[first - 1]) && first > 0) return WHOLE_FILE;
   if (last === block.end && !blank(lines[last + 1]) && last + 1 < lines.length) return WHOLE_FILE;
-  return block.name;
+  const names = [block.name];
+  if (first === block.start) {
+    let above = first - 1;
+    while (above >= 0 && blank(lines[above])) above--;
+    const prev = blocks.find((b) => b.end === above);
+    if (prev) names.push(prev.name);
+  }
+  if (last === block.end) {
+    let below = last + 1;
+    while (below < lines.length && blank(lines[below])) below++;
+    const next = blocks.find((b) => b.start === below);
+    if (next) names.push(next.name);
+  }
+  return joinChunks(names);
 }
 
-/** The chunk a tool call writes in a file whose current content is `text` (undefined: new file). */
-export function chunkOf(toolName: string, toolInput: unknown, text: string | undefined): string {
+/**
+ * The chunk a tool call writes in a file whose current content is `text` (undefined: new
+ * file), or null when it can't write at all (its first edit's text isn't in the file).
+ */
+export function chunkOf(
+  toolName: string,
+  toolInput: unknown,
+  text: string | undefined,
+): string | null {
   if (text === undefined) return WHOLE_FILE;
   const input = (toolInput ?? {}) as {
     old_string?: unknown;
@@ -138,17 +186,19 @@ export function chunkOf(toolName: string, toolInput: unknown, text: string | und
         ? input.edits
         : undefined;
   if (!edits?.length) return WHOLE_FILE;
-  const chunks = new Set(
-    edits.map((e) =>
-      typeof e.old_string === "string"
-        ? chunkOfEdit(text, e.old_string, e.replace_all === true)
-        : WHOLE_FILE,
-    ),
+  const chunks = edits.map((e) =>
+    typeof e.old_string === "string"
+      ? chunkOfEdit(text, e.old_string, e.replace_all === true)
+      : WHOLE_FILE,
   );
-  return chunks.size === 1 ? ([...chunks][0] as string) : WHOLE_FILE;
+  if (chunks[0] === null) return null;
+  // a later edit may match text an earlier one wrote: claim the whole file for it
+  return joinChunks(chunks.map((c) => c ?? WHOLE_FILE));
 }
 
-/** Whether two leases on the same file can't be held at once. */
+/** Whether two leases on the same file can't be held at once (they share a chunk). */
 export function chunksConflict(a: string, b: string): boolean {
-  return a === WHOLE_FILE || b === WHOLE_FILE || a === b;
+  if (a === WHOLE_FILE || b === WHOLE_FILE) return true;
+  const theirs = new Set(splitChunk(b));
+  return splitChunk(a).some((c) => theirs.has(c));
 }
