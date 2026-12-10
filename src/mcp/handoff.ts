@@ -9,14 +9,12 @@ import {
   gitState,
   HANDOFF_OUTCOMES,
   listHandoffs,
-  mainRepoRoot,
   releaseLeases,
   saveCheckpoint,
   sendPing,
   startReadyTasksFrom,
   submitHandoff,
   TAM_BIN,
-  wakeWaiting,
 } from "../core";
 import { defineTool } from "./server";
 
@@ -88,9 +86,7 @@ export const submitHandoffTool = defineTool({
     } else {
       // it won't land, so its claims on files end here
       try {
-        if (releaseLeases(ctx.db, ctx.taskId).length) {
-          wakeWaiting(ctx.db, mainRepoRoot(session.cwd));
-        }
+        releaseLeases(ctx.db, ctx.taskId); // and wakes whoever waited
       } catch {
         // best effort
       }

@@ -118,6 +118,71 @@ describe("write leases", () => {
     expect(checkWrite(db, a(), "src/w.ts", "decl:bar")).toEqual({ allow: true });
   });
 
+  it("breaks a deadlock across files: the oldest request in the loop goes first, woken at once", () => {
+    expect(checkWrite(db, a(), "f1").allow).toBe(true);
+    expect(checkWrite(db, b(), "f2").allow).toBe(true);
+    expect(checkWrite(db, a(), "f2").allow).toBe(false); // b holds f2; no loop yet
+    expect(writeWaits(db).get(a())).toBe(`waiting for f2 (#${b()})`);
+    // b's request closes the loop; a asked first, so a goes, and is told without retrying
+    expect(checkWrite(db, b(), "f1").allow).toBe(false);
+    expect(writeWaits(db).has(a())).toBe(false); // woken (no live agent here: wait just ends)
+    expect(writeWaits(db).has(b())).toBe(true);
+    expect(checkWrite(db, a(), "f2")).toEqual({ allow: true });
+    expect(checkWrite(db, b(), "f1").allow).toBe(false); // still waits for a to land
+  });
+
+  it("breaks a deadlock of three subtasks over chunks of one file", () => {
+    checkWrite(db, a(), "x.ts", "decl:p");
+    checkWrite(db, b(), "x.ts", "decl:q");
+    checkWrite(db, c(), "x.ts", "decl:r");
+    expect(checkWrite(db, a(), "x.ts", "decl:q").allow).toBe(false);
+    expect(checkWrite(db, b(), "x.ts", "decl:r").allow).toBe(false);
+    expect(checkWrite(db, c(), "x.ts", "decl:p").allow).toBe(false); // closes the loop
+    expect(writeWaits(db).has(a())).toBe(false); // a's request is the oldest: woken
+    expect(checkWrite(db, a(), "x.ts", "decl:q")).toEqual({ allow: true });
+    expect(checkWrite(db, b(), "x.ts", "decl:r").allow).toBe(false);
+    expect(checkWrite(db, c(), "x.ts", "decl:p").allow).toBe(false);
+  });
+
+  it("treats a joined chunk as all of its parts", () => {
+    expect(checkWrite(db, a(), "x.ts", "decl:p,decl:q").allow).toBe(true);
+    const d = checkWrite(db, b(), "x.ts", "decl:q");
+    expect(!d.allow && d.label).toBe(`waiting for q in x.ts (#${a()})`);
+    expect(!d.allow && d.reason).toContain("is changing p and q in x.ts");
+    expect(checkWrite(db, b(), "x.ts", "decl:r").allow).toBe(true);
+    expect(checkWrite(db, a(), "x.ts", "decl:p")).toEqual({ allow: true }); // covered
+    expect(activeLeases(db, { taskId: a() })).toHaveLength(1);
+  });
+
+  it("closing or finishing a subtask frees its files and wakes whoever waited", () => {
+    checkWrite(db, a(), "src/x.ts");
+    checkWrite(db, b(), "src/x.ts");
+    expect(writeWaits(db).has(b())).toBe(true);
+    setTaskLifecycle(db, a(), "closed");
+    expect(writeWaits(db).has(b())).toBe(false);
+  });
+
+  it("says what happened when it wakes a task", () => {
+    checkWrite(db, a(), "src/x.ts");
+    checkWrite(db, parent, "src/p.ts");
+    const freed = releaseLeases(db, a()); // released without landing (unlock, failed handoff)
+    expect(freed.freed).toEqual(["src/x.ts"]);
+    const text = freed.woke.find((w) => w.taskId === parent)?.text;
+    expect(text).toContain("can write again");
+    expect(text).not.toContain("merged into your checkout");
+    checkWrite(db, b(), "src/x.ts");
+    checkWrite(db, parent, "src/p.ts");
+    const landed = releaseLeases(db, b(), "landed").woke.find((w) => w.taskId === parent);
+    expect(landed?.text).toContain("merged into your checkout");
+  });
+
+  it("drops a ready marker once the task gets its write by itself", () => {
+    checkWrite(db, a(), "src/x.ts");
+    db.prepare("INSERT INTO write_waits (task_id, label) VALUES (?, 'ready:')").run(b());
+    expect(checkWrite(db, b(), "src/y.ts")).toEqual({ allow: true });
+    expect(wakeOnStop(db, b())).toBeUndefined();
+  });
+
   it("pauses the parent's writes while a subtask holds or waits for a file", () => {
     expect(checkWrite(db, parent, "src/p.ts")).toEqual({ allow: true });
     checkWrite(db, a(), "src/x.ts");
@@ -136,11 +201,12 @@ describe("write leases", () => {
   it("wakes waiting tasks once they can write; busy agents hear it when their turn ends", () => {
     checkWrite(db, a(), "src/x.ts");
     checkWrite(db, parent, "src/p.ts");
-    expect(wakeWaiting(db, "/repo")).toEqual([]); // still blocked
+    expect(wakeWaiting(db)).toEqual([]); // still blocked
     expect(wakeOnStop(db, parent)).toBeUndefined();
-    releaseLeases(db, a());
     // no live agent pane here: nothing to type into, so the wait just ends
-    expect(wakeWaiting(db, "/repo")).toEqual([{ taskId: parent, merged: undefined, how: "none" }]);
+    expect(releaseLeases(db, a(), "landed").woke).toMatchObject([
+      { taskId: parent, reason: "landed", merged: undefined, how: "none" },
+    ]);
     expect(writeWaits(db).size).toBe(0);
     // an agent that was busy at release time is told by its Stop hook, once
     db.prepare("INSERT INTO write_waits (task_id, label) VALUES (?, 'ready:')").run(parent);
@@ -166,6 +232,13 @@ describe("write leases", () => {
       expect(edit("return 2;")).toBeUndefined();
       expect(activeLeases(db, { taskId: b() }).map((l) => l.chunk)).toEqual(["decl:bar"]);
       expect(edit("return 1;")?.hookSpecificOutput?.permissionDecision).toBe("deny");
+      // text that isn't in the file: the edit fails by itself, so it takes no lease
+      checkWrite(db, c(), "src/x.ts", "*");
+      expect(edit("not in the file")).toBeUndefined();
+      expect(activeLeases(db, { taskId: b() }).map((l) => l.chunk)).toEqual([
+        "decl:bar",
+        "decl:foo",
+      ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

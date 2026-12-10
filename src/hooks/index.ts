@@ -229,8 +229,10 @@ export function handleHook(
       } catch {
         text = undefined; // a new file
       }
-      const d = checkWrite(db, session.taskId, path, chunkOf(tool, input.tool_input, text));
-      if (!d.allow) {
+      // null: the edit's text isn't in the file, so it fails by itself and needs no lease
+      const chunk = chunkOf(tool, input.tool_input, text);
+      const d = chunk === null ? undefined : checkWrite(db, session.taskId, path, chunk);
+      if (d && !d.allow) {
         return {
           hookSpecificOutput: {
             hookEventName: "PreToolUse",
