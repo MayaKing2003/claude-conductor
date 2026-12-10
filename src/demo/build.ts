@@ -12,19 +12,28 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  activeRun,
   addDependency,
+  advanceRun,
+  checkWrite,
   createGoal,
   createTask,
   createWorktree,
   type Db,
   endSession,
+  finishStep,
+  flowKickoff,
+  getTask,
   gitState,
   hasSession,
   landTask,
   launchSession,
   markViewed,
+  noteStepPrompt,
   openDb,
+  queueFlow,
   recordSessionStatus,
+  recordStep,
   resolveDbPath,
   saveCheckpoint,
   setTaskLifecycle,
@@ -163,13 +172,29 @@ class Project {
     return out;
   }
 
-  session(taskId: number, cwd: string, from: number, to: number | null, status = "working") {
+  session(
+    taskId: number,
+    cwd: string,
+    from: number,
+    to: number | null,
+    opts: { status?: "working" | "idle"; rolledOver?: boolean } = {},
+  ) {
     const s = this.at(from, () => {
       const s = startSession(this.db, { taskId, cwd });
-      recordSessionStatus(this.db, s.id, status as "working");
+      recordSessionStatus(this.db, s.id, opts.status ?? "working");
       return s;
     });
-    if (to !== null) this.at(to, () => endSession(this.db, s.id, "process exited"));
+    if (to !== null) {
+      this.at(to, () => {
+        endSession(this.db, s.id, opts.rolledOver ? "rolled over" : "process exited");
+        if (opts.rolledOver) {
+          // its context filled: it wrote a summary and a fresh session took over
+          this.db
+            .prepare("UPDATE sessions SET rollover = 'done', context_pct = 76 WHERE id = ?")
+            .run(s.id);
+        }
+      });
+    }
     return s.id;
   }
 
@@ -178,8 +203,12 @@ class Project {
     return saveCheckpoint(this.db, {
       taskId,
       sessionId,
+      requests: c.requests ?? [],
+      current: c.current,
       completed: c.completed ?? [],
       decisions: c.decisions ?? [],
+      tried: c.tried ?? [],
+      files: c.files ?? [],
       verification: (c.ran ?? []).map((command) => ({ command, result: "passed" as const })),
       blockers: c.blockers ?? [],
       nextSteps: c.next ?? [],
@@ -192,15 +221,136 @@ class Project {
   liveAgent(
     taskId: number,
     title: string,
-    scene: "waiting" | "working",
+    scene: "waiting" | "working" | "idle",
     from: number,
     since: number,
+    script: { lines?: string[]; spin?: string } = {},
   ) {
-    const cmd = `DEMO_SCENE=${scene} DEMO_TASK=${shQuote(`#${taskId} ${title}`)} ${shQuote(process.execPath)} ${shQuote(STAND_IN)}`;
+    const extra = [
+      script.lines ? `DEMO_LINES=${shQuote(JSON.stringify(script.lines))}` : "",
+      script.spin ? `DEMO_SPIN=${shQuote(script.spin)}` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    const cmd = `DEMO_SCENE=${scene} DEMO_TASK=${shQuote(`#${taskId} ${title}`)} ${extra} ${shQuote(process.execPath)} ${shQuote(STAND_IN)}`;
     const { session } = this.at(from, () =>
       launchSession(this.db, taskId, { root: this.root, dbPath: this.dbPath, agentCommand: cmd }),
     );
     this.at(since, () => recordSessionStatus(this.db, session.id, scene));
+    return session.id;
+  }
+
+  /**
+   * Halfway only: a flow partway through (plan done, write running), two subtasks taking
+   * turns on one function, and a test step that found the export bug.
+   */
+  halfwayExtras(goal: number, search: number, exportT: number, agents: boolean) {
+    const { db, root } = this;
+    // a flow: plan ✓ write ● test · deploy ·
+    const importT = this.at(
+      112,
+      () =>
+        createTask(db, {
+          goalId: goal,
+          title: "Import recipes from a URL",
+          instructions: "`recipe import <url>` reads a JSON recipe and saves it.",
+        }).id,
+    );
+    const wtI = this.at(113, () => createWorktree(db, importT, { parentCwd: root }).path);
+    const sI = agents
+      ? this.liveAgent(importT, "Import recipes from a URL", "working", 114, 160, {
+          lines: [
+            "⏺ /baton:plan → plans/import.md (finish_step: done)",
+            '⏺ [baton] Flow "default", step 2 of 4: use the Baton skill "write"',
+            "⏺ Read plans/import.md",
+            "⏺ Write src/import.js +31",
+          ],
+          spin: "Writing the import command…",
+        })
+      : this.session(importT, wtI, 114, null);
+    this.at(115, () => {
+      const run = queueFlow(db, importT, {
+        skills: ["plan", "write", "test", "deploy"],
+        input: "import recipes from a URL",
+      });
+      flowKickoff(db, getTask(db, importT), "");
+      noteStepPrompt(db, importT, sI, "/baton:plan mode=auto import recipes from a URL");
+      return run;
+    });
+    this.at(128, () => {
+      this.commit(wtI, "Plan: import recipes from a URL", FILES.importPlan);
+      finishStep(db, {
+        taskId: importT,
+        sessionId: sI,
+        summary: "Plan in plans/import.md: fetch, validate, save; 3 test cases.",
+        outcome: "done",
+        output: "plans/import.md",
+      });
+      const run = activeRun(db, importT);
+      if (run) advanceRun(db, run, wtI, "stop"); // write starts
+    });
+    db.prepare("UPDATE sessions SET context_pct = 22 WHERE id = ?").run(sI);
+
+    // two subtasks of #3 want the same function: one changes it, the other waits its turn
+    const plural = this.at(
+      140,
+      () =>
+        createTask(db, {
+          goalId: goal,
+          title: "Match plural ingredients (eggs → egg)",
+          parentTaskId: search,
+        }).id,
+    );
+    const rank = this.at(
+      141,
+      () =>
+        createTask(db, {
+          goalId: goal,
+          title: "Rank results by matching ingredients",
+          parentTaskId: search,
+        }).id,
+    );
+    for (const [id, minute] of [
+      [plural, 142],
+      [rank, 143],
+    ] as const) {
+      this.at(minute, () => createWorktree(db, id, { parentCwd: root }));
+    }
+    this.at(150, () => checkWrite(db, plural, "src/search.js", "decl:searchRecipes"));
+    const denied = this.at(152, () => checkWrite(db, rank, "src/search.js", "decl:searchRecipes"));
+    if (agents) {
+      this.liveAgent(plural, "Match plural ingredients (eggs → egg)", "working", 144, 150, {
+        lines: ["⏺ Read src/search.js", "⏺ Edit src/search.js (searchRecipes) +6 −2"],
+        spin: "Normalizing plurals…",
+      });
+      this.liveAgent(rank, "Rank results by matching ingredients", "idle", 145, 152, {
+        lines: [
+          "⏺ Read src/search.js",
+          "⏺ Edit src/search.js (searchRecipes)",
+          `  ⎿ ${denied.allow ? "" : denied.reason}`,
+          "⏺ The function is taken; I've finished what I can and I'm ending my turn.",
+        ],
+      });
+    }
+
+    // the test skill caught the export bug
+    const sT = this.session(exportT, root, 162, 166);
+    this.at(163, () => {
+      recordStep(db, {
+        taskId: exportT,
+        sessionId: sT,
+        skill: "test",
+        input: "",
+        mode: "step",
+        status: "running",
+      });
+      finishStep(db, {
+        taskId: exportT,
+        sessionId: sT,
+        summary: "2 of 7 tests fail: the heading is missing the recipe name.",
+        outcome: "blocked",
+      });
+    });
   }
 
   build(agents: boolean) {
@@ -276,12 +426,20 @@ class Project {
     );
 
     // #3 search: the agent writes search.js, then hands its tests to a subtask
-    const s3 = this.session(t.search, root, 60, 100);
+    const s3 = this.session(t.search, root, 60, 100, { rolledOver: true });
     this.at(75, () => this.commit(root, "Search recipes by ingredient", FILES.search));
     this.at(90, () =>
       this.checkpoint(t.search, root, s3, {
+        requests: [
+          '"recipe search egg flour lists recipes that use all of them"',
+          '"ignore case" (added later)',
+          '"match whole words" (replaces earlier: "match any substring")',
+        ],
+        current: "search works; next is ranking results, after the tests subtask lands",
         completed: ["searchRecipes(recipes, terms) in src/search.js"],
         decisions: ["a recipe matches only if it has every term (AND, not OR)"],
+        tried: ["a regex per term: slow and wrong on 'egg' vs 'eggplant'; split into words"],
+        files: ["src/search.js", "src/cli.js"],
         ran: ["node --test"],
         next: ["rank results by how many ingredients match"],
       }),
@@ -328,9 +486,19 @@ class Project {
     // #2 CLI: in progress, waiting on a permission prompt
     this.at(150, () => this.commit(root, "WIP: add and list commands", FILES.cliWip));
     if (this.stage === 2) {
+      this.halfwayExtras(goal, t.search, exportT, agents);
       if (agents) {
-        this.liveAgent(t.cli, "Add `add` and `list` commands", "waiting", 130, 178);
-        this.liveAgent(t.search, "Search recipes by ingredient", "working", 168, 168);
+        const cli = this.liveAgent(t.cli, "Add `add` and `list` commands", "waiting", 130, 178);
+        const search = this.liveAgent(
+          t.search,
+          "Search recipes by ingredient",
+          "working",
+          168,
+          168,
+        );
+        // context use, as the status line reports it: #2 is close to rolling over
+        this.db.prepare("UPDATE sessions SET context_pct = ? WHERE id = ?").run(71, cli);
+        this.db.prepare("UPDATE sessions SET context_pct = ? WHERE id = ?").run(34, search);
       }
       this.at(170, () =>
         this.checkpoint(t.cli, root, undefined, {
@@ -411,6 +579,10 @@ class Project {
 }
 
 interface Checkpoint {
+  requests?: string[];
+  current?: string;
+  tried?: string[];
+  files?: string[];
   completed?: string[];
   decisions?: string[];
   ran?: string[];
@@ -457,6 +629,22 @@ function shiftTimes(db: Db, realSince: string, fake: string): void {
 // ---- the sample project's files -------------------------------------------------------
 
 const FILES = {
+  importPlan: {
+    "plans/import.md": `# Import recipes from a URL
+
+\`recipe import <url>\` fetches a JSON recipe and saves it with saveRecipe.
+
+## Steps
+1. src/import.js: \`importRecipe(url, fetch = globalThis.fetch)\`. Fetch, parse, validate
+   (name: string, ingredients: string[]), then saveRecipe.
+2. src/cli.js: the \`import\` command; print "Imported <name>".
+
+## Tests (test/import.test.js, a fake fetch)
+- a valid recipe is saved
+- a missing name is rejected with a clear message
+- a network error says which URL failed
+`,
+  },
   start: {
     "package.json": `${JSON.stringify(
       {

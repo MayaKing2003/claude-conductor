@@ -4,6 +4,9 @@
 // It ignores the agent arguments tam passes. Any key prints a note; ctrl+c exits.
 const scene = process.env.DEMO_SCENE ?? "working";
 const title = process.env.DEMO_TASK ?? "task";
+// optional per-task script: DEMO_LINES (JSON array of lines) and DEMO_SPIN (spinner text)
+const custom = process.env.DEMO_LINES ? JSON.parse(process.env.DEMO_LINES) : null;
+const spinText = process.env.DEMO_SPIN ?? "Ranking results by how many ingredients match…";
 const w = (s = "") => process.stdout.write(`${s}\n`);
 const dim = (s) => `\x1b[2m${s}\x1b[0m`;
 const bold = (s) => `\x1b[1m${s}\x1b[0m`;
@@ -30,8 +33,13 @@ const SCENES = {
       `    ${bold("1)")} yes    ${bold("2)")} yes, and don't ask again    ${bold("3)")} no, tell it why`,
     );
   },
+  idle: async () => {
+    for (const l of custom ?? []) w(l);
+    w();
+    w(`${pink("❯")} ${dim("(waiting for its turn; Baton wakes it)")}`);
+  },
   working: async () => {
-    const lines = [
+    const lines = custom?.map((l) => [l, 700]) ?? [
       [`${green("⏺")} Read ${bold("src/store.js")}`, 600],
       [`${green("⏺")} Write ${bold("src/search.js")} ${dim("+27")}`, 900],
       [`    ${dim("matches every ingredient given, case-insensitive")}`, 500],
@@ -50,7 +58,7 @@ const SCENES = {
     for (let i = 0; ; i++) {
       const s = Math.round((Date.now() - started) / 1000);
       process.stdout.write(
-        `\r${pink(spin[i % spin.length])} Ranking results by how many ingredients match… ${dim(`(${s}s · esc to interrupt)`)}`,
+        `\r${pink(spin[i % spin.length])} ${spinText} ${dim(`(${s}s · esc to interrupt)`)}`,
       );
       await sleep(250);
     }

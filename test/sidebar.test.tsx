@@ -168,7 +168,7 @@ describe("<App>", () => {
     const f = lastFrame() ?? "";
     expect(f).toMatch(/╭─+╮/); // header card
     expect(f).toMatch(/tam · repo +active/);
-    expect(f).toContain("!1 needs you  ●1 working");
+    expect(f).toContain("!1 needs you ●1 working");
     expect(f).toMatch(/Ship OAuth +1\/4/); // goal progress
     expect(f).toMatch(/└─ #2 task 2/); // subtask guide
     expect(f).toMatch(/#1 task 1.*● working/);

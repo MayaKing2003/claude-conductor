@@ -40,6 +40,13 @@ describe("baton demo", () => {
     const row = (id: number) => rows.find((r) => r.kind === "task" && r.task.id === id);
     expect(row(3)).toMatchObject({ status: "working" });
     expect(row(4)).toMatchObject({ waitsFor: [3] });
+    // the halfway extras: a flow partway, a subtask waiting its turn, a rolled-over session
+    expect(row(8)).toMatchObject({ flow: { line: "plan ✓ write ● test · deploy ·" } });
+    expect(row(10)).toMatchObject({ writeWait: expect.stringContaining("searchRecipes") });
+    expect(row(5)).toMatchObject({ step: { skill: "test", status: "blocked" } });
+    expect(h.prepare("SELECT count(*) AS n FROM sessions WHERE rollover = 'done'").get()).toEqual({
+      n: 1,
+    });
     // backdated: the build takes seconds, the story hours
     const first = h.prepare("SELECT min(created_at) AS t FROM tasks").get() as { t: string };
     expect(Date.now() - Date.parse(first.t)).toBeGreaterThan(2 * 3600_000);

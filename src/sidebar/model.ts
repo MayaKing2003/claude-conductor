@@ -16,6 +16,7 @@ import {
   unseenCounts,
   writeWaits,
 } from "../core";
+import { readSettings } from "../core/config";
 import { type FlowRun, formatRunLine } from "../core/flows";
 import { parseJsonArray } from "../core/sql";
 import type { Step, StepStatus } from "../core/steps";
@@ -64,6 +65,8 @@ export interface TaskRow {
   flow?: { name: string; line: string; status: RunStatus; reason: string | null } | null;
   /** Why its agent can't write right now ("waiting for src/x.ts (#7)"), if it was told. */
   writeWait?: string | null;
+  /** The live session's context use (percent before Claude would compact) and rollover state. */
+  context?: { pct: number; rollover: string | null; at: number | false } | null;
 }
 export type Row = GoalRow | TaskRow;
 
@@ -161,6 +164,16 @@ export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
   const runs = latestRuns(db);
   const runSteps = lastRunSteps(db);
   const writeBlocks = writeWaits(db);
+  const rolloverAt = readSettings().rollover;
+  const context = new Map(
+    (
+      db
+        .prepare(
+          "SELECT id, context_pct, rollover FROM sessions WHERE status <> 'stopped' AND context_pct IS NOT NULL",
+        )
+        .all() as { id: string; context_pct: number; rollover: string | null }[]
+    ).map((r) => [r.id, { pct: r.context_pct, rollover: r.rollover, at: rolloverAt }]),
+  );
   const waits = unmetDependencies(db);
   const landable = new Set(
     (
@@ -202,6 +215,7 @@ export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
       writeWait: writeBlocks.get(t.id)?.startsWith("ready:")
         ? null
         : (writeBlocks.get(t.id) ?? null),
+      context: s ? (context.get(s.id) ?? null) : null,
     });
     const kids = children.get(t.id) ?? [];
     const childLead = depth === 0 ? "" : `${lead}${last ? "   " : "│  "}`;

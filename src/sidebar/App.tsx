@@ -808,22 +808,18 @@ function Header(props: {
           )}
         </Box>
       </Box>
-      <Box>
+      {/* one line that truncates: pieces in separate boxes would wrap in a narrow sidebar */}
+      <Text wrap="truncate">
         {none && <Text dimColor>no agents running</Text>}
         {waiting > 0 && (
           <Text color="red" bold>
             !{waiting} need{waiting === 1 ? "s" : ""} you
-            {props.oldestWait ? ` ${props.oldestWait}` : ""}
-            {"  "}
+            {props.oldestWait ? ` ${props.oldestWait}` : ""}{" "}
           </Text>
         )}
-        {working > 0 && (
-          <Text color="green">
-            ●{working} working{"  "}
-          </Text>
-        )}
+        {working > 0 && <Text color="green">●{working} working </Text>}
         {idle > 0 && <Text color="yellow">○{idle} idle</Text>}
-      </Box>
+      </Text>
     </Card>
   );
 }
@@ -852,6 +848,9 @@ function rowBadge(row: TaskRow) {
     };
   }
   if (!row.status && row.readyToLand) return { text: "⇡ ready to land", color: "green" as const };
+  // told to wait its turn for a file (or, a parent, for its subtasks' work to land)
+  if (row.status === "idle" && row.writeWait)
+    return { text: "⧗ waiting", color: "yellow" as const };
   return badge(row.status, row.task.lifecycle);
 }
 
@@ -938,6 +937,24 @@ function StepLine({ step }: { step: Step }) {
 }
 
 /** Facts about the selected task. */
+/** "context 62% · rolls over at 75%", or what the rollover is doing now. */
+function ContextLine({ pct, rollover, at }: NonNullable<TaskRow["context"]>) {
+  const doing =
+    rollover === "due" || rollover === "asked"
+      ? "rolling over: writing its summary"
+      : rollover === "rolling"
+        ? "rolling over: starting a fresh session"
+        : at === false
+          ? "rollover off"
+          : `rolls over at ${at}%`;
+  const near = at !== false && pct >= at - 10;
+  return (
+    <Text color={near ? "yellow" : undefined} dimColor={!near} wrap="truncate">
+      context {Math.round(pct)}% · {doing}
+    </Text>
+  );
+}
+
 function Detail({ row, news }: { row: TaskRow; news: HistoryEntry[] }) {
   const b = badge(row.status, row.task.lifecycle);
   const state = row.status
@@ -988,6 +1005,7 @@ function Detail({ row, news }: { row: TaskRow; news: HistoryEntry[] }) {
           ⧗ {row.writeWait}
         </Text>
       )}
+      {row.context && <ContextLine {...row.context} />}
       {row.unreadHandoffs > 0 && (
         <Text color="yellow" wrap="truncate">
           ↩ {row.unreadHandoffs} subtask result{row.unreadHandoffs === 1 ? "" : "s"} waiting
