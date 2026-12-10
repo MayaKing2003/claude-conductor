@@ -6,8 +6,8 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { configDir } from "./config";
 import { TamError } from "./errors";
-import { configDir } from "./skills";
 
 export const STYLE_FILE = join(".baton", "style.md");
 export const BUNDLED_STYLE = fileURLToPath(new URL("../../templates/style.md", import.meta.url));

@@ -4,10 +4,11 @@
 // with the next skill. Anything the user types that isn't the run's own step pauses it.
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { readConfig } from "./config";
 import type { Db } from "./db";
 import { TamError } from "./errors";
 import { sendPing } from "./notify";
-import { readConfig, resolveSkill, skillPrompt } from "./skills";
+import { resolveSkill, skillPrompt } from "./skills";
 import { NOW, parseJsonArray } from "./sql";
 import { checkSkill, listSteps, recordStep, type Step } from "./steps";
 import { runStep } from "./switch";

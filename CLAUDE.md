@@ -22,7 +22,11 @@ results reach the parent without copying. Local only: no server, no model API ca
   `delegate.ts` + `worktree.ts` (child tasks), `chains.ts` (tasks that wait for others),
   `land.ts` (merge a child's branch), `verify.ts`, `history.ts`, `recap.ts`, `why.ts`,
   `workspace.ts` + `tmux.ts` + `switch.ts` (tmux layout and focus), `brief.ts` (the
-  context a new session gets), `drift.ts` (checkpoint nudges, automatic snapshots).
+  context a new session gets), `drift.ts` (checkpoint nudges, automatic snapshots),
+  `steps.ts` + `flows.ts` (skills run by hand or in a row), `skills.ts` (bundled and
+  user skills), `config.ts` (settings), `leases.ts` + `chunks.ts` (who may write which
+  part of a file), `style.ts` (the style guide), `bugs.ts` (the bug log), `rollover.ts`
+  (fresh session before the context fills).
 - `src/hooks/`: Claude Code hook handlers (`baton hook <Event>`): status, brief, handoff
   delivery.
 - `src/mcp/`: agent-facing MCP tools (one server per agent session).

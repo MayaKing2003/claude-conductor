@@ -1,4 +1,6 @@
-// Structured checkpoints: the saved context any new session resumes from.
+// Structured checkpoints: the saved context any new session resumes from. With history
+// off, saving one deletes the task's older ones.
+import { readSettings } from "./config";
 import type { Db } from "./db";
 import { TamError } from "./errors";
 import { getSession } from "./sessions";
@@ -21,6 +23,10 @@ interface CheckpointRow {
   verification: string;
   blockers: string;
   next_steps: string;
+  requests: string;
+  current: string | null;
+  tried: string;
+  files: string;
   notes: string | null;
   git_branch: string | null;
   git_commit: string | null;
@@ -33,11 +39,15 @@ const toCheckpoint = (r: CheckpointRow): Checkpoint => ({
   taskId: r.task_id,
   sessionId: r.session_id,
   kind: r.kind,
+  requests: parseJsonArray(r.requests),
+  current: r.current,
   completed: parseJsonArray(r.completed),
   decisions: parseJsonArray(r.decisions),
   verification: parseJsonArray<VerificationItem>(r.verification),
   blockers: parseJsonArray(r.blockers),
   nextSteps: parseJsonArray(r.next_steps),
+  tried: parseJsonArray(r.tried),
+  files: parseJsonArray(r.files),
   notes: r.notes,
   git: {
     branch: r.git_branch,
@@ -65,8 +75,8 @@ export function saveCheckpoint(db: Db, input: SaveCheckpointInput): Checkpoint {
       .prepare(
         `INSERT INTO checkpoints
            (task_id, session_id, kind, completed, decisions, verification, blockers, next_steps,
-            notes, git_branch, git_commit, git_dirty)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+            requests, current, tried, files, notes, git_branch, git_commit, git_dirty)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
       )
       .get(
         c.taskId,
@@ -77,11 +87,19 @@ export function saveCheckpoint(db: Db, input: SaveCheckpointInput): Checkpoint {
         JSON.stringify(c.verification),
         JSON.stringify(c.blockers),
         JSON.stringify(c.nextSteps),
+        JSON.stringify(c.requests),
+        c.current ?? null,
+        JSON.stringify(c.tried),
+        JSON.stringify(c.files),
         c.notes ?? null,
         c.git?.branch ?? null,
         c.git?.commit ?? null,
         dirty === undefined || dirty === null ? null : dirty ? 1 : 0,
       ) as CheckpointRow;
+    // history off: the latest summary is all a task keeps
+    if (!readSettings().history) {
+      db.prepare("DELETE FROM checkpoints WHERE task_id = ? AND id < ?").run(c.taskId, row.id);
+    }
     return toCheckpoint(row);
   })();
 }

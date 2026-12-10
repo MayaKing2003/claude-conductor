@@ -14,75 +14,17 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { z } from "zod";
+import { configDir, readConfig, SkillName, writeConfig } from "./config";
 import { TamError } from "./errors";
 import type { AgentName } from "./types";
 
 export const BUNDLED_SKILLS_DIR = fileURLToPath(new URL("../../skills", import.meta.url));
-export const DEFAULT_FLOW = ["plan", "write", "test", "deploy"];
-/** Flows every config has unless it defines its own under the same name. */
-export const BUILTIN_FLOWS: Record<string, string[]> = {
-  default: DEFAULT_FLOW,
-  "write-test": ["write", "test"], // what delegated subtasks usually run
-};
-/** The default flow before debug became part of test; configs saved with it are upgraded. */
-const OLD_DEFAULT = ["plan", "write", "debug", "test"];
 /** The plugin name, so Claude shows skills as `/baton:<skill>`. */
 export const PLUGIN_NAME = "baton";
-
-export function configDir(env: NodeJS.ProcessEnv = process.env): string {
-  if (env.TAM_CONFIG_DIR) return env.TAM_CONFIG_DIR;
-  return join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "baton");
-}
 const userSkillsDir = () => join(configDir(), "skills");
 const trashDir = () => join(userSkillsDir(), ".trash");
-const configPath = () => join(configDir(), "config.json");
-
-const SkillName = z
-  .string()
-  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "use lowercase letters, digits and single hyphens")
-  .max(64);
-
-const Config = z.object({
-  disabled: z.array(z.string()).default([]),
-  flows: z.record(z.string(), z.array(SkillName).min(1)).default({}),
-});
-export type BatonConfig = z.infer<typeof Config>;
-
-export function readConfig(): BatonConfig {
-  const file = configPath();
-  if (!existsSync(file)) return { ...Config.parse({}), flows: { ...BUILTIN_FLOWS } };
-  let raw: unknown;
-  try {
-    raw = JSON.parse(readFileSync(file, "utf8"));
-  } catch (err) {
-    throw new TamError("INVALID_INPUT", `${file} isn't valid JSON: ${(err as Error).message}`);
-  }
-  const parsed = Config.safeParse(raw);
-  if (!parsed.success) {
-    throw new TamError(
-      "INVALID_INPUT",
-      `${file}: ${parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}`,
-      "fix the file or delete it to go back to the defaults",
-    );
-  }
-  const config = parsed.data;
-  if (config.flows.default?.join() === OLD_DEFAULT.join()) delete config.flows.default;
-  config.flows = { ...BUILTIN_FLOWS, ...config.flows };
-  return config;
-}
-
-export function writeConfig(config: BatonConfig): void {
-  mkdirSync(configDir(), { recursive: true });
-  // built-in flows aren't saved unless changed, so later versions can improve them
-  const flows = Object.fromEntries(
-    Object.entries(config.flows).filter(([k, v]) => BUILTIN_FLOWS[k]?.join() !== v.join()),
-  );
-  writeFileSync(configPath(), `${JSON.stringify({ ...config, flows }, null, 2)}\n`);
-}
 
 export type SkillSource = "bundled" | "yours" | "edited";
 export interface SkillInfo {

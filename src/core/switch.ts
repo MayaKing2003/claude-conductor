@@ -1,4 +1,5 @@
 // Bringing a task's agent into view in the workspace.
+import { readSettings } from "./config";
 import type { Db } from "./db";
 import { TamError } from "./errors";
 import { launchSession } from "./launch";
@@ -50,9 +51,10 @@ export function startTask(
   taskId: number,
   opts: { root: string; dbPath: string; mode: StartMode; initialPrompt?: string },
 ): { session: Session; resumed: boolean } {
-  // only Claude Code conversations can be continued; other agents start from the brief
+  // only Claude Code conversations can be continued; other agents start from the brief, and
+  // so does everyone with history off
   const previous =
-    opts.mode === "resume" && getTask(db, taskId).agent === "claude"
+    opts.mode === "resume" && getTask(db, taskId).agent === "claude" && readSettings().history
       ? findResumableConversation(db, taskId)
       : undefined;
   const { session } = launchSession(db, taskId, {

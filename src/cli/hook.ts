@@ -25,7 +25,8 @@ export function registerHookCommand(program: Command): void {
         const db = openDb(dbPath);
         try {
           const out = handleHook(db, sessionId, event, input);
-          if (out) process.stdout.write(JSON.stringify(out));
+          if (out?.text !== undefined) process.stdout.write(out.text);
+          else if (out) process.stdout.write(JSON.stringify(out));
         } finally {
           db.close();
         }

@@ -9,7 +9,9 @@
 // Env: FAKE_LOG (append one JSON line per prompt), FAKE_DROP_FIRST_ENTER=1 (ignore the
 // first Enter, like Claude just after startup), FAKE_OUTCOME (done|blocked), FAKE_OUTPUT,
 // FAKE_STEP_MS (time a step takes), FAKE_SKIP_FINISH=1 (never call finish_step).
-// A prompt asking for submit_handoff gets one (outcome completed).
+// A prompt asking for submit_handoff gets one (outcome completed); a rollover request gets
+// a save_checkpoint. After each turn the status line runs (FAKE_CONTEXT_FILE or
+// FAKE_CONTEXT_PCT sets the context use it reports). The SessionStart brief is logged.
 // Scripted work: "DO: EDIT <file> <text>; REPLACE <file> <old> <new>; WAIT <ms>; HANDOFF"
 // in a prompt (or in a delegated task's instructions, read with get_task_context at
 // kickoff). EDIT appends a line, REPLACE edits text (one word each side); both ask the
@@ -52,6 +54,35 @@ function hook(event, input) {
   } catch {
     return undefined;
   }
+}
+
+// The status line runs after each turn with a scripted context use: FAKE_CONTEXT_FILE (a
+// percent, read each time, so tests can raise it) or FAKE_CONTEXT_PCT.
+function statusLine() {
+  const command = settings.statusLine?.command;
+  if (!command) return;
+  const f = process.env.FAKE_CONTEXT_FILE;
+  const raw = f && existsSync(f) ? readFileSync(f, "utf8").trim() : process.env.FAKE_CONTEXT_PCT;
+  const pct = raw ? Number(raw) : null;
+  const out = execSync(command, {
+    input: JSON.stringify({
+      session_id: sessionId,
+      context_window: {
+        used_percentage: pct,
+        total_input_tokens: pct === null ? 0 : pct * 2000,
+        context_window_size: 200000,
+      },
+    }),
+    encoding: "utf8",
+  });
+  log({ statusLine: out.trim() });
+}
+
+// End a turn: the status line updates, then the Stop hook may continue the agent.
+async function endTurn(message) {
+  statusLine();
+  const stop = hook("Stop", { last_assistant_message: message, stop_hook_active: false });
+  if (stop?.decision === "block" && stop.reason) await handle(stop.reason, true);
 }
 
 let client;
@@ -174,15 +205,23 @@ async function handle(prompt, continued = false) {
   }
   if (commands) {
     await work(commands);
-    const stop = hook("Stop", { last_assistant_message: "worked", stop_hook_active: false });
-    if (stop?.decision === "block" && stop.reason) await handle(stop.reason, true);
+    await endTurn("worked");
     return;
   }
   const m =
     /^\/baton:([a-z0-9-]+)\s*(.*)$/.exec(prompt.trim()) ??
     /Baton skill "([a-z0-9-]+)"[\s\S]*?use: ([\s\S]*?) When it's done/.exec(prompt);
   let message = `ok: ${prompt}`;
-  if (/call submit_handoff/.test(prompt) && !m) {
+  if (/context is nearly full/.test(prompt)) {
+    // a rollover: update the task's summary
+    await callTool("save_checkpoint", {
+      requests: ['"keep the API stable" (replaces earlier: "rename freely")'],
+      current: "halfway through the parser rewrite; next: the error cases",
+      completed: ["tokenizer (tests pass)"],
+      files: ["src/parse.ts: the rewrite"],
+    });
+    message = "summary saved";
+  } else if (/call submit_handoff/.test(prompt) && !m) {
     await callTool("submit_handoff", { outcome: "completed", summary: "fake flow finished" });
     message = "handed off";
   } else if (m) {
@@ -197,8 +236,7 @@ async function handle(prompt, continued = false) {
     }
     message = `finished ${m[1]}`;
   }
-  const stop = hook("Stop", { last_assistant_message: message, stop_hook_active: false });
-  if (stop?.decision === "block" && stop.reason) await handle(stop.reason, true);
+  await endTurn(message);
 }
 
 // Prompts are handled one at a time, in order.
@@ -207,7 +245,11 @@ const submit = (p) => {
   queue = queue.then(() => handle(p)).catch((e) => log({ error: String(e) }));
 };
 
-hook("SessionStart", { source: arg("--resume") ? "resume" : "startup" });
+const started = hook("SessionStart", { source: arg("--resume") ? "resume" : "startup" });
+log({
+  brief: started?.hookSpecificOutput?.additionalContext ?? null,
+  resumed: Boolean(arg("--resume")),
+});
 if (firstPrompt) submit(firstPrompt);
 
 let dropped = process.env.FAKE_DROP_FIRST_ENTER ? null : undefined;

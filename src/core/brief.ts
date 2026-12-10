@@ -1,10 +1,11 @@
 // The task context and the concise brief a new session starts from.
+import { existsSync } from "node:fs";
 import { type Dependency, dependenciesOf } from "./chains";
 import { getLatestCheckpoint } from "./checkpoints";
 import type { Db } from "./db";
 import { listHandoffs } from "./handoffs";
 import { mainRepoRoot } from "./launch";
-import { getActiveSession } from "./sessions";
+import { findSession, getActiveSession } from "./sessions";
 import { type DocMode, readStyle, STYLE_FILE } from "./style";
 import { findTask, getGoal, getTask, listTasks } from "./tasks";
 import type { Checkpoint, Goal, Handoff, SessionStatus, Task } from "./types";
@@ -23,6 +24,8 @@ export interface TaskContext {
   parent: Pick<Task, "id" | "title"> | null;
   children: ChildSummary[];
   latestCheckpoint: Checkpoint | null;
+  /** The conversation that wrote that checkpoint, for details it left out. */
+  previousTranscript?: string | null;
   /** tam's latest re-run of that checkpoint's verification commands, if any. */
   latestVerification: Verification | null;
   /** Tasks this one waited for (a chain), with their results. */
@@ -53,6 +56,7 @@ export function getTaskContext(db: Db, taskId: number): TaskContext {
       status: getActiveSession(db, c.id)?.status ?? null,
     })),
     latestCheckpoint: cp,
+    previousTranscript: transcriptOf(db, cp),
     latestVerification: cp ? (latestVerification(db, cp.id) ?? null) : null,
     after: dependenciesOf(db, task.id),
     pendingHandoffs: listHandoffs(db, task.id, { unreadOnly: true }),
@@ -79,8 +83,17 @@ export function formatCheckpoint(cp: Checkpoint): string[] {
   const section = (title: string, items: string[]) => {
     if (items.length) lines.push(`${title}:`, ...items);
   };
+  section("The person's requests (latest last)", bullets(cp.requests));
+  if (cp.requests.some((r) => r.includes("UNRESOLVED"))) {
+    lines.push(
+      "Ask the person about each UNRESOLVED request before acting on it; the latest instruction wins otherwise.",
+    );
+  }
+  if (cp.current) lines.push(`In progress: ${cp.current}`);
   section("Completed", bullets(cp.completed));
   section("Decisions", bullets(cp.decisions));
+  section("Tried and failed", bullets(cp.tried));
+  section("Files", bullets(cp.files));
   section(
     "Verification",
     cp.verification.map(
@@ -99,6 +112,12 @@ export function formatCheckpoint(cp: Checkpoint): string[] {
 export function formatHandoff(h: Handoff, childTitle?: string): string {
   const ref = [h.gitBranch, h.gitCommit?.slice(0, 7)].filter(Boolean).join(" @ ");
   return `- Child #${h.childTaskId}${childTitle ? ` "${childTitle}"` : ""} — ${h.outcome}${ref ? ` (${ref})` : ""}: ${h.summary}`;
+}
+
+function transcriptOf(db: Db, cp: Checkpoint | null): string | null {
+  if (!cp?.sessionId) return null;
+  const path = findSession(db, cp.sessionId)?.transcriptPath;
+  return path && existsSync(path) ? path : null;
 }
 
 /** The style guide in the task's checkout; never fails the brief. */
@@ -149,6 +168,11 @@ export function buildBrief(ctx: Omit<TaskContext, "brief">): string {
   }
   lines.push("");
   if (latestCheckpoint) lines.push(...formatCheckpoint(latestCheckpoint));
+  if (ctx.previousTranscript) {
+    lines.push(
+      `Previous conversation: ${ctx.previousTranscript} (read it only for a detail the checkpoint lacks).`,
+    );
+  }
   if (verification) lines.push("", ...verificationBrief(verification));
   else lines.push("No checkpoint yet: this task is starting fresh.");
   if (pendingHandoffs.length) {

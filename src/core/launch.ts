@@ -9,12 +9,14 @@
 //          --append-system-prompt <...>  tells the agent which task it's on
 // The agent's environment carries TAM_TASK_ID / TAM_SESSION_ID / TAM_DB, which hooks and
 // the MCP server (child processes of the agent) inherit.
+
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AGENT_COMMAND, otherAgentLaunch } from "./agents";
 import { getTaskContext } from "./brief";
+import { readSettings } from "./config";
 import type { Db } from "./db";
 import { TamError } from "./errors";
 import { VERSION } from "./index";
@@ -39,6 +41,7 @@ export const HOOK_EVENTS = [
   "Notification",
   "Stop",
   "SessionEnd",
+  "PreCompact",
 ] as const;
 
 /** Root of the main checkout (not a linked worktree), so all worktrees share one workspace. */
@@ -102,12 +105,16 @@ function passThroughEnv(): Record<string, string> {
   );
 }
 
+/**
+ * Hooks for every event, and a status line that reports context use (for rollover) and
+ * then shows the person's own status line.
+ */
 export function hookSettings(): object {
   const hooks: Record<string, unknown> = {};
   for (const event of HOOK_EVENTS) {
     hooks[event] = [{ hooks: [{ type: "command", command: tamCommand("hook", event) }] }];
   }
-  return { hooks };
+  return { hooks, statusLine: { type: "command", command: tamCommand("statusline") } };
 }
 
 export function mcpConfig(env: Record<string, string>): object {
@@ -122,8 +129,11 @@ export function systemPrompt(task: Task): string {
   return [
     `You are working on baton task #${task.id}: "${task.title}".`,
     "Baton keeps this task's saved context across sessions. Use the baton MCP tools:",
-    "get_task_context to recover instructions and progress, save_checkpoint to record",
-    "progress before stopping, and delegate_task to hand a well-scoped subtask to a child agent.",
+    "get_task_context to recover instructions and progress,",
+    readSettings().history
+      ? "save_checkpoint to record progress before stopping,"
+      : "save_checkpoint when Baton asks for one,",
+    "and delegate_task to hand a well-scoped subtask to a child agent.",
   ].join(" ");
 }
 

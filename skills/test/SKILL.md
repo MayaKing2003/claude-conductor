@@ -119,6 +119,11 @@ rest and every QUESTION for the person.
     and what to look for, a minimal reproduction, or a `git bisect` range. Then ask the
     person how to proceed.
 
+    **Log the hard ones.** If Baton's `log_bug` tool is available, call it once for each
+    problem that took real work: two or more fix attempts, evidence beyond the first
+    reproduction, or handed back unsolved. Skip quick fixes. It saves nothing when the
+    bug log is off.
+
 ## Report and finish
 11. Write `.tam/runs/<task id>/test.md` (or `test-report.md` at the repo root outside
     Baton): verdict (done, or not done and what's missing); check command, exit code,

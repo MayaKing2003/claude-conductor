@@ -186,7 +186,7 @@ export function setTranscriptPath(db: Db, id: string, path: string): void {
 export function findResumableConversation(db: Db, taskId: number): string | undefined {
   const rows = db
     .prepare(
-      "SELECT * FROM sessions WHERE task_id = ? AND transcript_path IS NOT NULL ORDER BY started_at DESC, rowid DESC",
+      "SELECT * FROM sessions WHERE task_id = ? AND transcript_path IS NOT NULL AND rollover IS NULL ORDER BY started_at DESC, rowid DESC",
     )
     .all(taskId) as SessionRow[];
   return rows.find((r) => r.transcript_path && existsSync(r.transcript_path))?.claude_session_id;

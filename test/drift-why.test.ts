@@ -156,7 +156,10 @@ describe("searchRecord", () => {
     migrate(old, MIGRATIONS.slice(0, 3));
     const g = createGoal(old, { title: "g" }).id;
     const t = createTask(old, { goalId: g, title: "Old" });
-    saveCheckpoint(old, { taskId: t.id, blockers: ["waiting on the vendor API key"] });
+    // the columns of that schema version, not today's saveCheckpoint
+    old
+      .prepare("INSERT INTO checkpoints (task_id, blockers) VALUES (?, ?)")
+      .run(t.id, JSON.stringify(["waiting on the vendor API key"]));
     migrate(old);
     expect(searchRecord(old, ["vendor"])).toMatchObject([{ taskId: t.id, section: "blocker" }]);
     old.close();

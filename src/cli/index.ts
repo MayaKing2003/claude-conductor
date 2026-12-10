@@ -6,9 +6,11 @@ import { registerFlowCommands } from "./flows";
 import { registerHookCommand } from "./hook";
 import { registerSessionCommands } from "./sessions";
 import { registerSkillCommands } from "./skills";
+import { registerStatusLineCommands } from "./statusline";
 import { registerStepCommands } from "./steps";
 import { registerStyleCommands } from "./styleguide";
 import { registerTaskCommands } from "./tasks";
+import { registerToggleCommands } from "./toggle";
 import { openWorkspace, registerMcpCommand, registerUiCommands } from "./ui";
 
 export function buildProgram(): Command {
@@ -26,6 +28,8 @@ export function buildProgram(): Command {
   registerStepCommands(program);
   registerFlowCommands(program);
   registerStyleCommands(program);
+  registerToggleCommands(program);
+  registerStatusLineCommands(program);
   registerHookCommand(program);
   registerMcpCommand(program);
   registerDemoCommand(program);

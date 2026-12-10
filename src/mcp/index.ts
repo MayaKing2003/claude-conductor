@@ -1,4 +1,6 @@
 // Agent-facing MCP tools. Importing this module registers every tool.
+
+import { logBugTool } from "./bugs";
 import { saveCheckpointTool } from "./checkpoint";
 import { getTaskContextTool } from "./context";
 import { delegateTaskTool } from "./delegate";
@@ -15,6 +17,7 @@ registerTools(
   listHandoffsTool,
   searchRecordTool,
   finishStepTool,
+  logBugTool,
 );
 
 export * from "./server";

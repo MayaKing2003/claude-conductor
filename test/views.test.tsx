@@ -72,7 +72,10 @@ describe("since you last looked", () => {
     old.pragma("foreign_keys = ON");
     migrate(old, MIGRATIONS.slice(0, 5));
     const t = createTask(old, { goalId: createGoal(old, { title: "g" }).id, title: "t" });
-    saveCheckpoint(old, { taskId: t.id, completed: ["x"] });
+    // the columns of that schema version, not today's saveCheckpoint
+    old
+      .prepare("INSERT INTO checkpoints (task_id, completed) VALUES (?, ?)")
+      .run(t.id, JSON.stringify(["x"]));
     migrate(old);
     expect(lastViewed(old, t.id)).toEqual(expect.any(String));
     expect(unseenCounts(old).size).toBe(0);

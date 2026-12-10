@@ -113,6 +113,8 @@ creates a sandbox repo).
 | `baton steps <task>` | The skill steps run on a task, with each one's result |
 | `baton style` / `init` / `add` / `docs` / `check` / `edit` / `learn` | The repo's style guide (`.baton/style.md`) that agents follow when writing; see below |
 | `baton unlock <task>` | Release a stuck subtask's claims on files, so others waiting can write |
+| `baton toggle [bugs\|history\|rollover] [--at %]` | Turn a setting on or off (no name: show them all); see below |
+| `baton bugs` / `baton bugs patterns` | The bug log, and what its bugs have in common |
 
 In the sidebar, `n` walks your inbox: tasks waiting on you (longest wait first), then
 checkpoints whose checks failed, then tasks with news. A cyan • marks a task with news
@@ -218,6 +220,30 @@ pings you. Typing anything to the agent pauses the flow, so you can switch to ru
 steps by hand at any point; `baton flow resume <task>` picks up at the next unfinished
 step. `delegate_task` takes `flow` too, so a subtask can run its own chain and hand back
 when it ends.
+
+### Settings: bug log, history, rollover
+
+`baton toggle <setting>` flips one; `baton toggle` shows all three.
+
+- **bugs** (off by default). The test skill logs each bug that took real work (two or
+  more fix attempts, real digging, or handed back unsolved): what went wrong, the root
+  cause, the fix, and a one-line lesson. The log lives in `~/.config/baton/bugs.jsonl`
+  and keeps the last 90 days, at most 200 bugs. `baton bugs patterns` shows what they
+  have in common (the kind of bug, the step that should have caught it, repeated
+  lessons), and `/baton:research bugs` turns those patterns into proposed skill changes.
+- **history** (on). Every checkpoint is kept and starting a task resumes its last
+  conversation. Off, new sessions start fresh from the task's latest summary (fewer
+  tokens than reloading a long conversation), saving a checkpoint deletes the task's
+  older ones, and agents aren't reminded to checkpoint. Each task always keeps its latest
+  summary, so rollover works either way.
+- **rollover** (on, at 75%). Baton's sessions report how much of Claude's context they
+  use (through the status line, which still shows your own status line if you have one).
+  At 75% of the point where Claude would compact, the agent finishes its turn, updates
+  the task's summary (your requests quoted, the latest one winning; what's in progress;
+  what's done and how it was checked; what failed; the files involved), and a fresh
+  session continues from it in the same spot. A running flow carries on with its next
+  step. Instructions that conflict without a clear winner are marked UNRESOLVED, and the
+  new session asks you about them first. `--at 60` changes the threshold.
 
 ## How it works
 

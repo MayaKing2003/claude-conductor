@@ -1,7 +1,7 @@
 ---
 name: research
-description: Documents how the codebase works today, with file and line references, without suggesting changes. With "style", it also brings the repo's style guide (.baton/style.md) in line with the conventions the code actually follows. Use to understand code before changing it, or via `baton style learn`.
-argument-hint: "[question or area] [style] [mode=auto]"
+description: Documents how the codebase works today, with file and line references, without suggesting changes. With "style", it also brings the repo's style guide (.baton/style.md) in line with the conventions the code actually follows. With "bugs", it turns patterns in Baton's bug log into proposed skill changes. Use to understand code before changing it, or via `baton style learn`.
+argument-hint: "[question or area] [style | bugs] [mode=auto]"
 disable-model-invocation: true
 ---
 
@@ -9,6 +9,7 @@ Describe the code exactly as it is. No suggestions, no judgments, no redesign.
 
 Input: $ARGUMENTS
 A question or area to research. `style` means: also update the style guide (part 2).
+`bugs` means: skip parts 1 and 2 and do part 3.
 Without a question, research what a newcomer needs: layout, entry points, data flow,
 how to build and test. `mode=auto`: don't ask; follow the rules below for what may be
 changed without asking.
@@ -46,6 +47,19 @@ changed without asking.
 6. Never delete or reword the person's lines. Typed by a person (no `mode=auto`): show
    the guidelines you plan to add and ask before running `baton style add`.
 7. Run `baton style check` and include its result.
+
+## Part 3: Improve the skills from the bug log (only with `bugs`)
+1. Run `baton bugs patterns` and `baton bugs --json -n 200`.
+2. Pick the patterns worth acting on: a lesson repeated at least twice, or a kind of bug
+   that's at least a quarter of the log. One-off bugs aren't patterns.
+3. For each, find the step that should have caught it (`missedBy`) and read that skill
+   (`baton skills show <name>`). Write the smallest change that would have caught it:
+   usually one line added to a checklist or the error sweep, worded as a rule. Don't add
+   a rule the skill already states; if it does and bugs still slip through, say so
+   instead (the rule may need to be more specific or moved earlier).
+4. Show each proposal: the pattern and its count, the skill, the exact line to add or
+   change. Apply only what the person approves, with `baton skills edit <name>` (it makes
+   their own copy, so upgrades never overwrite it). `mode=auto`: propose only.
 
 ## Finish
 Print the summary, the research file's path, and (with `style`) what was added, what was

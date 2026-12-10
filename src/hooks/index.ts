@@ -24,9 +24,12 @@ import {
   getTaskContext,
   HOOK_EVENTS,
   noteStepPrompt,
+  readSettings,
   recordSessionStatus,
+  rolloverOnStop,
   type Session,
   type SessionStatus,
+  SUMMARY_GUIDE,
   sendPing,
   setClaudeSessionId,
   setTranscriptPath,
@@ -62,6 +65,8 @@ export interface HookOutput {
   /** Stop: "block" keeps the agent working, with `reason` as its next instruction. */
   decision?: "block";
   reason?: string;
+  /** PreCompact: plain text Claude Code uses as instructions for the compaction summary. */
+  text?: string;
 }
 
 /**
@@ -91,8 +96,9 @@ export const briefProvider: ContextProvider = (db, session, event) => {
     "",
     brief,
     "",
-    "Continue from the next steps above unless the user says otherwise. Save a checkpoint",
-    "(save_checkpoint) after meaningful progress and before stopping.",
+    readSettings().history
+      ? "Continue from the next steps above unless the user says otherwise. Save a checkpoint (save_checkpoint) after meaningful progress and before stopping."
+      : "Continue from the next steps above unless the user says otherwise. Baton asks for a checkpoint when it needs one.",
   ].join("\n");
 };
 registerContextProvider(briefProvider);
@@ -126,7 +132,7 @@ registerContextProvider(handoffProvider);
  * Best effort: git trouble never blocks the prompt.
  */
 export const driftProvider: ContextProvider = (db, session, event) => {
-  if (event !== "UserPromptSubmit") return undefined;
+  if (event !== "UserPromptSubmit" || !readSettings().history) return undefined;
   try {
     return takeDriftNudge(db, session);
   } catch {
@@ -162,6 +168,8 @@ function statusFor(event: HookEvent, input: HookInput): SessionStatus | undefine
       return notificationStatus(input);
     case "SessionEnd":
       return "stopped";
+    case "PreCompact":
+      return undefined;
   }
 }
 
@@ -233,9 +241,14 @@ export function handleHook(
       }
     }
   }
+  if (event === "PreCompact") return { text: SUMMARY_GUIDE };
   if (event === "Stop") {
     try {
-      const next = flowOnStop(db, session) ?? wakeOnStop(db, session.taskId);
+      // a rollover goes first: the summary is written before a flow's next step starts,
+      // and that step starts in the fresh session
+      const roll = rolloverOnStop(db, session);
+      if (roll === "rolling") return undefined;
+      const next = roll ?? flowOnStop(db, session) ?? wakeOnStop(db, session.taskId);
       if (next) {
         recordSessionStatus(db, session.id, "working");
         return { decision: "block", reason: next };

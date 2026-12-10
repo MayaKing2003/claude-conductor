@@ -285,4 +285,17 @@ export const MIGRATIONS: readonly string[] = [
   DROP INDEX leases_active;
   CREATE UNIQUE INDEX leases_active ON leases(task_id, path, chunk) WHERE released_at IS NULL;
   `,
+  // 15: what a continuing session needs most (the person's requests, the work in progress,
+  // what failed, the files), each session's context use, and its rollover state
+  `
+  ALTER TABLE checkpoints ADD COLUMN requests TEXT NOT NULL DEFAULT '[]' CHECK (json_type(requests) = 'array');
+  ALTER TABLE checkpoints ADD COLUMN current TEXT;
+  ALTER TABLE checkpoints ADD COLUMN tried TEXT NOT NULL DEFAULT '[]' CHECK (json_type(tried) = 'array');
+  ALTER TABLE checkpoints ADD COLUMN files TEXT NOT NULL DEFAULT '[]' CHECK (json_type(files) = 'array');
+  ALTER TABLE sessions ADD COLUMN context_pct REAL;
+  ALTER TABLE sessions ADD COLUMN context_tokens INTEGER;
+  ALTER TABLE sessions ADD COLUMN context_size INTEGER;
+  ALTER TABLE sessions ADD COLUMN rollover TEXT CHECK (rollover IN ('due', 'asked', 'rolling', 'done'));
+  ALTER TABLE sessions ADD COLUMN rollover_at TEXT;
+  `,
 ];
