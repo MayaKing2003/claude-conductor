@@ -63,8 +63,8 @@ snap 05-checkpoint-saved
 tx kill-pane -t "$(right_pane)"
 sleep 4; snap 06-pane-killed
 
-echo "5. tam resume --new: a fresh session restates the saved progress"
-tam resume 1 --new >/dev/null
+echo "5. tam open --fresh: a fresh session restates the saved progress"
+tam open 1 --fresh >/dev/null
 wait_status 1 idle 40
 type_in "$(right_pane)" "Without calling tools: what's done on this task and what's next?"
 sleep 3; wait_status 1 idle 90; snap 07-resumed

@@ -16,13 +16,17 @@ import {
   findSession,
   findTask,
   formatHandoff,
+  getTask,
   getTaskContext,
   HOOK_EVENTS,
   recordSessionStatus,
   type Session,
   type SessionStatus,
+  sendPing,
   setClaudeSessionId,
   setTranscriptPath,
+  snapshotOnEnd,
+  takeDriftNudge,
   takeUndeliveredHandoffs,
   toTamError,
 } from "../core";
@@ -100,6 +104,21 @@ export const handoffProvider: ContextProvider = (db, session, event) => {
 };
 registerContextProvider(handoffProvider);
 
+/**
+ * UserPromptSubmit: if the task's record has fallen behind the code (several commits, or
+ * an old checkpoint with unsaved work), ask the agent to checkpoint. Throttled per session.
+ * Best effort: git trouble never blocks the prompt.
+ */
+export const driftProvider: ContextProvider = (db, session, event) => {
+  if (event !== "UserPromptSubmit") return undefined;
+  try {
+    return takeDriftNudge(db, session);
+  } catch {
+    return undefined;
+  }
+};
+registerContextProvider(driftProvider);
+
 /** Session status implied by a Notification. */
 export function notificationStatus(input: HookInput): SessionStatus | undefined {
   const type = input.notification_type ?? "";
@@ -153,11 +172,32 @@ export function handleHook(
     }
   }
   if (event === "SessionEnd") {
+    try {
+      snapshotOnEnd(db, session.id); // unsaved work becomes an automatic checkpoint
+    } catch {
+      // never let this stop the session from being recorded as ended
+    }
     endSession(db, session.id, input.reason ? `session end: ${input.reason}` : "session end");
     return undefined;
   }
   const status = statusFor(event, input);
   if (status) recordSessionStatus(db, session.id, status);
+  if (status === "waiting" && session.status !== "waiting") {
+    try {
+      const task = getTask(db, session.taskId);
+      const why = input.tool_name
+        ? `wants permission to use ${input.tool_name}`
+        : "is waiting for you";
+      sendPing(db, {
+        kind: "needs-you",
+        taskId: task.id,
+        title: task.title,
+        message: `The agent ${why}.`,
+      });
+    } catch {
+      // a ping is never worth breaking the agent
+    }
+  }
 
   if (event === "SessionStart" || event === "UserPromptSubmit") {
     const parts = contextProviders

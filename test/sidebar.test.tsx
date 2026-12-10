@@ -2,15 +2,19 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { render } from "ink-testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { HistoryEntry } from "../src/core";
 import {
   createGoal,
   createTask,
   type Db,
+  endSession,
   openDb,
   recordSessionStatus,
+  saveCheckpoint,
   setTaskLifecycle,
   shQuote,
   startSession,
+  submitHandoff,
   workspaceName,
 } from "../src/core";
 import { App } from "../src/sidebar/App";
@@ -25,6 +29,15 @@ describe("loadRows", () => {
     db = openDb(":memory:");
   });
   afterEach(() => db.close());
+
+  it("carries the latest checkpoint's first next step", () => {
+    const g = createGoal(db, { title: "g" }).id;
+    const t = createTask(db, { goalId: g, title: "t" });
+    saveCheckpoint(db, { taskId: t.id, nextSteps: ["old"] });
+    saveCheckpoint(db, { taskId: t.id, nextSteps: ["write docs", "ship"] });
+    const row = loadRows(db).find((r) => r.kind === "task");
+    expect(row).toMatchObject({ nextStep: "write docs" });
+  });
 
   it("nests open tasks under goals and parents, with live status", () => {
     const g1 = createGoal(db, { title: "Ship OAuth" }).id;
@@ -41,6 +54,40 @@ describe("loadRows", () => {
     );
     expect(rows).toEqual(["G Ship OAuth", "#1 waiting", "  #2 null", "G Docs"]);
   });
+
+  it("draws subtask guides, counts goal progress, and gathers detail facts", () => {
+    const g = createGoal(db, { title: "g" }).id;
+    const p = createTask(db, { goalId: g, title: "p" });
+    const c1 = createTask(db, { goalId: g, title: "c1", parentTaskId: p.id });
+    createTask(db, { goalId: g, title: "c1a", parentTaskId: c1.id });
+    createTask(db, { goalId: g, title: "c2", parentTaskId: p.id });
+    createTask(db, { goalId: g, title: "c2a", parentTaskId: 4 });
+    const done = createTask(db, { goalId: g, title: "done" });
+    setTaskLifecycle(db, done.id, "closed");
+    const gone = createTask(db, { goalId: g, title: "gone" });
+    setTaskLifecycle(db, gone.id, "archived");
+    const s = startSession(db, { taskId: c1.id, cwd: "/r" });
+    endSession(db, s.id, null);
+    startSession(db, { taskId: c1.id, cwd: "/r" });
+    saveCheckpoint(db, { taskId: c1.id, nextSteps: ["x"] });
+    submitHandoff(db, { childTaskId: c1.id, outcome: "completed", summary: "ok" });
+
+    const rows = loadRows(db);
+    expect(rows[0]).toMatchObject({ kind: "goal", done: 1, total: 6 }); // archived not counted
+    const tasks = rows.flatMap((r) => (r.kind === "task" ? [r] : []));
+    expect(tasks.map((r) => `${r.guide}${r.task.title}`)).toEqual([
+      "p",
+      "├─ c1",
+      "│  └─ c1a",
+      "└─ c2",
+      "   └─ c2a",
+    ]);
+    const c1row = tasks[1];
+    expect(c1row).toMatchObject({ sessionCount: 2, status: "starting", unreadHandoffs: 0 });
+    expect(c1row?.since).toEqual(expect.any(String));
+    expect(c1row?.checkpointAt).toEqual(expect.any(String));
+    expect(tasks[0]?.unreadHandoffs).toBe(1); // c1's handoff waits for p
+  });
 });
 
 describe("<App>", () => {
@@ -50,10 +97,21 @@ describe("<App>", () => {
     depth,
     status,
     sessionId: status ? `s${id}` : null,
-    task: { id, title: `task ${id}` } as any,
+    task: { id, title: `task ${id}`, lifecycle: "open", branch: null } as any,
+    guide: depth ? "└─ " : "",
+    nextStep: null,
+    sessionCount: status ? 1 : 0,
+    since: null,
+    statusSince: null,
+    checkpointAt: null,
+    verdict: null,
+    unseen: 0,
+    waitsFor: [],
+    readyToLand: false,
+    unreadHandoffs: 0,
   });
   const rows: Row[] = [
-    { kind: "goal", key: "g1", goalId: 1, title: "Ship OAuth" },
+    { kind: "goal", key: "g1", goalId: 1, title: "Ship OAuth", done: 1, total: 4 },
     task(1, "working"),
     task(2, "waiting", 1),
     task(3, null),
@@ -62,10 +120,28 @@ describe("<App>", () => {
   it("shows tasks with status badges and a needs-you count", () => {
     const { lastFrame } = render(<App title="tam · repo" load={() => rows} open={() => {}} />);
     const f = lastFrame() ?? "";
-    expect(f).toContain("1 need you");
+    expect(f).toMatch(/╭─+╮/); // header card
+    expect(f).toMatch(/tam · repo +active/);
+    expect(f).toContain("!1 needs you  ●1 working");
+    expect(f).toMatch(/Ship OAuth +1\/4/); // goal progress
+    expect(f).toMatch(/└─ #2 task 2/); // subtask guide
     expect(f).toMatch(/#1 task 1.*● working/);
     expect(f).toMatch(/#2 task 2.*! needs you/);
-    expect(f).toMatch(/#3 task 3.*· no session/);
+    expect(f).toMatch(/#3 task 3.*· no agent/);
+  });
+
+  it("flags a task whose checkpoint claims didn't hold up", () => {
+    const bad = {
+      ...task(1, "idle"),
+      verdict: "contradicted" as const,
+      checkpointAt: new Date().toISOString(),
+    };
+    const { lastFrame } = render(
+      <App title="t" load={() => [rows[0] as Row, bad]} open={() => {}} />,
+    );
+    const f = lastFrame() ?? "";
+    expect(f).toMatch(/#1 task 1.*✗ ○ idle/);
+    expect(f).toContain("· ✗ checks fail");
   });
 
   it("moves the selection and opens the selected task on Enter", async () => {
@@ -87,6 +163,79 @@ describe("<App>", () => {
     await tick();
     expect(open).toHaveBeenLastCalledWith(2);
     expect(lastFrame()).not.toContain("opening");
+  });
+
+  it("shows each task's next step under its title", () => {
+    const withNext = [{ ...task(1, "idle"), nextStep: "add tests for div" } as Row, task(2, null)];
+    const lines = (
+      render(<App title="t" load={() => withNext} open={() => {}} />).lastFrame() ?? ""
+    ).split("\n");
+    const i = lines.findIndex((l) => l.includes("#1 task 1"));
+    expect(lines[i + 1]).toMatch(/^ {3}→ add tests for div/);
+    expect(lines[i + 2]).toContain("#2 task 2");
+  });
+
+  it("toggles between active and all tasks with `a`", async () => {
+    const closed = {
+      ...task(4, null),
+      task: { id: 4, title: "task 4", lifecycle: "closed" } as any,
+    } as Row;
+    const load = vi.fn((f: { all?: boolean }) => (f.all ? [...rows, closed] : rows));
+    const { stdin, lastFrame } = render(<App title="t" load={load} open={() => {}} />);
+    await tick();
+    expect(lastFrame()).not.toContain("task 4");
+    expect(lastFrame()).toMatch(/│ t +active │/);
+    stdin.write("a");
+    await tick();
+    expect(lastFrame()).toMatch(/#4 task 4.*✓ done/);
+    expect(lastFrame()).toMatch(/│ t +all tasks │/);
+    stdin.write("a");
+    await tick();
+    expect(lastFrame()).not.toContain("task 4");
+  });
+
+  it("shows the selected task's history with `h`, newest first, and goes back", async () => {
+    const at = (m: number) => new Date(2026, 0, 1, 9, m).toISOString();
+    const history = vi.fn((): HistoryEntry[] => [
+      { at: at(0), taskId: 1, depth: 0, kind: "created", text: "created: task 1" },
+      { at: at(5), taskId: 1, depth: 0, kind: "session-end", text: "session 1 ended after 5m" },
+      { at: at(7), taskId: 5, depth: 1, kind: "handoff", text: "handed off to #1: completed" },
+    ]);
+    const { stdin, lastFrame } = render(
+      <App title="t" load={() => rows} open={() => {}} history={history} />,
+    );
+    await tick();
+    stdin.write("h");
+    await tick();
+    expect(history).toHaveBeenCalledWith(1);
+    const f = lastFrame() ?? "";
+    expect(f).toMatch(/│ History +│\n│ #1 task 1 +│/);
+    const lines = f.split("\n");
+    const idx = (s: string) => lines.findIndex((l) => l.includes(s));
+    expect(idx("09:07   ↩ #5 handed off")).toBeGreaterThan(-1);
+    expect(idx("handed off")).toBeLessThan(idx("session 1 ended"));
+    expect(idx("session 1 ended")).toBeLessThan(idx("created: task 1"));
+    stdin.write("h");
+    await tick();
+    expect(lastFrame()).toMatch(/#1 task 1.*● working/);
+  });
+
+  it("shows a detail card for the selected task", async () => {
+    const r = {
+      ...task(1, "idle"),
+      task: { id: 1, title: "task 1", lifecycle: "open", branch: "tam/1-x" } as any,
+      sessionCount: 3,
+      since: new Date(Date.now() - 12 * 60_000).toISOString(),
+      statusSince: new Date(Date.now() - 3 * 60_000).toISOString(),
+      checkpointAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+      unreadHandoffs: 2,
+    } as Row;
+    const f = render(<App title="t" load={() => [r]} open={() => {}} />).lastFrame() ?? "";
+    expect(f).toContain("○ idle for 3m · up 12m");
+    expect(f).toContain("3 sessions · saved 5m ago");
+    expect(f).toContain("⎇ tam/1-x");
+    expect(f).toContain("↩ 2 subtask results waiting");
+    expect(f).toMatch(/⏎ open +\/ find +\? keys *$/m);
   });
 
   it("shows open errors instead of crashing", async () => {
@@ -153,7 +302,7 @@ describe("tam sidebar in tmux (end to end)", () => {
     };
 
     await until(() => screen().includes("#1 Login page"), "task row");
-    expect(screen()).toContain("· no session");
+    expect(screen()).toContain("· no agent");
 
     tmux("send-keys", "-t", sidebar, "Enter");
     await until(() => /starting|idle|working/.test(screen()), "session to start");
@@ -162,7 +311,7 @@ describe("tam sidebar in tmux (end to end)", () => {
     expect(inView).toContain(`${pane} agent`);
 
     tmux("kill-pane", "-t", pane);
-    await until(() => screen().includes("· no session"), "dead pane to be noticed");
+    await until(() => screen().includes("· no agent"), "dead pane to be noticed");
     expect(tamJson(repo.dir, ["session", "list", "--all"]).data[0].exitReason).toBe("pane gone");
     // and the layout healed: something is back on the right
     expect(tmux("list-panes", "-t", `=${name}:main`, "-F", "#{@tam_role}")).toContain("home");

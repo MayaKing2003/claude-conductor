@@ -118,3 +118,11 @@ export function listCheckpoints(db: Db, taskId: number, limit = 20): Checkpoint[
     .all(taskId, limit) as CheckpointRow[];
   return rows.map(toCheckpoint);
 }
+
+/** Every checkpoint for a task, oldest first. */
+export function listAllCheckpoints(db: Db, taskId: number): Checkpoint[] {
+  const rows = db
+    .prepare("SELECT * FROM checkpoints WHERE task_id = ? ORDER BY id")
+    .all(taskId) as CheckpointRow[];
+  return rows.map(toCheckpoint);
+}

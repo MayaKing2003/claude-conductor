@@ -3,9 +3,12 @@ import { z } from "zod";
 import {
   CheckpointContent,
   getSession,
+  getTask,
   gitState,
   HANDOFF_OUTCOMES,
   saveCheckpoint,
+  sendPing,
+  startReadyTasksFrom,
   submitHandoff,
 } from "../core";
 import { defineTool } from "./server";
@@ -27,7 +30,7 @@ export const submitHandoffTool = defineTool({
   run: (ctx, { outcome, summary, checkpoint }) => {
     const session = getSession(ctx.db, ctx.sessionId);
     const git = gitState(session.cwd);
-    return ctx.db.transaction(() => {
+    const result = ctx.db.transaction(() => {
       const cp = checkpoint
         ? saveCheckpoint(ctx.db, {
             ...checkpoint,
@@ -55,5 +58,20 @@ export const submitHandoffTool = defineTool({
         warnings,
       };
     })();
+    try {
+      const child = getTask(ctx.db, ctx.taskId);
+      sendPing(ctx.db, {
+        kind: "handoff",
+        taskId: child.parentTaskId ?? child.id,
+        title: child.title,
+        message: `Subtask #${child.id} handed back (${outcome}): ${summary}`,
+      });
+    } catch {
+      // best effort
+    }
+    // a completed result may be what a waiting sibling or other task needs to start
+    const started =
+      outcome === "completed" ? startReadyTasksFrom(ctx.db, session.cwd, ctx.dbPath) : [];
+    return started.length ? { ...result, started } : result;
   },
 });

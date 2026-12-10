@@ -1,0 +1,74 @@
+// `tam demo` builds three save points of a sample project.
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openDb } from "../src/core";
+import { buildDemo } from "../src/demo/build";
+import { inboxQueue, loadRows } from "../src/sidebar/model";
+
+let dir: string;
+let socket: string;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "tam-demo-"));
+  socket = `tam-test-${process.pid}-${Date.now()}`;
+  vi.stubEnv("TAM_TMUX_SOCKET", socket);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  try {
+    execFileSync("tmux", ["-L", socket, "kill-server"], { stdio: "ignore" });
+  } catch {}
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const dbOf = (path: string) => openDb(join(path, ".git", "tam", "tam.db"));
+
+describe("tam demo", () => {
+  it("builds just-started, halfway and finished projects", () => {
+    const [start, half, done] = buildDemo({ dir });
+    const s = dbOf(start?.path as string);
+    expect(loadRows(s).filter((r) => r.kind === "task")).toHaveLength(4);
+    s.close();
+
+    const h = dbOf(half?.path as string);
+    const reasons = inboxQueue(loadRows(h)).map((i) => `${i.reason} #${i.row.task.id}`);
+    expect(reasons).toEqual(["needs-you #2", "checks-fail #5", "land #7", "news #3"]);
+    const rows = loadRows(h);
+    const row = (id: number) => rows.find((r) => r.kind === "task" && r.task.id === id);
+    expect(row(3)).toMatchObject({ status: "working" });
+    expect(row(4)).toMatchObject({ waitsFor: [3] });
+    // backdated: the build takes seconds, the story hours
+    const first = h.prepare("SELECT min(created_at) AS t FROM tasks").get() as { t: string };
+    expect(Date.now() - Date.parse(first.t)).toBeGreaterThan(2 * 3600_000);
+    h.close();
+
+    const d = dbOf(done?.path as string);
+    const open = loadRows(d, { all: true }).filter(
+      (r) => r.kind === "task" && r.task.lifecycle === "open",
+    );
+    expect(open).toHaveLength(0);
+    // every task's latest re-run passed (#5's failure was fixed)
+    const latest = d
+      .prepare(
+        "SELECT verdict FROM verifications v WHERE id = (SELECT max(id) FROM verifications WHERE task_id = v.task_id)",
+      )
+      .all() as { verdict: string }[];
+    expect(latest.length).toBeGreaterThan(3);
+    expect(latest.every((v) => v.verdict === "verified")).toBe(true);
+    d.close();
+    expect(execFileSync("node", ["--test"], { cwd: done?.path, encoding: "utf8" })).toMatch(
+      /pass \d+/,
+    );
+  });
+
+  it("rebuilds its own folders but refuses to delete anything else", () => {
+    buildDemo({ dir, stages: [1], agents: false });
+    expect(() => buildDemo({ dir, stages: [1], agents: false })).not.toThrow();
+    const other = join(dir, "2-halfway");
+    mkdirSync(other);
+    writeFileSync(join(other, "keep.txt"), "mine");
+    expect(() => buildDemo({ dir, stages: [2], agents: false })).toThrow(/wasn't made by tam demo/);
+  });
+});

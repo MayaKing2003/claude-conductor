@@ -4,6 +4,8 @@ import { TamError } from "./errors";
 import { endSession, getActiveSession } from "./sessions";
 import { NOW, notFound } from "./sql";
 import {
+  AGENT_NAMES,
+  type AgentName,
   CreateGoalInput,
   CreateTaskInput,
   type Goal,
@@ -26,6 +28,7 @@ interface TaskRow {
   branch: string | null;
   worktree_path: string | null;
   base_ref: string | null;
+  agent: AgentName;
   created_at: string;
   updated_at: string;
 }
@@ -41,6 +44,7 @@ const toTask = (r: TaskRow): Task => ({
   branch: r.branch,
   worktreePath: r.worktree_path,
   baseRef: r.base_ref,
+  agent: r.agent ?? "claude",
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 });
@@ -208,4 +212,21 @@ export function deleteTask(db: Db, taskId: number, opts: ForceOption = {}): void
     }
     db.prepare("DELETE FROM tasks WHERE id = ?").run(taskId);
   })();
+}
+
+/** Choose the coding agent a task runs (the next session uses it; the record carries over). */
+export function setTaskAgent(db: Db, taskId: number, agent: string): Task {
+  if (!(AGENT_NAMES as readonly string[]).includes(agent)) {
+    throw new TamError(
+      "INVALID_INPUT",
+      `unknown agent: ${agent}`,
+      `use one of: ${AGENT_NAMES.join(", ")}`,
+    );
+  }
+  getTask(db, taskId);
+  return toTask(
+    db
+      .prepare(`UPDATE tasks SET agent = ?, updated_at = ${NOW} WHERE id = ? RETURNING *`)
+      .get(agent, taskId) as TaskRow,
+  );
 }

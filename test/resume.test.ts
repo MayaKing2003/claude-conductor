@@ -73,7 +73,7 @@ describe("tam resume", () => {
 
     const r = runTam(repo.dir, ["resume", "1"], env);
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain("Resumed task #1's last conversation");
+    expect(r.stdout).toContain("Continued #1's last conversation");
     const argv = await fakeArgv();
     expect(flag(argv, "--resume")).toBe(live.claudeSessionId);
     expect(argv).not.toContain("--session-id");
@@ -89,13 +89,13 @@ describe("tam resume", () => {
     reportTranscript(s.id, join(repo.root, "missing.jsonl")); // never written
     stopLive();
     const r = runTam(repo.dir, ["resume", "1"], env);
-    expect(r.stdout).toContain("Started task #1 fresh from its saved brief");
+    expect(r.stdout).toContain("Started a new agent on #1 from its saved brief");
     expect(await fakeArgv()).toContain("--session-id");
     stopLive();
 
     writeFileSync(join(repo.root, "missing.jsonl"), "{}\n");
     const n = runTam(repo.dir, ["resume", "1", "--new"], env);
-    expect(n.stdout).toContain("fresh");
+    expect(n.stdout).toContain("from its saved brief");
     expect(await fakeArgv()).toContain("--session-id");
   });
 
@@ -103,7 +103,7 @@ describe("tam resume", () => {
     runTam(repo.dir, ["start", "1"], env);
     await fakeArgv();
     const r = runTam(repo.dir, ["resume", "1"], env);
-    expect(r.stdout).toContain("already has a live session");
+    expect(r.stdout).toContain("already has an agent running");
     const n = runTam(repo.dir, ["--json", "resume", "1", "--new"], env);
     expect(JSON.parse(n.stdout).error.code).toBe("CONFLICT");
   });

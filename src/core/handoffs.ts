@@ -100,3 +100,11 @@ export function takeUndeliveredHandoffs(db: Db, parentTaskId: number): Handoff[]
     return rows.map(toHandoff).sort((a, b) => a.id - b.id);
   })();
 }
+
+/** Handoffs a child task submitted to its parent, oldest first. */
+export function listHandoffsFrom(db: Db, childTaskId: number): Handoff[] {
+  const rows = db
+    .prepare("SELECT * FROM handoffs WHERE child_task_id = ? ORDER BY id")
+    .all(childTaskId) as HandoffRow[];
+  return rows.map(toHandoff);
+}

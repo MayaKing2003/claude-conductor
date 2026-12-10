@@ -10,7 +10,7 @@ import {
   listSessions,
 } from "./sessions";
 import { getTask } from "./tasks";
-import { livePaneIds, tmuxServerRunning } from "./tmux";
+import { killPane, livePaneIds, tmuxServerRunning } from "./tmux";
 import type { Session } from "./types";
 import { ensureWorkspace, showPane } from "./workspace";
 
@@ -40,7 +40,11 @@ export function startTask(
   taskId: number,
   opts: { root: string; dbPath: string; mode: StartMode },
 ): { session: Session; resumed: boolean } {
-  const previous = opts.mode === "resume" ? findResumableConversation(db, taskId) : undefined;
+  // only Claude Code conversations can be continued; other agents start from the brief
+  const previous =
+    opts.mode === "resume" && getTask(db, taskId).agent === "claude"
+      ? findResumableConversation(db, taskId)
+      : undefined;
   const { session } = launchSession(db, taskId, {
     root: opts.root,
     dbPath: opts.dbPath,
@@ -65,7 +69,7 @@ export function openTask(db: Db, taskId: number, opts: SwitchOptions): OpenResul
       throw new TamError(
         "NOT_FOUND",
         `task #${task.id} has no live session`,
-        `start one with \`tam start ${task.id}\``,
+        `open it with \`tam open ${task.id}\``,
       );
     }
     ({ session, resumed } = startTask(db, task.id, { ...opts, mode: opts.start }));
@@ -95,4 +99,17 @@ export function reconcileSessions(db: Db): string[] {
     }
   }
   return stopped;
+}
+
+/**
+ * Stop the task's live agent: kill its pane and end the session. The task stays open, so
+ * ⏎ / `tam open` starts it again (continuing the conversation for Claude). Returns the
+ * stopped session, or undefined if nothing was running.
+ */
+export function stopTask(db: Db, taskId: number): Session | undefined {
+  const session = getActiveSession(db, getTask(db, taskId).id);
+  if (!session) return undefined;
+  if (session.tmuxPane) killPane(session.tmuxPane);
+  endSession(db, session.id, "stopped by you");
+  return findSession(db, session.id);
 }

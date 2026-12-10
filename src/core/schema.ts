@@ -17,6 +17,51 @@ export const CHECKPOINT_KINDS = ["manual", "auto"] as const;
 
 const list = (values: readonly string[]) => values.map((v) => `'${v}'`).join(", ");
 
+// Every checkpoint item and handoff summary is a row in record_fts (section says which),
+// kept in step by triggers so `tam why` never sees a stale index.
+const CHECKPOINT_SECTIONS: [string, string][] = [
+  ["completed", "completed"],
+  ["decision", "decisions"],
+  ["blocker", "blockers"],
+  ["next", "next_steps"],
+];
+const checkpointRows = (row: string) =>
+  [
+    ...CHECKPOINT_SECTIONS.map(
+      ([section, col]) =>
+        `INSERT INTO record_fts (text, section, task_id, source_id, created_at)
+         SELECT value, '${section}', ${row}.task_id, ${row}.id, ${row}.created_at FROM json_each(${row}.${col});`,
+    ),
+    `INSERT INTO record_fts (text, section, task_id, source_id, created_at)
+     SELECT ${row}.notes, 'note', ${row}.task_id, ${row}.id, ${row}.created_at WHERE ${row}.notes IS NOT NULL;`,
+  ].join("\n");
+const handoffRows = (row: string) =>
+  `INSERT INTO record_fts (text, section, task_id, source_id, created_at)
+   VALUES (${row}.summary, 'handoff', ${row}.child_task_id, ${row}.id, ${row}.created_at);`;
+const ftsIndex = (kind: "checkpoint" | "handoff") => {
+  const table = `${kind}s`;
+  const section = kind === "checkpoint" ? "section <> 'handoff'" : "section = 'handoff'";
+  return `
+  CREATE TRIGGER ${kind}s_fts_insert AFTER INSERT ON ${table} BEGIN
+    ${kind === "checkpoint" ? checkpointRows("new") : handoffRows("new")}
+  END;
+  CREATE TRIGGER ${kind}s_fts_delete AFTER DELETE ON ${table} BEGIN
+    DELETE FROM record_fts WHERE source_id = old.id AND ${section};
+  END;`;
+};
+const ftsBackfill = `
+  INSERT INTO record_fts (text, section, task_id, source_id, created_at)
+    SELECT j.value, s.section, c.task_id, c.id, c.created_at
+    FROM checkpoints c
+    JOIN (SELECT 'completed' AS section UNION ALL SELECT 'decision' UNION ALL SELECT 'blocker'
+          UNION ALL SELECT 'next') s
+    JOIN json_each(CASE s.section WHEN 'completed' THEN c.completed WHEN 'decision' THEN c.decisions
+                   WHEN 'blocker' THEN c.blockers ELSE c.next_steps END) j;
+  INSERT INTO record_fts (text, section, task_id, source_id, created_at)
+    SELECT notes, 'note', task_id, id, created_at FROM checkpoints WHERE notes IS NOT NULL;
+  INSERT INTO record_fts (text, section, task_id, source_id, created_at)
+    SELECT summary, 'handoff', child_task_id, id, created_at FROM handoffs;`;
+
 export const MIGRATIONS: readonly string[] = [
   // 1: initial schema
   `
@@ -100,4 +145,81 @@ export const MIGRATIONS: readonly string[] = [
   `,
   // 2: where Claude Code keeps the conversation, so resume can tell if it exists
   `ALTER TABLE sessions ADD COLUMN transcript_path TEXT;`,
+  // 3: indexes for per-task lookups (the sidebar polls these), and when the status last
+  // changed, so "needs you for 4m" is honest
+  `
+  CREATE INDEX sessions_task ON sessions(task_id, started_at);
+  CREATE INDEX handoffs_child ON handoffs(child_task_id);
+  ALTER TABLE sessions ADD COLUMN status_changed_at TEXT;
+  UPDATE sessions SET status_changed_at = updated_at;
+  `,
+  // 4: drift nudges (throttled per session) and full-text search over the task record
+  `
+  ALTER TABLE sessions ADD COLUMN last_nudge_at TEXT;
+
+  CREATE VIRTUAL TABLE record_fts USING fts5(
+    text, section UNINDEXED, task_id UNINDEXED, source_id UNINDEXED, created_at UNINDEXED
+  );
+  ${ftsIndex("checkpoint")}
+  ${ftsIndex("handoff")}
+  ${ftsBackfill}
+  `,
+  // 5: tam re-runs a checkpoint's verification commands and keeps each run's results
+  `
+  CREATE TABLE verifications (
+    id            INTEGER PRIMARY KEY,
+    checkpoint_id INTEGER NOT NULL REFERENCES checkpoints(id) ON DELETE CASCADE,
+    task_id       INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    verdict       TEXT NOT NULL CHECK (verdict IN ('verified', 'contradicted')),
+    results       TEXT NOT NULL,
+    git_commit    TEXT,
+    git_dirty     INTEGER,
+    ran_at        TEXT NOT NULL DEFAULT ${now}
+  );
+  CREATE INDEX verifications_checkpoint ON verifications(checkpoint_id);
+  CREATE INDEX verifications_task ON verifications(task_id, ran_at);
+  `,
+  // 6: when the user last looked at each task, for "since you last looked"
+  `
+  CREATE TABLE task_views (
+    task_id   INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+    viewed_at TEXT NOT NULL
+  );
+  INSERT INTO task_views (task_id, viewed_at) SELECT id, ${now} FROM tasks;
+  `,
+  // 7: task chains: a task that starts by itself once the tasks it waits for finish
+  `
+  CREATE TABLE task_deps (
+    task_id       INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    after_task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    fired_at      TEXT,
+    -- delegated subtasks: create the worktree at start, from the finished sibling's commit
+    worktree      INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (task_id, after_task_id),
+    CHECK (task_id != after_task_id)
+  );
+  CREATE INDEX task_deps_after ON task_deps(after_task_id);
+  `,
+  // 8: which coding agent runs a task (and ran each session): claude, codex, gemini
+  `
+  ALTER TABLE tasks ADD COLUMN agent TEXT NOT NULL DEFAULT 'claude';
+  ALTER TABLE sessions ADD COLUMN agent TEXT NOT NULL DEFAULT 'claude';
+  `,
+  // 9: per-repo settings (e.g. where to send phone notifications)
+  `
+  CREATE TABLE settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+  `,
+  // 10: links from tasks to tracker items (the GitHub issue a task came from, its PR)
+  `
+  CREATE TABLE task_links (
+    task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    kind    TEXT NOT NULL CHECK (kind IN ('issue', 'pr')),
+    url     TEXT NOT NULL,
+    PRIMARY KEY (task_id, kind),
+    UNIQUE (kind, url)
+  );
+  `,
 ];

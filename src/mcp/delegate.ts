@@ -22,6 +22,12 @@ export const delegateTaskTool = defineTool({
       .describe("What to do, constraints, and what 'done' means"),
     relevantFiles: z.array(z.string()).optional().describe("Paths the child should look at"),
     baseRef: z.string().optional().describe("Git ref to start from (default: your HEAD)"),
+    after: z
+      .array(z.number().int().positive())
+      .optional()
+      .describe(
+        "Ids of earlier subtasks to wait for: this one starts by itself once they all hand back completed results, branching from the newest one's commit",
+      ),
   },
   run: (ctx, args) => {
     const parentCwd = getSession(ctx.db, ctx.sessionId).cwd;

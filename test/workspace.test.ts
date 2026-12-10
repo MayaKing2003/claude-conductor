@@ -51,7 +51,7 @@ describe("tam ui", () => {
     runTam(repo.dir, ["ui", "--no-attach"], env);
     expect(mainRoles()).toEqual(["home", "sidebar"]);
     const sidebar = panes().find(([, r]) => r === "sidebar")?.[2] as string;
-    expect(tmux("display", "-p", "-t", sidebar, "#{pane_width}")).toBe("34");
+    expect(tmux("display", "-p", "-t", sidebar, "#{pane_width}")).toBe("38");
   });
 
   it("adopts a workspace created by `tam start` and keeps agents hidden", () => {
@@ -113,7 +113,7 @@ describe("tam switch", () => {
   it("requires a live session unless --start", () => {
     const r = tamJson(repo.dir, ["switch", "3"]);
     expect(r.code).toBe(1);
-    expect(r.data.error).toMatchObject({ code: "NOT_FOUND", hint: "start one with `tam start 3`" });
+    expect(r.data.error).toMatchObject({ code: "NOT_FOUND", hint: "open it with `tam open 3`" });
     const ok = runTam(repo.dir, ["--json", "switch", "3", "--start"], env);
     expect(ok.code).toBe(0);
     expect(inView()[2]).toBe(sessionPane(3));

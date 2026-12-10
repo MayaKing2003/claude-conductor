@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { TAM_BIN } from "./launch";
 import { ensureSession, hasSession, setPaneRole, shQuote, tmux, workspaceName } from "./tmux";
 
-export const SIDEBAR_WIDTH = 34;
+export const SIDEBAR_WIDTH = 38;
 export const MAIN_WINDOW = "main";
 
 export interface PaneInfo {
@@ -56,7 +56,7 @@ function sidebarCommand(): string {
 export function ensureWorkspace(root: string, opts: { sidebar?: boolean } = {}): string {
   const name = workspaceName(root);
   ensureSession(name, root, MAIN_WINDOW);
-  // A session created by `tam start` has a plain "main" window; adopt its pane as home.
+  // A session created by `tam open --background` has a plain "main" window; adopt its pane as home.
   let panes = mainPanes(name);
   if (panes.length === 0) {
     tmux("new-window", "-d", "-t", `=${name}:`, "-n", MAIN_WINDOW, "-c", root);
@@ -107,7 +107,57 @@ export function ensureWorkspace(root: string, opts: { sidebar?: boolean } = {}):
     setPaneRole(id, "home");
   }
   if (sidebar) tmux("resize-pane", "-t", sidebar.id, "-x", String(SIDEBAR_WIDTH));
+  installKeyBindings(name);
   return name;
+}
+
+/** The key that jumps from any pane in a workspace back to the sidebar. */
+export const BACK_KEY = "C-q";
+
+/**
+ * Ctrl+Q returns to the sidebar from an agent pane, so you can always get out of an agent
+ * screen that ignores Esc. tmux key tables are server-wide, so the binding only acts in
+ * tam workspaces (marked by the @tam_workspace session option) and passes the key through
+ * everywhere else. A Ctrl+Q binding of your own is left alone; TAM_KEYS=0 skips this.
+ */
+export function installKeyBindings(name: string): void {
+  try {
+    tmux("set-option", "-t", `=${name}:`, "@tam_workspace", "1");
+    if (process.env.TAM_KEYS === "0") return;
+    // already ours, or a binding of your own: either way, leave it
+    let root = "";
+    try {
+      root = tmux("list-keys", "-T", "root");
+    } catch {
+      // no root table yet
+    }
+    if (/\sC-q\s/.test(root)) return;
+    tmux(
+      "bind-key",
+      "-n",
+      BACK_KEY,
+      "if-shell",
+      "-F",
+      "#{@tam_workspace}",
+      `select-window -t :${MAIN_WINDOW} ; select-pane -t :${MAIN_WINDOW}.{left}`,
+      `send-keys ${BACK_KEY}`,
+    );
+  } catch {
+    // an old tmux without these features: the prefix keys still work
+  }
+}
+
+/** Move keyboard focus to the pane on the right of "main" (the agent in view). */
+export function focusPaneInView(name: string): boolean {
+  const pane = paneInView(name);
+  if (!pane) return false;
+  tmux("select-pane", "-t", pane.id);
+  return true;
+}
+
+/** Detach the terminal from the workspace (it keeps running; `tam` reattaches). */
+export function detachWorkspace(name: string): void {
+  tmux("detach-client", "-s", `=${name}`);
 }
 
 /** The pane currently in view on the right of "main". */

@@ -1,10 +1,12 @@
 // The task context and the concise brief a new session starts from.
+import { type Dependency, dependenciesOf } from "./chains";
 import { getLatestCheckpoint } from "./checkpoints";
 import type { Db } from "./db";
 import { listHandoffs } from "./handoffs";
 import { getActiveSession } from "./sessions";
 import { findTask, getGoal, getTask, listTasks } from "./tasks";
 import type { Checkpoint, Goal, Handoff, SessionStatus, Task } from "./types";
+import { latestVerification, type Verification, verificationBrief } from "./verify";
 
 export interface ChildSummary {
   id: number;
@@ -19,6 +21,10 @@ export interface TaskContext {
   parent: Pick<Task, "id" | "title"> | null;
   children: ChildSummary[];
   latestCheckpoint: Checkpoint | null;
+  /** tam's latest re-run of that checkpoint's verification commands, if any. */
+  latestVerification: Verification | null;
+  /** Tasks this one waited for (a chain), with their results. */
+  after: Dependency[];
   /** Child results not yet delivered to this task. Reading them does not deliver them. */
   pendingHandoffs: Handoff[];
   worktree: { path: string; branch: string | null; baseRef: string | null } | null;
@@ -28,6 +34,7 @@ export interface TaskContext {
 export function getTaskContext(db: Db, taskId: number): TaskContext {
   const task = getTask(db, taskId);
   const parentTask = task.parentTaskId === null ? undefined : findTask(db, task.parentTaskId);
+  const cp = getLatestCheckpoint(db, task.id) ?? null;
   const ctx: Omit<TaskContext, "brief"> = {
     task,
     goal: getGoal(db, task.goalId),
@@ -41,7 +48,9 @@ export function getTaskContext(db: Db, taskId: number): TaskContext {
       lifecycle: c.lifecycle,
       status: getActiveSession(db, c.id)?.status ?? null,
     })),
-    latestCheckpoint: getLatestCheckpoint(db, task.id) ?? null,
+    latestCheckpoint: cp,
+    latestVerification: cp ? (latestVerification(db, cp.id) ?? null) : null,
+    after: dependenciesOf(db, task.id),
     pendingHandoffs: listHandoffs(db, task.id, { unreadOnly: true }),
     worktree: task.worktreePath
       ? { path: task.worktreePath, branch: task.branch, baseRef: task.baseRef }
@@ -89,6 +98,7 @@ export function formatHandoff(h: Handoff, childTitle?: string): string {
 
 export function buildBrief(ctx: Omit<TaskContext, "brief">): string {
   const { task, goal, parent, children, latestCheckpoint, pendingHandoffs, worktree } = ctx;
+  const { latestVerification: verification, after } = ctx;
   const lines = [`# tam task #${task.id}: ${task.title}`, `Goal: ${goal.title}`];
   if (parent) {
     lines.push(
@@ -106,8 +116,20 @@ export function buildBrief(ctx: Omit<TaskContext, "brief">): string {
     lines.push(`Worktree: ${worktree.path}${extra ? ` (${extra})` : ""}`);
   }
   if (task.instructions.trim()) lines.push("", "## Instructions", task.instructions.trim());
+  if (after.length) {
+    lines.push(
+      "",
+      "## Started after",
+      ...after.map((d) =>
+        d.handoff
+          ? formatHandoff(d.handoff, d.task.title).replace("- Child ", "- ")
+          : `- #${d.task.id} "${d.task.title}" — ${d.done ? "done" : "not finished yet"}`,
+      ),
+    );
+  }
   lines.push("");
   if (latestCheckpoint) lines.push(...formatCheckpoint(latestCheckpoint));
+  if (verification) lines.push("", ...verificationBrief(verification));
   else lines.push("No checkpoint yet: this task is starting fresh.");
   if (pendingHandoffs.length) {
     const titles = new Map(children.map((c) => [c.id, c.title]));
@@ -122,7 +144,7 @@ export function buildBrief(ctx: Omit<TaskContext, "brief">): string {
     lines.push(
       "",
       "## Child tasks",
-      ...active.map((c) => `- #${c.id} ${c.title} [${c.status ?? "no session"}]`),
+      ...active.map((c) => `- #${c.id} ${c.title} [${c.status ?? "no agent"}]`),
     );
   }
   return lines.join("\n");

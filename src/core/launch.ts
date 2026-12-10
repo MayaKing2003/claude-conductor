@@ -9,12 +9,14 @@
 // The agent's environment carries TAM_TASK_ID / TAM_SESSION_ID / TAM_DB, which hooks and
 // the MCP server (child processes of the agent) inherit.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { AGENT_COMMAND, otherAgentLaunch } from "./agents";
+import { getTaskContext } from "./brief";
 import type { Db } from "./db";
 import { TamError } from "./errors";
-import { endSession, setSessionPane, startSession } from "./sessions";
+import { endSession, recordSessionStatus, setSessionPane, startSession } from "./sessions";
 import { getTask } from "./tasks";
 import { ensureSession, newHiddenPane, setPaneRole, shQuote, workspaceName } from "./tmux";
 import type { Session, Task } from "./types";
@@ -48,6 +50,41 @@ export function mainRepoRoot(cwd: string): string {
   } catch {
     throw new TamError("NOT_A_REPO", `not inside a git repository: ${cwd}`);
   }
+}
+
+/** Where a launch's hook settings and MCP config live: `<db dir>/launch/<session id>`. */
+export function launchConfigDir(dbPath: string, sessionId: string): string {
+  return join(dirname(dbPath), "launch", sessionId);
+}
+
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Delete a session's launch config (it's only needed while the agent runs). */
+export function removeLaunchConfig(dbPath: string, sessionId: string): void {
+  if (!SESSION_ID.test(sessionId)) return; // never build a path from anything else
+  rmSync(launchConfigDir(dbPath, sessionId), { recursive: true, force: true });
+}
+
+/**
+ * Delete launch configs whose session has ended or no longer exists. Returns how many.
+ * Live sessions keep theirs: Claude Code reads them on resume and /clear.
+ */
+export function pruneLaunchConfigs(db: Db, dbPath: string): number {
+  const dir = join(dirname(dbPath), "launch");
+  if (!existsSync(dir)) return 0;
+  const live = new Set(
+    (db.prepare("SELECT id FROM sessions WHERE status <> 'stopped'").all() as { id: string }[]).map(
+      (r) => r.id,
+    ),
+  );
+  let removed = 0;
+  for (const name of readdirSync(dir)) {
+    if (SESSION_ID.test(name) && !live.has(name)) {
+      removeLaunchConfig(dbPath, name);
+      removed++;
+    }
+  }
+  return removed;
 }
 
 export function hookSettings(): object {
@@ -99,10 +136,12 @@ export interface LaunchResult {
 export function launchSession(db: Db, taskId: number, opts: LaunchOptions): LaunchResult {
   const task = getTask(db, taskId);
   const cwd = task.worktreePath ?? opts.root;
+  const isClaude = task.agent === "claude";
   const session = startSession(db, {
     taskId,
     cwd,
-    claudeSessionId: opts.resumeClaudeSessionId,
+    agent: task.agent,
+    claudeSessionId: isClaude ? opts.resumeClaudeSessionId : undefined,
   });
 
   try {
@@ -111,15 +150,25 @@ export function launchSession(db: Db, taskId: number, opts: LaunchOptions): Laun
       TAM_TASK_ID: String(task.id),
       TAM_SESSION_ID: session.id,
     };
-    const configDir = join(dirname(opts.dbPath), "launch", session.id);
+    const configDir = launchConfigDir(opts.dbPath, session.id);
     mkdirSync(configDir, { recursive: true });
     const settingsPath = join(configDir, "settings.json");
     const mcpPath = join(configDir, "mcp.json");
     writeFileSync(settingsPath, JSON.stringify(hookSettings(), null, 2));
     writeFileSync(mcpPath, JSON.stringify(mcpConfig(env), null, 2));
 
-    const agent = opts.agentCommand ?? process.env.TAM_AGENT_CMD ?? "claude";
-    const agentArgs = [
+    const agent = opts.agentCommand ?? process.env.TAM_AGENT_CMD ?? AGENT_COMMAND[task.agent];
+    const other =
+      task.agent === "claude"
+        ? undefined
+        : otherAgentLaunch(task.agent, {
+            task,
+            brief: getTaskContext(db, task.id).brief,
+            initialPrompt: opts.initialPrompt,
+            env,
+            mcp: { command: process.execPath, args: [TAM_BIN, "mcp"] },
+          });
+    const claudeArgs = [
       opts.resumeClaudeSessionId ? "--resume" : "--session-id",
       session.claudeSessionId,
       "--settings",
@@ -134,6 +183,7 @@ export function launchSession(db: Db, taskId: number, opts: LaunchOptions): Laun
       `tam #${task.id} ${task.title}`,
       ...(opts.initialPrompt ? ["--", opts.initialPrompt] : []),
     ];
+    const agentArgs = other ? other.args : claudeArgs;
     // After the agent exits (however it exits), record it so the sidebar never shows a
     // dead session as live. SessionEnd usually got there first; this is then a no-op.
     const command = [
@@ -152,7 +202,10 @@ export function launchSession(db: Db, taskId: number, opts: LaunchOptions): Laun
     });
     setPaneRole(paneId, "agent", session.id);
     setSessionPane(db, session.id, paneId);
-    return { session: { ...session, tmuxPane: paneId }, tmuxSession, paneId, configDir };
+    // without hooks nothing reports status; it's working from the first message on
+    const status = other && !other.hooks ? "working" : session.status;
+    if (status !== session.status) recordSessionStatus(db, session.id, status);
+    return { session: { ...session, tmuxPane: paneId, status }, tmuxSession, paneId, configDir };
   } catch (err) {
     endSession(db, session.id, `launch failed: ${err instanceof Error ? err.message : err}`);
     throw err;

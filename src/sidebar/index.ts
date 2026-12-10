@@ -3,20 +3,32 @@ import { basename } from "node:path";
 import { render } from "ink";
 import { createElement } from "react";
 import {
+  catchUp,
+  createTask,
+  detachWorkspace,
   ensureWorkspace,
+  focusPaneInView,
+  getTaskHistory,
+  historyEntries,
   mainRepoRoot,
+  markViewed,
   openDb,
   openTask,
   paneInView,
+  pruneLaunchConfigs,
   reconcileSessions,
   resolveDbPath,
+  startReadyTasks,
+  stopTask,
   workspaceName,
 } from "../core";
-import { App } from "./App";
-import { loadRows } from "./model";
+import { App, type CreateInput } from "./App";
+import { createRowCache, type RowFilter } from "./model";
 
 /** How often to check tmux (dead panes, layout) — less often than the DB poll. */
 const TMUX_CHECK_MS = 2000;
+/** Reload at least this often so durations ("idle for 4m") stay current. */
+const DURATION_TICK_MS = 15_000;
 
 export async function runSidebar(): Promise<void> {
   const root = mainRepoRoot(process.cwd());
@@ -24,39 +36,88 @@ export async function runSidebar(): Promise<void> {
   const db = openDb(dbPath);
   const name = workspaceName(root);
 
+  const rows = createRowCache(db, DURATION_TICK_MS);
+  try {
+    pruneLaunchConfigs(db, dbPath); // configs left by agents that ended while tam wasn't looking
+  } catch {
+    // best effort
+  }
   let lastTmuxCheck = 0;
-  const load = () => {
-    if (Date.now() - lastTmuxCheck > TMUX_CHECK_MS) {
-      lastTmuxCheck = Date.now();
-      try {
-        reconcileSessions(db);
-        ensureWorkspace(root);
-      } catch {
-        // tmux hiccup; try again next time
-      }
-    }
-    return loadRows(db);
-  };
-  const inView = () => {
+  let viewing: string | undefined;
+  const checkTmux = () => {
+    lastTmuxCheck = Date.now();
     try {
-      return paneInView(name)?.sessionId || undefined;
+      if (reconcileSessions(db).length) rows.invalidate();
+      // chains whose wait ended while no hook or command was around to start them
+      if (startReadyTasks(db, { root, dbPath }).length) rows.invalidate();
+      ensureWorkspace(root);
+      viewing = paneInView(name)?.sessionId || undefined;
     } catch {
-      return undefined;
+      // tmux hiccup; try again next time
     }
   };
+  const load = (filter: RowFilter) => {
+    if (Date.now() - lastTmuxCheck > TMUX_CHECK_MS) checkTmux();
+    const loaded = rows.load(filter);
+    // You're watching this agent, so whatever it just did isn't news to you.
+    const watched = viewing
+      ? loaded.find((r) => r.kind === "task" && r.sessionId === viewing && r.unseen > 0)
+      : undefined;
+    if (watched?.kind !== "task") return loaded;
+    markViewed(db, watched.task.id);
+    rows.invalidate();
+    return rows.load(filter);
+  };
+  const inView = () => viewing;
   const open = (taskId: number) => {
+    rows.invalidate();
     openTask(db, taskId, { root, dbPath, start: "resume" });
+    markViewed(db, taskId);
+    checkTmux(); // the pane in view just changed
   };
 
-  const props = { title: `tam · ${basename(root)}`, load, inView, open };
+  const history = (taskId: number) => historyEntries(getTaskHistory(db, taskId));
+  const catchUpFor = (taskId: number) => catchUp(db, taskId).entries;
+
+  const create = (input: CreateInput) => {
+    const task = createTask(db, input);
+    rows.invalidate();
+    return task.id;
+  };
+  // BEL makes tmux flag the window (and many terminals notify). TAM_BELL=0 turns it off.
+  const bell = process.env.TAM_BELL === "0" ? undefined : () => process.stdout.write("\x07");
+
+  const props = {
+    title: `tam · ${basename(root)}`,
+    load,
+    inView,
+    open,
+    history,
+    catchUp: catchUpFor,
+    create,
+    bell,
+    focusAgent: () => focusPaneInView(name),
+    stop: (taskId: number) => {
+      rows.invalidate();
+      stopTask(db, taskId);
+      checkTmux(); // the right pane may need replacing
+    },
+    detach: () => detachWorkspace(name),
+  };
   let epoch = 0;
-  const app = render(createElement(App, { ...props, epoch }));
+  // One row short of the pane: a frame as tall as the terminal makes Ink clear the screen
+  // on every repaint (flicker).
+  const height = () => Math.max(10, (process.stdout.rows || 24) - 1);
+  // ctrl+c detaches (like q) instead of killing the sidebar
+  const app = render(createElement(App, { ...props, epoch, height: height() }), {
+    exitOnCtrlC: false,
+  });
   // When tmux resizes the pane (layout changes, window resize), Ink can leave stale
   // frames behind; wipe the screen and repaint from scratch.
   process.stdout.on("resize", () => {
     app.clear();
     process.stdout.write("\x1b[2J\x1b[3J\x1b[H");
-    app.rerender(createElement(App, { ...props, epoch: ++epoch })); // new prop: forces a paint
+    app.rerender(createElement(App, { ...props, epoch: ++epoch, height: height() })); // new prop: forces a paint
   });
   await app.waitUntilExit();
   db.close();
