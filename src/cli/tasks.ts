@@ -11,11 +11,14 @@ import {
   dependenciesOf,
   type Goal,
   getActiveSession,
+  getLatestCheckpoint,
   getTask,
   importIssues,
   type LandingPreview,
   landTask,
   listGoals,
+  listHandoffs,
+  listHandoffsFrom,
   listTasks,
   mainRepoRoot,
   openPr,
@@ -28,6 +31,7 @@ import {
   type Session,
   setTaskAgent,
   setTaskLifecycle,
+  shortTime,
   startReadyTasksFrom,
   statusBadge,
   stopTask,
@@ -82,15 +86,29 @@ function resolveGoalId(db: Db, goal: number | undefined): number {
 
 export interface TaskView extends Task {
   session: Pick<Session, "id" | "status" | "tmuxPane"> | null;
+  /** A subtask whose agent finished and handed back a completed result: `tam land` it. */
+  readyToLand: boolean;
 }
 
 function withSession(db: Db, task: Task): TaskView {
   const s = getActiveSession(db, task.id);
-  return { ...task, session: s ? { id: s.id, status: s.status, tmuxPane: s.tmuxPane } : null };
+  const readyToLand =
+    !s &&
+    task.lifecycle === "open" &&
+    task.parentTaskId !== null &&
+    task.branch !== null &&
+    listHandoffsFrom(db, task.id).at(-1)?.outcome === "completed";
+  return {
+    ...task,
+    session: s ? { id: s.id, status: s.status, tmuxPane: s.tmuxPane } : null,
+    readyToLand,
+  };
 }
 
 const taskLine = (t: TaskView, lead = "") => {
-  const b = statusBadge(t.session?.status ?? null, t.lifecycle);
+  const b = t.readyToLand
+    ? { text: "⇡ ready to land", color: "green" as const }
+    : statusBadge(t.session?.status ?? null, t.lifecycle);
   const title = t.lifecycle === "open" ? t.title : dim(t.title);
   return `${dim(lead)}${dim(`#${t.id}`)}  ${title}  ${colorFor[b.color](b.text)}`;
 };
@@ -240,17 +258,44 @@ export function registerTaskCommands(program: Command): void {
   const showTask = (cmd: Command) =>
     cmd.action(
       action(
-        ({ db }, id: string) => withSession(db, getTask(db, parseId(id))),
-        (t) =>
-          [
+        ({ db }, id: string) => {
+          const t = withSession(db, getTask(db, parseId(id)));
+          const checkpoint = getLatestCheckpoint(db, t.id) ?? null;
+          const results = listHandoffs(db, t.id, { unreadOnly: true });
+          return { ...t, checkpoint, waitingResults: results };
+        },
+        (t) => {
+          const cp = t.checkpoint;
+          const list = (label: string, items: string[]) =>
+            items.length ? `    ${dim(label)} ${items.join("; ")}` : "";
+          return [
             taskLine(t),
             `  ${dim("goal")} ${t.goalId}${t.parentTaskId ? `  ${dim("parent")} #${t.parentTaskId}` : ""}`,
             t.instructions ? `  ${dim("instructions")} ${t.instructions}` : "",
-            t.branch ? `  ${dim("branch")} ${t.branch}  ${dim("worktree")} ${t.worktreePath}` : "",
+            t.branch
+              ? `  ${dim("branch")} ${t.branch}  ${dim("worktree")} ${t.worktreePath ?? "removed"}`
+              : "",
             t.agent !== "claude" ? `  ${dim("agent")} ${t.agent}` : "",
+            cp
+              ? `  ${dim(cp.kind === "manual" ? "checkpoint" : "auto snapshot")} ${dim(shortTime(cp.createdAt))}`
+              : `  ${dim("no checkpoint yet")}`,
+            cp ? list("done", cp.completed) : "",
+            cp ? list("decided", cp.decisions) : "",
+            cp
+              ? list(
+                  "checked",
+                  cp.verification.map((v) => `${v.command} ${v.result}`),
+                )
+              : "",
+            cp ? list("blocked", cp.blockers) : "",
+            cp ? list("next", cp.nextSteps) : "",
+            ...t.waitingResults.map(
+              (h) => `  ${dim("↩ result from")} #${h.childTaskId} (${h.outcome}): ${h.summary}`,
+            ),
           ]
             .filter(Boolean)
-            .join("\n"),
+            .join("\n");
+        },
       ),
     );
   showTask(program.command("show <task>").helpGroup(EVERYDAY).description("Show one task"));
