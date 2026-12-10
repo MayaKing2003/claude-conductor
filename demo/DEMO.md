@@ -51,8 +51,8 @@ Talking points between steps:
 
 ## Recording
 
-Steps 1–7 are recorded already: `demo/media/halfway.mp4` and `halfway.gif` (about 2½
-minutes) and screenshots `demo/media/01-…png` to `11-…png`. To re-record after a UI change:
+Steps 1–7 are recorded already: `demo/media/halfway.mp4` and `halfway.gif` (about 40
+seconds) and screenshots `demo/media/01-…png` to `11-…png`. To re-record after a UI change:
 
 ```bash
 brew install vhs               # once
