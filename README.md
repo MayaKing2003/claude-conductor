@@ -1,46 +1,112 @@
 # Baton: agents come and go, the task keeps the thread
 
-Most agent managers track *sessions*: you get a pane per agent, and when it exits, what it
-knew goes with it. Baton tracks *tasks*. Every task keeps a record that outlives any one
-session, and every new agent picks up from it.
+Baton organizes your coding-agent sessions (Claude Code first; Codex and Gemini too)
+around **tasks** instead of terminal panes. Every task keeps a record that outlives any one
+session: what's done, what was decided, what's next. A tmux sidebar shows every task's live
+status, any new agent picks up from the record, and agents can hand subtasks to child
+agents in their own git worktrees. It runs on your machine only: no server, no API key,
+no global install of hooks.
 
-- **The task remembers.** Agents save structured checkpoints (done, decisions,
-  verification, blockers, next steps, plus git state). Any new session starts from that
-  brief, so you never re-explain. `baton history` shows every session, live or ended, and
-  every subtask; `baton recap` turns the whole record into Markdown for a PR or standup.
-- **The record keeps up with the code.** When commits pile up past the last checkpoint,
-  the agent is nudged to save one; if a session ends with unsaved work, Baton snapshots it
-  automatically. `baton why src/auth.ts` searches every task's decisions, blockers and
-  notes, so months later you can still find out why the code is the way it is.
-- **Claims get checked.** `baton verify` re-runs the test commands an agent says it ran
-  and records what really happened. If "tests pass" turns out false, the sidebar shows
-  ✗ and the next agent's brief says not to trust that checkpoint.
-- **Agents delegate, results come back on their own.** An agent can hand a subtask to a
-  child agent in its own branch and worktree; the child's result arrives in the parent's
-  next prompt, with nothing copied by hand.
-- **Chains run themselves.** `baton new "Docs" --after 5` (or `delegate_task` with
-  `after`) makes a task wait; when #5 finishes (a completed handoff, or `baton done`), its
-  agent starts by itself with #5's result in its brief. A chained subtask branches from
-  the finished sibling's commit, so it builds on that work.
-- **Finished subtasks land in one step.** `baton land 4` previews merging the subtask's
-  branch into its parent (commits, files, conflicts, its result and checks);
-  `baton land 4 --merge` merges it and marks it done. The sidebar marks subtasks ⇡ ready
-  to land.
-- **Switch the agent, keep the thread.** `baton open 4 --agent codex` (or `gemini`) runs
-  the task with another coding agent from its saved brief. Codex also gets the baton MCP
-  tools. Neither has Claude Code's hooks, so their status shows as working and "needs
-  you" isn't detected; when they exit, Baton snapshots their commits into the record.
-- **Issues in, recaps out.** `baton import gh` turns open GitHub issues into tasks (once
-  each). `baton recap 3 --post` comments the recap on the issue, and `baton pr 4` pushes a
-  subtask's branch and opens a PR whose body is its recap. It all goes through your
-  signed-in `gh`, so Baton stores no tokens.
-- **Coming back takes one glance.** Baton remembers when you last looked at each task;
-  `baton open` and the sidebar show what happened since (checkpoints, results from
-  subtasks, ended sessions), and `baton inbox` puts everything waiting on you in order.
-  With more than 5 agents running (`TAM_AGENT_LIMIT`), `baton open` suggests reviewing first.
-- **One glance tells you who needs you.** A tmux sidebar lists every task with its live
-  status (working, idle, **needs you** on a permission prompt) and what it will do next.
-  Enter brings that agent into view.
+## Setup (from nothing)
+
+You need four things: Node 22 or newer, git, tmux, and Claude Code.
+
+**macOS** (with [Homebrew](https://brew.sh)):
+
+```bash
+brew install node git tmux
+```
+
+**Linux** (Debian/Ubuntu):
+
+```bash
+sudo apt install git tmux build-essential
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash   # then open a new terminal
+nvm install 22
+```
+
+Check: `node --version` should say v22 or higher. If your package manager's Node is older,
+install one from [nodejs.org](https://nodejs.org) or with nvm.
+
+**Claude Code**, then sign in once:
+
+```bash
+npm install -g @anthropic-ai/claude-code
+claude          # follow the login prompt, then /exit
+```
+
+**Baton**, straight from GitHub:
+
+```bash
+npm install -g github:MayaKing2003/claude-conductor
+baton --version
+```
+
+If `baton` isn't found, npm's global folder isn't on your PATH: add the folder printed
+by `npm prefix -g` followed by `/bin`. If the install fails building `better-sqlite3`,
+install a C compiler (`xcode-select --install` on macOS, `build-essential` on Linux) and
+try again.
+
+**Try it without touching your own code:**
+
+```bash
+baton demo                                   # sample projects in ~/baton-demo
+cd ~/baton-demo/2-halfway && baton           # every state at once; q to leave
+```
+
+To work on Baton itself: `git clone https://github.com/MayaKing2003/claude-conductor`,
+then `npm install && npm link` inside it (`npm run check` runs lint, types and tests).
+
+## Basic use
+
+```bash
+cd ~/your-project                           # any git repo
+baton plan "Add a dark mode toggle"         # a task, and an agent planning it
+baton                                       # the workspace: sidebar left, agent right
+```
+
+In the sidebar: `⏎` opens the selected task's agent, `ctrl+q` comes back, `n` jumps to
+whatever needs you (a red **needs you** means an agent is waiting on a permission
+prompt), `c` creates a task, `?` lists every key, `q` leaves (agents keep running).
+Close an agent whenever you like: `⏎` on its task later starts a new one that continues
+from the task's record.
+
+## The main workflow: plan → write → test → deploy
+
+Baton ships four skills that every agent it starts can run:
+
+| Skill | What it does |
+|---|---|
+| `plan` | Reads the code and writes a plan to `plans/`: the steps, the files, how to test it, and the questions only you can answer |
+| `write` | Implements the plan in small commits, following the repo's style guide; big plans can be split across subtasks |
+| `test` | Brings the tests up to date, runs them, checks the logic and the usual error sources, finds root causes, fixes, and reports each issue's status |
+| `deploy` | A fixed list of commands: review the diff, commit, rebase, push, open a PR, get CI green, merge only when you say yes, release if asked, verify |
+
+Run them two ways:
+
+- **Step mode**, one at a time: press `s` on a task in the sidebar, run
+  `baton step <task> plan`, or type `/baton:plan` in the agent. You check each result
+  before the next.
+- **Automatic mode**, in a row: press `f`, or run `baton flow <task>`. Each step starts
+  when the last one reports done, with the earlier steps' outputs passed along. A
+  blocked step stops the chain and pings you; typing anything to the agent pauses it, so
+  you can switch to step mode at any point (`baton flow resume <task>` continues).
+
+## What else it does
+
+- **The task remembers.** Agents save checkpoints: your requests (latest last), what's in
+  progress, done, decisions, what failed, files, and next steps. Any new session starts
+  from that; `baton history` shows every session and subtask, `baton recap` writes it up.
+- **Sessions roll over before the context fills.** At 75% of Claude's context, the agent
+  updates the task's summary and a fresh session continues from it in the same spot.
+- **Subtasks in their own worktrees.** An agent can delegate to a child agent; the result
+  arrives in the parent's next prompt. Subtasks take turns on the same function of a file,
+  the parent pauses its own writing while they work, and finished work lands by itself.
+- **Claims get checked.** `baton verify` re-runs the tests an agent says passed; a false
+  claim shows ✗ in the sidebar and in the next agent's brief.
+- **Chains, inbox, search.** `baton new "Docs" --after 5` starts a task when #5 finishes;
+  `baton inbox` lists what's waiting on you; `baton why src/auth.ts` finds why the code is
+  the way it is.
 
 ## How Baton is different
 
@@ -57,27 +123,31 @@ No background server and no API key: state lives in SQLite inside the repo's git
 directory, and only Claude Code talks to the model. The earlier web-dashboard prototype
 is kept at tag `v0-web-dashboard`. Backlog: https://github.com/users/MayaKing2003/projects/1
 
-## Quick start
+## Make it yours
 
-Requires Node 22+, git, tmux, and Claude Code.
+Press `,` in the sidebar (or click ⚙ top right) for the settings panel: switches, every
+command, and the files below.
 
-```bash
-npm install -g github:MayaKing2003/claude-conductor   # installs the `baton` command
-# or, to hack on it: git clone … && cd claude-conductor && npm install && npm link
+| To change | Edit or run |
+|---|---|
+| Bug log, history, rollover threshold | the settings panel, or `baton toggle bugs`, `baton toggle history`, `baton toggle rollover --at 60` |
+| How a skill works | `baton skills edit plan` (your copy in `~/.config/baton/skills/`; `baton skills restore plan` undoes it) |
+| Add your own skill | `baton skills new review`; run it with `baton step <task> review` or put it in a flow |
+| Which skills run in a row | `"flows"` in `~/.config/baton/config.json`, e.g. `"quick": ["write", "test"]`; run with `baton flow <task> quick` |
+| How agents write code here | `baton style init` (creates `.baton/style.md`; commit it), `baton style add "<rule>"`, `baton style learn <task>` |
+| How this repo deploys | write the steps in `.baton/deploy.md`; the deploy skill follows them instead of the GitHub default |
+| What every agent reads first | `CLAUDE.md` in your repo |
+| Use another coding agent | `baton open <task> --agent codex` (or `gemini`) |
+| Phone pings when an agent needs you | `baton notify https://ntfy.sh/<your-topic>` |
+| Work from GitHub issues | `baton import gh`, then `baton recap <task> --post` or `baton pr <task>` |
 
-baton demo                              # optional: three sample projects to try it on
+Environment switches: `TAM_BELL=0` (no terminal bell), `TAM_MOUSE=0` (no tmux mouse
+mode), `TAM_KEYS=0` (no `ctrl+q` binding), `TAM_AGENT_LIMIT` (agents before Baton
+suggests reviewing first, default 5).
 
-cd ~/your-project                     # any git repo
-baton goal new "Ship OAuth login"
-baton new "Login page" -i "Build the login form and wire it to /auth/start."
-baton                                   # opens the workspace: sidebar + agent panes
-                                      # sidebar: ⏎ open · n next needing you · / find · c new · ? all keys
-```
+## Reference
 
-See [demo/DEMO.md](demo/DEMO.md) for a guided walkthrough (`demo/setup-demo.sh`
-creates a sandbox repo).
-
-## Commands
+### Commands
 
 **Everyday**
 
@@ -151,10 +221,10 @@ else; if you already bind it, Baton leaves yours alone (`TAM_KEYS=0` skips it).
 Statuses: **needs you** (waiting on a permission prompt) · working · idle · starting ·
 no agent · ended.
 
-Demoing Baton? `baton demo` builds a sample project at three save points in `~/baton-demo`
-(`1-just-started`, `2-halfway`, `3-finished`) in a few seconds, history and all, so you can
-show every state without waiting on agents. The halfway project's live agents are scripted
-replays; ⏎ on any task without an agent starts a real one. Run it again to reset.
+Demoing Baton? `baton demo` builds a sample project at its save points in `~/baton-demo`
+in a few seconds, history and all, so you can show every state without waiting on agents.
+The halfway project's live agents are scripted replays; ⏎ on any task without an agent
+starts a real one. Run it again to reset. [demo/DEMO.md](demo/DEMO.md) has a script.
 
 Older names still work: `baton start`, `switch`, `resume`, `task add`, `goal add`,
 `session list`.
@@ -166,7 +236,7 @@ Tools the agent gets over MCP: `get_task_context`, `save_checkpoint`, `delegate_
 `finish_step` (a skill reports its result), and `log_bug` (the test skill saves a bigger
 bug to the bug log).
 
-### Skills, one step at a time
+#### Skills, one step at a time
 
 Baton ships four skills, `plan`, `write`, `test` and `deploy` (plus `research`), and every Claude session it
 starts can run them as `/baton:plan`, `/baton:write`, and so on. Type one yourself in the
@@ -182,7 +252,7 @@ push, open a pull request and get CI green, merge only when you say yes, optiona
 release, then verify (and revert with a new PR if it broke). If your team ships another
 way, write the steps in `.baton/deploy.md` and the skill follows those instead.
 
-### The style guide
+#### The style guide
 
 `baton style init` puts a starter guide in `.baton/style.md` (commit it, so every
 contributor's agents read the same one): documentation, naming, files and folders,
@@ -198,7 +268,7 @@ long instruction files less well; `baton style check` looks for both.
 recent commits and patterns most files share) and add the conventions it finds. Put your
 own starter in `~/.config/baton/style.md` and new repos start from it.
 
-### Subtasks and the parent never write over each other
+#### Subtasks and the parent never write over each other
 
 Each subtask works in its own git worktree, and Baton also orders the writes. A
 subtask's edit claims the part of the file it touches (a top-level function, class or
@@ -215,7 +285,7 @@ again (with no agent running, it waits for `baton land` and you get pinged). `ba
 and the sidebar show who holds which files and who is waiting. This covers Claude's
 edit tools; a file changed from the shell is caught at landing (a warning) instead.
 
-### Skills in a row (automatic mode)
+#### Skills in a row (automatic mode)
 
 `baton flow <task>` (or `f` in the sidebar) runs a flow: plan, write, test, deploy by
 default, or any list you name in `~/.config/baton/config.json` (`"flows": {"quick":
@@ -228,7 +298,7 @@ steps by hand at any point; `baton flow resume <task>` picks up at the next unfi
 step. `delegate_task` takes `flow` too, so a subtask can run its own chain and hand back
 when it ends.
 
-### Settings: bug log, history, rollover
+#### Settings: bug log, history, rollover
 
 `baton toggle <setting>` flips one; `baton toggle` shows all three.
 
@@ -252,7 +322,7 @@ when it ends.
   step. Instructions that conflict without a clear winner are marked UNRESOLVED, and the
   new session asks you about them first. `--at 60` changes the threshold.
 
-## How it works
+### How it works
 
 ```
 bin/tam.mjs     CLI entry point (runs TypeScript via tsx, no build step)
@@ -269,7 +339,7 @@ demo/           demo script, sandbox setup, automated rehearsal + captures
 tmux pane, so nothing is installed globally and hooks fire only for managed sessions.
 The DB is `<git common dir>/tam/tam.db`, shared by every worktree.
 
-## Development
+### Development
 
 ```bash
 npm run check      # Biome lint + tsc + Vitest
