@@ -1,67 +1,106 @@
 ---
 name: deploy
-description: Ships finished, tested work the way this repo ships: a pull request, a release, or a deploy command. Checks the work is ready, prepares everything, asks before anything leaves the machine, then watches CI or the deploy and reports. Use when the work is done and tested, or when Baton runs the deploy step.
-argument-hint: "[pr | release | deploy] [mode=auto]"
+description: Ships finished, tested work with exact commands in a fixed order. By default a GitHub pull request (review the diff, commit, rebase, push, PR, CI green, merge on approval, optional release, verify); a repo's own .baton/deploy.md replaces those steps. Use when the work is done and tested, or when Baton runs the deploy step.
+argument-hint: "[release] [mode=auto]"
 disable-model-invocation: true
 ---
 
-Get finished work to where it goes, safely. Pushing, publishing, deploying, and merging
-reach other people and are hard to undo: prepare everything first, then ask.
+Run these steps in order. Read each command's result before the next; if one fails, stop
+and show the error instead of retrying with different flags.
 
 Input: $ARGUMENTS
-Optional: `pr`, `release`, or `deploy` to pick the method. `mode=auto` means Baton runs
-this as the last step of a flow: prepare and stop before anything outward-facing.
+`release`: also do step 7. `mode=auto`: Baton runs this as a flow step; stop before step
+6 (merging needs the person).
 
+**This repo's own steps come first.** If `.baton/deploy.md` exists, follow it exactly
+instead of steps 1-8 (keep the rules at the end). It's where a team writes its policy;
+the steps below are the default for a GitHub repo.
+
+**A Baton subtask doesn't deploy:** it lands in its parent. Commit, call `submit_handoff`
+(outcome `completed`), and finish.
+
+`<main>` below is the default branch: `git symbolic-ref --short refs/remotes/origin/HEAD`
+without `origin/` (usually `main`). `<check>` is the repo's full check (CLAUDE.md, README,
+or package scripts; for example `npm run check`).
+
+## 1. Ready
+```sh
+git branch --show-current    # must not be <main>
+git status --porcelain       # only this task's changes
+<check>                      # must pass
 ```
-- [ ] 1 Ready checked     - [ ] 2 Method found     - [ ] 3 Prepared
-- [ ] 4 Approved          - [ ] 5 Shipped          - [ ] 6 Watched and reported
+On `<main>`: create a task branch (`git switch -c <task-id>-<slug>`). Unrelated changes in
+the tree: stop and ask. If the test step's report (`.tam/runs/<task id>/test.md`) is
+missing or says not done, stop: run `/baton:test` first.
+
+## 2. Review the diff
+```sh
+git fetch origin
+git diff origin/<main>...HEAD; git diff    # committed and uncommitted
+git diff origin/<main>...HEAD | grep -inE '(api[_-]?key|secret|token|passw(or)?d|BEGIN [A-Z ]*PRIVATE KEY)' || true
+```
+Remove secrets (and say so: a pushed secret must be rotated), debug output and leftover
+`debugger` / `.only` / commented-out code, and changes unrelated to the task.
+
+## 3. Commit
+```sh
+git add <each file by name>    # never git add -A or .
+git commit -m "<what changed, imperative, ~50 chars>" -m "<why, if not obvious>"
 ```
 
-## 1. Check it's ready
-- `git status`: everything is committed; nothing unrelated is mixed in.
-- The test step's verdict (`.tam/runs/<task id>/test.md`) says done. If there is none or
-  it says not done, stop: run `/baton:test` first.
-- Run the repo's full check once more and record the result. It must pass.
-- If this is a Baton subtask, it ships by landing in its parent, which Baton does on
-  `submit_handoff`; call `submit_handoff` (outcome `completed`) and finish here.
+## 4. Rebase and push
+```sh
+git fetch origin && git rebase origin/<main>
+<check>
+git push -u origin HEAD        # after a rebase of a pushed branch: --force-with-lease
+```
+Conflicts: resolve keeping both sides' intent, `git add` the files, `git rebase --continue`.
 
-## 2. Find how this repo ships
-Use the first that applies, and say which you found:
-1. What the input asked for.
-2. The repo's own instructions: CLAUDE.md, CONTRIBUTING, README "release" or "deploy".
-3. Signals: a release workflow or `CHANGELOG` with versions (release); `vercel.json`,
-   `netlify.toml`, `fly.toml`, a deploy script or Makefile target, or a deploy workflow
-   (deploy); a remote and `gh` available (pull request).
-4. Otherwise: a pull request to the default branch.
-Never invent a deploy target. If the method is unclear, ask.
+## 5. Pull request
+```sh
+gh pr view --json url,number 2>/dev/null || gh pr create --base <main> --title "<title>" --body "<body>"
+gh pr checks --watch
+```
+Body: **What** changed, **Why**, **How tested** (commands and results; `baton recap
+<task id>` has them). A failing check: `gh run view <run id> --log-failed`, fix, commit,
+push, watch again. Review comments: `gh pr view --comments`; fix or answer each. The same
+check failing after three fixes: stop and report it.
 
-## 3. Prepare
-- Pull request: the branch name, a title (imperative, about 50 characters), and a body
-  from `baton recap <task id>` (what changed, decisions, how it was checked). Note what a
-  reviewer should look at first.
-- Release: the next version (follow the repo's scheme), the changelog entry, and the
-  exact commands the repo uses to tag and publish.
-- Deploy: the exact command, the environment it targets, and how to check it worked
-  (health URL, smoke command), plus how to roll back.
-Show the prepared plan: every command you will run, in order.
+## 6. Merge (only with the person's approval)
+Ask: "Merge PR #<n> into <main>?" On a clear yes:
+```sh
+gh pr merge <n> --squash --delete-branch    # or --merge / --rebase if the repo uses those
+git switch <main> && git pull
+```
+`mode=auto`: don't ask or merge. Call `finish_step` with `outcome` `done`, `output` the PR
+URL, and summary "PR ready and green: merging needs your approval (run /baton:deploy)."
 
-## 4. Get approval
-Ask the person to approve the exact commands. Push, open a PR, tag, publish, deploy, or
-merge only after a clear yes, and only what they approved.
-- `mode=auto`: don't ask and don't ship. Call `finish_step` with `outcome` `done`, the
-  prepared plan as `summary`, and say: "Ready to ship: run `/baton:deploy` to go."
-- Never force-push, never push to or merge into the default branch directly, and never
-  skip hooks or checks, unless the person explicitly asks for that specific action.
+## 7. Release (only with `release`, or when the repo's docs say every merge releases)
+Show the commands and ask once before running them:
+```sh
+<bump the version in the repo's manifest>; git commit -am "Release v<x.y.z>"; git push
+git tag v<x.y.z> && git push origin v<x.y.z>
+gh release create v<x.y.z> --generate-notes
+<publish command, e.g. npm publish>
+```
 
-## 5. Ship
-Run the approved commands one at a time, reading each result before the next. If one
-fails, stop, show the error, and don't retry with different flags on your own.
+## 8. Verify
+On the merged `<main>`, run `<check>` and the repo's smoke test or health URL, if it has
+one. Broken: revert with a new PR, never a push to `<main>`:
+```sh
+git switch -c revert-<n> && git revert -m 1 <merge commit> && git push -u origin HEAD
+gh pr create --base <main> --title "Revert #<n>" --body "<what broke>"
+```
+then ask before merging it.
 
-## 6. Watch and report
-- Pull request: watch its checks (`gh pr checks --watch`); report the URL and the result.
-  If a check fails, read its log and say what failed and why.
-- Release or deploy: run the check from step 3 (health URL, smoke command) and report it.
-Print what shipped, where, and the check results. Save a checkpoint if Baton's
-`save_checkpoint` is available. If Baton's `finish_step` tool is available, call it with
-`output` set to the PR, release, or deploy URL, a `summary`, and `outcome` `done`, or
-`blocked` with what failed.
+## Finish
+Print what shipped (PR URL, merge commit, release tag) and the step 8 result. Save a
+checkpoint if Baton's `save_checkpoint` is available. If Baton's `finish_step` tool is
+available, call it with `output` the PR or release URL, a `summary`, and `outcome` `done`,
+or `blocked` with the failing step.
+
+## Rules
+- Never push to `<main>` directly, force-push anything but your own task branch (and then
+  only `--force-with-lease`), or skip hooks (`--no-verify`) unless the person asks for
+  that exact action.
+- Merging, releasing, publishing, and reverting need a clear yes each time.

@@ -168,6 +168,11 @@ are recorded, and `baton steps <task>` (or the task's card) shows what each step
 Other agents get the same skill as a plain instruction to read its SKILL.md. Change a
 skill with `baton skills edit <name>`, add your own with `baton skills new <name>`.
 
+`deploy` is a fixed list of commands for a GitHub repo: review the diff, commit, rebase,
+push, open a pull request and get CI green, merge only when you say yes, optionally
+release, then verify (and revert with a new PR if it broke). If your team ships another
+way, write the steps in `.baton/deploy.md` and the skill follows those instead.
+
 ### The style guide
 
 `baton style init` puts a starter guide in `.baton/style.md` (commit it, so every
