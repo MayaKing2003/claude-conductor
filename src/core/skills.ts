@@ -3,12 +3,14 @@
 // `config.json` next to them lists disabled skills and named flows. Claude sessions get
 // every enabled skill through one plugin folder of symlinks (`--plugin-dir`), typed as
 // `/baton:<skill>`; other agents get a one-line prompt naming the skill file.
+import { randomBytes } from "node:crypto";
 import {
   cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -44,12 +46,30 @@ const skillNamesIn = (dir: string) =>
         .map((e) => e.name)
     : [];
 
-/** `description:` from a SKILL.md's frontmatter (single-line values). */
+/**
+ * `description:` from a SKILL.md's frontmatter: a single-line value, quoted or not, or a
+ * YAML block (`>` folded, `|` literal) read from the indented lines below it.
+ */
 export function skillDescription(text: string): string {
-  const front = /^---\n([\s\S]*?)\n---/.exec(text)?.[1] ?? "";
-  const line = /^description:\s*(.*)$/m.exec(front)?.[1]?.trim() ?? "";
-  return line.replace(/^(["'])(.*)\1$/, "$2");
+  const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1]?.replace(/\r/g, "") ?? "";
+  const lines = front.split("\n");
+  const at = lines.findIndex((l) => l.startsWith("description:"));
+  if (at < 0) return "";
+  const value = lines[at]?.replace(/^description:\s*/, "").trim() ?? "";
+  if (/^[>|][+-]?$/.test(value)) {
+    const body: string[] = [];
+    for (const l of lines.slice(at + 1)) {
+      if (l.trim() && !/^\s/.test(l)) break;
+      body.push(l.trim());
+    }
+    return body.join(value.startsWith(">") ? " " : "\n").trim();
+  }
+  return value.replace(/^(["'])(.*)\1$/, "$2");
 }
+
+/** The first sentence of a description, for one-line lists. */
+export const firstSentence = (description: string): string =>
+  description.split(/(?<=\.)\s/)[0] ?? "";
 
 export function listSkills(): SkillInfo[] {
   const bundled = new Set(skillNamesIn(BUNDLED_SKILLS_DIR));
@@ -125,6 +145,9 @@ export function editSkill(name: string): SkillInfo & { copied: boolean } {
   return { ...resolveSkill(name), copied: true };
 }
 
+/** Trash entries are `<name>-<ISO time, : and . as ->`, e.g. `plan-2026-12-10T09-30-00-000Z`. */
+const TRASH_ENTRY = /^(.+)-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/;
+
 function toTrash(dir: string, name: string): string {
   mkdirSync(trashDir(), { recursive: true });
   const dest = join(trashDir(), `${name}-${new Date().toISOString().replace(/[:.]/g, "-")}`);
@@ -139,33 +162,38 @@ function setDisabled(name: string, disabled: boolean): void {
 }
 
 /**
- * Remove a skill. Your files are moved to `.trash/`, never deleted; a bundled skill can't
- * be deleted (upgrades bring it back), so it is disabled instead.
+ * Remove a skill. Your own skill's files are moved to `.trash/`, never deleted. A bundled
+ * skill can't be deleted (upgrades bring it back), so it is disabled instead; so is your
+ * edited copy of one, which stays in place so `restore` turns it back on with your edits.
  */
 export function removeSkill(name: string): {
   name: string;
   trashed: string | null;
   disabled: boolean;
+  /** Folder of your edited copy, left in place. */
+  kept: string | null;
   inFlows: string[];
 } {
   const skill = resolveSkill(name);
-  const trashed = skill.source === "bundled" ? null : toTrash(skill.path, name);
+  const trashed = skill.source === "yours" ? toTrash(skill.path, name) : null;
+  const kept = skill.source === "edited" ? skill.path : null;
   const disabled = skill.source !== "yours";
   if (disabled) setDisabled(name, true);
   const inFlows = Object.entries(readConfig().flows)
     .filter(([, steps]) => steps.includes(name))
     .map(([flow]) => flow);
-  return { name, trashed, disabled, inFlows };
+  return { name, trashed, disabled, kept, inFlows };
 }
 
 /**
- * Undo changes to a skill: re-enable it, put back your edited copy's original (the bundled
- * one), or bring back a skill of yours from `.trash/`.
+ * Undo changes to a skill: turn it back on (an edited copy keeps your edits), go from an
+ * edited copy that is on back to the bundled one, or bring a skill of yours back from
+ * `.trash/`.
  */
 export function restoreSkill(name: string): SkillInfo & { restored: string } {
   validName(name);
   const existing = listSkills().find((s) => s.name === name);
-  if (existing?.source === "edited") {
+  if (existing?.source === "edited" && existing.enabled) {
     toTrash(existing.path, name);
     setDisabled(name, false);
     return { ...resolveSkill(name), restored: "the bundled version (your copy is in .trash)" };
@@ -176,7 +204,7 @@ export function restoreSkill(name: string): SkillInfo & { restored: string } {
   }
   const trashed = existsSync(trashDir())
     ? readdirSync(trashDir())
-        .filter((d) => d.startsWith(`${name}-`))
+        .filter((d) => TRASH_ENTRY.exec(d)?.[1] === name)
         .sort()
         .at(-1)
     : undefined;
@@ -186,21 +214,64 @@ export function restoreSkill(name: string): SkillInfo & { restored: string } {
   return { ...resolveSkill(name), restored: "from the trash" };
 }
 
+const linkTarget = (path: string): string | null => {
+  try {
+    return readlinkSync(path);
+  } catch {
+    return null;
+  }
+};
+
+const TMP_SUFFIX = ".baton-tmp";
+
+/** Make `path` with `write` under a temp name, then rename it over: readers never see a gap. */
+function replaceAtomically(path: string, write: (tmp: string) => void): void {
+  const tmp = `${path}.${process.pid}-${randomBytes(4).toString("hex")}${TMP_SUFFIX}`;
+  try {
+    write(tmp);
+    renameSync(tmp, path);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
+  }
+}
+
 /**
- * (Re)build the plugin folder Claude sessions load with `--plugin-dir`: a manifest plus a
- * symlink per enabled skill, so edits apply the next time a skill runs. Returns its path.
+ * Bring the plugin folder Claude sessions load with `--plugin-dir` up to date: a manifest
+ * plus a symlink per enabled skill, so edits apply the next time a skill runs. It runs on
+ * every Claude launch, sometimes several at once, while running sessions read it, so it
+ * fixes entries in place instead of starting over. Returns its path.
  */
 export function buildPlugin(dbPath: string, version: string): string {
   const dir = join(dirname(dbPath), "plugin");
-  rmSync(join(dir, "skills"), { recursive: true, force: true });
-  mkdirSync(join(dir, "skills"), { recursive: true });
+  const skillsDir = join(dir, "skills");
+  mkdirSync(skillsDir, { recursive: true });
   mkdirSync(join(dir, ".claude-plugin"), { recursive: true });
-  writeFileSync(
-    join(dir, ".claude-plugin", "plugin.json"),
-    `${JSON.stringify({ name: PLUGIN_NAME, description: "Baton skills", version }, null, 2)}\n`,
-  );
-  for (const s of listSkills().filter((s) => s.enabled)) {
-    symlinkSync(s.path, join(dir, "skills", s.name), "dir");
+  const manifest = join(dir, ".claude-plugin", "plugin.json");
+  const json = `${JSON.stringify({ name: PLUGIN_NAME, description: "Baton skills", version }, null, 2)}\n`;
+  if (!existsSync(manifest) || readFileSync(manifest, "utf8") !== json) {
+    replaceAtomically(manifest, (tmp) => writeFileSync(tmp, json));
+  }
+  const want = new Map<string, string>();
+  for (const s of listSkills()) if (s.enabled) want.set(s.name, s.path);
+  for (const entry of readdirSync(skillsDir)) {
+    // another launch's temp link is its own to rename or clean up
+    if (!want.has(entry) && !entry.endsWith(TMP_SUFFIX)) {
+      rmSync(join(skillsDir, entry), { recursive: true, force: true });
+    }
+  }
+  for (const [name, target] of want) {
+    const link = join(skillsDir, name);
+    if (linkTarget(link) === target) continue;
+    try {
+      symlinkSync(target, link, "dir");
+      continue;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    }
+    if (linkTarget(link) === target) continue; // another launch just made it
+    if (linkTarget(link) === null) rmSync(link, { recursive: true, force: true }); // not a link
+    replaceAtomically(link, (tmp) => symlinkSync(target, tmp, "dir"));
   }
   return dir;
 }

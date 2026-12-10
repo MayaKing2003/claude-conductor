@@ -8,7 +8,6 @@ import {
   listSessions,
   listTasks,
   type RunStatus,
-  runLine,
   type SessionStatus,
   statusBadge,
   type Task,
@@ -19,7 +18,7 @@ import {
 } from "../core";
 import type { FlowRun } from "../core/flows";
 import { parseJsonArray } from "../core/sql";
-import type { Step } from "../core/steps";
+import type { Step, StepStatus } from "../core/steps";
 import type { Verdict } from "../core/verify";
 
 export interface GoalRow {
@@ -78,15 +77,48 @@ interface TaskStats {
   lastEnded: string | null;
 }
 
+/** The status of each flow run's latest step, keyed by run id, in one query. */
+function lastRunSteps(db: Db): Map<number, StepStatus> {
+  const rows = db
+    .prepare(
+      `SELECT run_id, status FROM steps
+       WHERE id IN (SELECT max(id) FROM steps WHERE run_id IS NOT NULL GROUP BY run_id)`,
+    )
+    .all() as { run_id: number; status: StepStatus }[];
+  return new Map(rows.map((r) => [r.run_id, r.status]));
+}
+
+/** `runLine` from core/flows, from an already-loaded last step instead of a query per run. */
+export function flowLine(run: FlowRun, last: StepStatus | undefined): string {
+  const current =
+    last === "done"
+      ? "✓"
+      : last === "blocked"
+        ? "✗"
+        : run.status === "running" || run.status === "queued"
+          ? "●"
+          : run.status === "done"
+            ? "✓"
+            : "‖";
+  return run.skills
+    .map((skill, i) => `${skill} ${i < run.position ? "✓" : i === run.position ? current : "·"}`)
+    .join(" ");
+}
+
+function flowOf(run: FlowRun | undefined, last: Map<number, StepStatus>): TaskRow["flow"] {
+  if (!run || run.status === "stopped") return null;
+  return {
+    name: run.name,
+    line: flowLine(run, last.get(run.id)),
+    status: run.status,
+    reason: run.reason,
+  };
+}
+
 /**
  * Goals with their tasks, children nested under parents, in display order. Runs a fixed
  * number of queries however many tasks there are (the sidebar calls this on every change).
  */
-function flowOf(db: Db, run: FlowRun | undefined): TaskRow["flow"] {
-  if (!run || run.status === "stopped") return null;
-  return { name: run.name, line: runLine(db, run), status: run.status, reason: run.reason };
-}
-
 export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
   const everything = listTasks(db, { lifecycles: ["open", "closed", "archived"] });
   const tasks = filter.all ? everything : everything.filter((t) => t.lifecycle === "open");
@@ -141,6 +173,7 @@ export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
   const unseen = unseenCounts(db);
   const steps = latestSteps(db);
   const runs = latestRuns(db);
+  const runSteps = lastRunSteps(db);
   const writeBlocks = writeWaits(db);
   const waits = unmetDependencies(db);
   const landable = new Set(
@@ -179,7 +212,7 @@ export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
       waitsFor: waits.get(t.id) ?? [],
       readyToLand: landable.has(t.id) && !s && t.lifecycle === "open" && t.branch !== null,
       step: steps.get(t.id) ?? null,
-      flow: flowOf(db, runs.get(t.id)),
+      flow: flowOf(runs.get(t.id), runSteps),
       writeWait: writeBlocks.get(t.id)?.startsWith("ready:")
         ? null
         : (writeBlocks.get(t.id) ?? null),

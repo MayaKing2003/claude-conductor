@@ -162,8 +162,9 @@ Older names still work: `baton start`, `switch`, `resume`, `task add`, `goal add
 Every command takes `--json`; errors are `{error: {code, message, hint}}` with exit code 1.
 
 Tools the agent gets over MCP: `get_task_context`, `save_checkpoint`, `delegate_task`,
-`submit_handoff`, `list_handoffs`, `search_record` (the same search as `baton why`), and
-`finish_step` (a skill reports its result).
+`submit_handoff`, `list_handoffs`, `search_record` (the same search as `baton why`),
+`finish_step` (a skill reports its result), and `log_bug` (the test skill saves a bigger
+bug to the bug log).
 
 ### Skills, one step at a time
 
@@ -173,6 +174,8 @@ agent, press `s` in the sidebar, or run `baton step <task> <skill>` from a shell
 are recorded, and `baton steps <task>` (or the task's card) shows what each step produced.
 Other agents get the same skill as a plain instruction to read its SKILL.md. Change a
 skill with `baton skills edit <name>`, add your own with `baton skills new <name>`.
+`baton skills rm <name>` moves a skill of your own to the trash, and turns off a bundled
+or edited one (your edits stay). `baton skills restore <name>` undoes it.
 
 `deploy` is a fixed list of commands for a GitHub repo: review the diff, commit, rebase,
 push, open a pull request and get CI green, merge only when you say yes, optionally

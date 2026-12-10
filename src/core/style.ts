@@ -95,6 +95,7 @@ export function initStyle(
 ): { path: string; created: boolean; from: string } {
   const path = stylePath(root);
   const from = existsSync(personalStylePath()) ? personalStylePath() : BUNDLED_STYLE;
+  if (mode) assertDocMode(mode);
   if (existsSync(path)) return { path, created: false, from };
   mkdirSync(dirname(path), { recursive: true });
   copyFileSync(from, path);
@@ -102,16 +103,22 @@ export function initStyle(
   return { path, created: true, from };
 }
 
-/** Switch which documentation rules apply. */
-export function setDocMode(root: string, mode: DocMode): StyleGuide {
+function assertDocMode(mode: string): asserts mode is DocMode {
   if (!(DOC_MODES as readonly string[]).includes(mode)) {
     throw new TamError("INVALID_INPUT", `unknown documentation mode: ${mode}`, "humans or agents");
   }
+}
+
+/** Switch which documentation rules apply: the mode line goes under the title, or on top. */
+export function setDocMode(root: string, mode: DocMode): StyleGuide {
+  assertDocMode(mode);
   const guide = requireStyle(root);
   const line = `Documentation mode: ${mode}`;
   const text = MODE_LINE.test(guide.text)
     ? guide.text.replace(/^Documentation mode: .*$/m, line)
-    : guide.text.replace(/^(# .*\n)/, `$1\n${line}\n`);
+    : /^# .*$/m.test(guide.text)
+      ? guide.text.replace(/^(# .*)$/m, `$1\n\n${line}`)
+      : `${line}\n\n${guide.text}`;
   writeFileSync(guide.path, text);
   return parseStyle(guide.path, text);
 }

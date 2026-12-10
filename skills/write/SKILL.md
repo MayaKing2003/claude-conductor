@@ -26,7 +26,7 @@ for this task, or the task's instructions if there is no plan; say which you use
   commit message. Where the guide is silent, match the surrounding code.
 - `git status`: modified files the plan doesn't mention aren't yours; leave them alone.
   Work on the task's branch; on the default branch, create one named
-  `<task id or short slug>`.
+  `<task-id>-<slug>` (for example `12-login-page`).
 - Know the repo's check command and whether it passed before you started.
 
 ## 2. Split off parallel work (only when it pays off)

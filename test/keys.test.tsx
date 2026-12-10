@@ -96,6 +96,18 @@ describe("sidebar keys", () => {
     expect(lastFrame()).toContain("sending write to #2");
   });
 
+  it("s says how many skills didn't fit on the number keys", async () => {
+    const skills = () =>
+      Array.from({ length: 12 }, (_, i) => ({ name: `skill${i + 1}`, summary: "" }));
+    const { stdin, lastFrame } = app({ runStep: vi.fn(), skills });
+    await tick();
+    stdin.write("s");
+    await tick();
+    expect(lastFrame()).toContain("9 skill9");
+    expect(lastFrame()).not.toContain("skill10");
+    expect(lastFrame()).toContain("+3 more: baton step 1 <skill>");
+  });
+
   it("s shows why a step can't run", async () => {
     const runStep = vi.fn(() => {
       throw new Error("task #1's agent is busy");

@@ -25,6 +25,7 @@ import { buildPlugin } from "./skills";
 import { getTask } from "./tasks";
 import { ensureSession, newHiddenPane, setPaneRole, shQuote, workspaceName } from "./tmux";
 import type { Session, Task } from "./types";
+import { excludeTamDir } from "./worktree";
 
 /** Absolute path to the `baton` entry point, for hook and MCP commands. */
 export const TAM_BIN = fileURLToPath(new URL("../../bin/tam.mjs", import.meta.url));
@@ -172,6 +173,8 @@ export function launchSession(db: Db, taskId: number, opts: LaunchOptions): Laun
   });
 
   try {
+    // skills write reports under .tam/runs/ in whatever checkout the agent works in
+    excludeTamDir(opts.root);
     const env = {
       TAM_DB: opts.dbPath,
       TAM_TASK_ID: String(task.id),

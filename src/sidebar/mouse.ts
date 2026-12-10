@@ -2,6 +2,7 @@
 // through this filter first: left-button presses (SGR mouse reports) become click events,
 // and everything else reaches Ink unchanged.
 import { PassThrough } from "node:stream";
+import { StringDecoder } from "node:string_decoder";
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: terminal escape sequences
 const SGR = /\x1b\[<(\d+);(\d+);(\d+)([Mm])/g;
@@ -61,8 +62,11 @@ export function mouseInput(
     },
   });
   let carry = "";
+  // keeps a character split across reads (an emoji, say) whole instead of two U+FFFDs
+  const decoder = new StringDecoder("utf8");
   source.on("data", (chunk: Buffer | string) => {
-    const { clicks, rest, held } = takeClicks(carry + chunk.toString());
+    const text = typeof chunk === "string" ? chunk : decoder.write(chunk);
+    const { clicks, rest, held } = takeClicks(carry + text);
     carry = held;
     for (const [col, row] of clicks) for (const h of handlers) h(col, row);
     if (rest) stream.write(rest);

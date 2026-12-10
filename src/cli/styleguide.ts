@@ -1,5 +1,4 @@
 // `baton style`: the repo's style guide that the write skill follows.
-import { spawnSync } from "node:child_process";
 import type { Command } from "commander";
 import {
   addGuideline,
@@ -13,6 +12,7 @@ import {
   type StyleCheck,
   setDocMode,
 } from "../core";
+import { openEditor } from "./editor";
 import { action, parseId, TASKS } from "./output";
 import { colorFor, dim } from "./style";
 
@@ -138,12 +138,8 @@ export function registerStyleCommands(program: Command): void {
       action(
         (ctx) => {
           const path = initStyle(root()).path;
-          const editor = process.env.VISUAL || process.env.EDITOR;
-          if (!ctx.json && editor && process.stdin.isTTY) {
-            spawnSync(editor, [path], { stdio: "inherit", shell: true });
-            return { path, opened: true, check: checkStyle(root()) };
-          }
-          return { path, opened: false, check: checkStyle(root()) };
+          const opened = openEditor(path, ctx.json);
+          return { path, opened, check: checkStyle(root()) };
         },
         (r) => (r.opened ? checkText(r.check) : `Edit ${r.path}`),
       ),
