@@ -1,14 +1,16 @@
 // `tam ui` and `tam sidebar`.
 import type { Command } from "commander";
-import { attachWorkspace, ensureWorkspace, mainRepoRoot, toTamError } from "../core";
+import { attachWorkspace, ensureWorkspace, focusSidebar, mainRepoRoot, toTamError } from "../core";
 import { EVERYDAY } from "./output";
 
 /** Open (creating if needed) the workspace and attach to it. */
 export function openWorkspace(opts: { attach: boolean }): void {
   try {
     const name = ensureWorkspace(mainRepoRoot(process.cwd()));
-    if (opts.attach) attachWorkspace(name);
-    else process.stdout.write(`${name}\n`);
+    if (opts.attach) {
+      focusSidebar(name);
+      attachWorkspace(name);
+    } else process.stdout.write(`${name}\n`);
   } catch (err) {
     const e = toTamError(err);
     process.stderr.write(`error [${e.code}]: ${e.message}\n`);

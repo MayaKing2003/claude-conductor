@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { render } from "ink-testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { shQuote, workspaceName } from "../src/core";
+import { focusSidebar, shQuote, workspaceName } from "../src/core";
 import { App, editText, moveBy } from "../src/sidebar/App";
 import type { Row } from "../src/sidebar/model";
 import { runTam, tamJson, tempRepo } from "./helpers";
@@ -248,6 +248,24 @@ describe("workspace keys and stopping agents (real tmux)", () => {
     expect(t.lifecycle).toBe("open");
     expect(t.session ?? null).toBeNull();
     expect(runTam(repo.dir, ["stop", "1"], env).stdout).toContain("no running agent");
+  });
+
+  it("opening the workspace puts focus back on the sidebar", () => {
+    runTam(repo.dir, ["ui", "--no-attach"], env);
+    const name = workspaceName(repo.dir);
+    tmux("select-pane", "-t", `=${name}:main.{right}`); // e.g. left on the agent last time
+    const active = () =>
+      tmux("list-panes", "-t", `=${name}:main`, "-F", "#{pane_active} #{pane_left}")
+        .split("\n")
+        .find((l) => l.startsWith("1 "));
+    expect(active()).not.toBe("1 0");
+    vi.stubEnv("TAM_TMUX_SOCKET", socket);
+    try {
+      focusSidebar(name);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(active()).toBe("1 0");
   });
 
   it("tam done --force closes the agent's pane too", () => {

@@ -155,6 +155,14 @@ export function focusPaneInView(name: string): boolean {
   return true;
 }
 
+/** Move keyboard focus to the sidebar, so opening the workspace always lands on the task list. */
+export function focusSidebar(name: string): void {
+  const sidebar = mainPanes(name).find((p) => p.role === "sidebar");
+  if (!sidebar) return;
+  tmux("select-window", "-t", `=${name}:${MAIN_WINDOW}`);
+  tmux("select-pane", "-t", sidebar.id);
+}
+
 /** Detach the terminal from the workspace (it keeps running; `tam` reattaches). */
 export function detachWorkspace(name: string): void {
   tmux("detach-client", "-s", `=${name}`);
