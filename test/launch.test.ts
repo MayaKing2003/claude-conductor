@@ -62,6 +62,10 @@ describe("baton start", () => {
     expect(settings.hooks.Stop[0].hooks[0].command).toMatch(/tam\.mjs hook Stop$/);
     const mcp = JSON.parse(readFileSync(argv[argv.indexOf("--mcp-config") + 1] as string, "utf8"));
     expect(mcp.mcpServers.baton.args.at(-1)).toBe("mcp");
+    // Baton's skills come in as a session-only plugin (/baton:plan etc.)
+    const plugin = argv[argv.indexOf("--plugin-dir") + 1] as string;
+    expect(plugin).toBe(join(repo.dir, ".git", "tam", "plugin"));
+    expect(existsSync(join(plugin, "skills", "plan", "SKILL.md"))).toBe(true);
 
     // the pane is live and recorded; a second start is refused
     expect(tamJson(repo.dir, ["task", "show", "1"]).data.session).toMatchObject({

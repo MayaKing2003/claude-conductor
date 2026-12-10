@@ -21,6 +21,7 @@ export * from "./notify";
 export * from "./recap";
 export * from "./schema";
 export * from "./sessions";
+export * from "./skills";
 export * from "./status";
 export * from "./switch";
 export * from "./tasks";

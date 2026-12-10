@@ -4,6 +4,7 @@
 //   claude --session-id <id>            (or --resume <id>)  — we know the id up front
 //          --settings <file>             hooks that report status back via `baton hook`
 //          --mcp-config <file>           the tam MCP server (agent-facing tools)
+//          --plugin-dir <dir>            Baton's skills, typed as /baton:<skill>
 //          --allowedTools mcp__baton     so those tools never prompt
 //          --append-system-prompt <...>  tells the agent which task it's on
 // The agent's environment carries TAM_TASK_ID / TAM_SESSION_ID / TAM_DB, which hooks and
@@ -16,7 +17,9 @@ import { AGENT_COMMAND, otherAgentLaunch } from "./agents";
 import { getTaskContext } from "./brief";
 import type { Db } from "./db";
 import { TamError } from "./errors";
+import { VERSION } from "./index";
 import { endSession, recordSessionStatus, setSessionPane, startSession } from "./sessions";
+import { buildPlugin } from "./skills";
 import { getTask } from "./tasks";
 import { ensureSession, newHiddenPane, setPaneRole, shQuote, workspaceName } from "./tmux";
 import type { Session, Task } from "./types";
@@ -177,6 +180,8 @@ export function launchSession(db: Db, taskId: number, opts: LaunchOptions): Laun
       settingsPath,
       "--mcp-config",
       mcpPath,
+      "--plugin-dir",
+      buildPlugin(opts.dbPath, VERSION),
       "--allowedTools",
       "mcp__baton",
       "--append-system-prompt",

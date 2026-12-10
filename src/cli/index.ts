@@ -4,6 +4,7 @@ import { VERSION } from "../core/index";
 import { registerDemoCommand } from "./demo";
 import { registerHookCommand } from "./hook";
 import { registerSessionCommands } from "./sessions";
+import { registerSkillCommands } from "./skills";
 import { registerTaskCommands } from "./tasks";
 import { openWorkspace, registerMcpCommand, registerUiCommands } from "./ui";
 
@@ -18,6 +19,7 @@ export function buildProgram(): Command {
   registerUiCommands(program); // first, so "Everyday" is the first help section
   registerTaskCommands(program);
   registerSessionCommands(program);
+  registerSkillCommands(program);
   registerHookCommand(program);
   registerMcpCommand(program);
   registerDemoCommand(program);
