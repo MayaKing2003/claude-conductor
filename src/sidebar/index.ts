@@ -96,7 +96,7 @@ export async function runSidebar(): Promise<void> {
       if (reconcileSessions(db).length) rows.invalidate();
       // chains whose wait ended while no hook or command was around to start them
       if (startReadyTasks(db, { root, dbPath }).length) rows.invalidate();
-      ensureWorkspace(root);
+      ensureWorkspace(root, { keys: false }); // `baton ui` installed them
       viewing = paneInView(name)?.sessionId || undefined;
     } catch {
       // tmux hiccup; try again next time

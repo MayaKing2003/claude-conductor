@@ -53,7 +53,10 @@ function sidebarCommand(): string {
  * right. Idempotent; also repairs the layout after the pane in view has exited.
  * Returns the tmux session name.
  */
-export function ensureWorkspace(root: string, opts: { sidebar?: boolean } = {}): string {
+export function ensureWorkspace(
+  root: string,
+  opts: { sidebar?: boolean; keys?: boolean } = {},
+): string {
   const name = workspaceName(root);
   ensureSession(name, root, MAIN_WINDOW);
   // A session created by `baton open --background` has a plain "main" window; adopt its pane as home.
@@ -67,7 +70,9 @@ export function ensureWorkspace(root: string, opts: { sidebar?: boolean } = {}):
 
   const wantSidebar = opts.sidebar ?? true;
   let sidebar = panes.find((p) => p.role === "sidebar");
+  let laidOut = false; // panes made now: set the sidebar's width (later, the person's drag wins)
   if (!sidebar && wantSidebar) {
+    laidOut = true;
     const anchor = panes[0] as PaneInfo;
     const id = tmux(
       "split-window",
@@ -105,9 +110,11 @@ export function ensureWorkspace(root: string, opts: { sidebar?: boolean } = {}):
       root,
     ).trim();
     setPaneRole(id, "home");
+    laidOut = true;
   }
-  if (sidebar) tmux("resize-pane", "-t", sidebar.id, "-x", String(SIDEBAR_WIDTH));
-  installKeyBindings(name);
+  if (sidebar && laidOut) tmux("resize-pane", "-t", sidebar.id, "-x", String(SIDEBAR_WIDTH));
+  // the sidebar's frequent layout repair skips this (a dozen tmux calls) unless it rebuilt panes
+  if (opts.keys !== false || laidOut) installKeyBindings(name);
   return name;
 }
 
@@ -204,8 +211,7 @@ export function showPane(
     tmux("swap-pane", "-d", "-s", paneId, "-t", inView.id);
     tmux("rename-window", "-t", inView.id, hiddenName(inView));
   }
-  const sidebar = mainPanes(name).find((p) => p.role === "sidebar");
-  if (sidebar) tmux("resize-pane", "-t", sidebar.id, "-x", String(SIDEBAR_WIDTH));
+  // no resize: swapping keeps pane sizes, so a sidebar the person dragged wider stays so
   tmux("select-window", "-t", `=${name}:${MAIN_WINDOW}`);
   tmux("select-pane", "-t", paneId);
 }
