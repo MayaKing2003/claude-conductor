@@ -44,7 +44,7 @@ export function registerFlowCommands(program: Command): void {
     .command("flow")
     .helpGroup(EVERYDAY)
     .description(
-      "Run skills in order on a task (automatic mode): baton flow <task> [name], default plan → write → debug → test",
+      "Run skills in order on a task (automatic mode): baton flow <task> [name], default plan → write → test → deploy",
     )
     .argument("[task]")
     .argument("[name]", "flow from your config (default: default)")

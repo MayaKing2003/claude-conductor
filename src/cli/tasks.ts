@@ -78,7 +78,7 @@ const idArg = (v: string) => {
 };
 
 /** `--goal` if given; otherwise the only goal, if there is exactly one. */
-function resolveGoalId(db: Db, goal: number | undefined): number {
+export function resolveGoalId(db: Db, goal: number | undefined): number {
   if (goal !== undefined) return goal;
   const goals = listGoals(db);
   if (goals.length === 1) return (goals[0] as Goal).id;

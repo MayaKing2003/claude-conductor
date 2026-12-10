@@ -7,6 +7,7 @@ import { registerHookCommand } from "./hook";
 import { registerSessionCommands } from "./sessions";
 import { registerSkillCommands } from "./skills";
 import { registerStepCommands } from "./steps";
+import { registerStyleCommands } from "./styleguide";
 import { registerTaskCommands } from "./tasks";
 import { openWorkspace, registerMcpCommand, registerUiCommands } from "./ui";
 
@@ -24,6 +25,7 @@ export function buildProgram(): Command {
   registerSkillCommands(program);
   registerStepCommands(program);
   registerFlowCommands(program);
+  registerStyleCommands(program);
   registerHookCommand(program);
   registerMcpCommand(program);
   registerDemoCommand(program);
@@ -31,6 +33,7 @@ export function buildProgram(): Command {
   const order = [
     "ui",
     "inbox",
+    "plan",
     "new",
     "list",
     "open",

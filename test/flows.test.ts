@@ -122,10 +122,10 @@ describe("flows", () => {
 
     db.prepare("UPDATE flow_runs SET status = 'stopped'").run();
     const run2 = begin(["plan", "write"]);
-    handleHook(db, s.id, "UserPromptSubmit", { prompt: "/baton:debug the redirect" });
+    handleHook(db, s.id, "UserPromptSubmit", { prompt: "/baton:test the redirect" });
     expect(getRun(db, run2.id)).toMatchObject({
       status: "paused",
-      reason: "you ran debug by hand",
+      reason: "you ran test by hand",
     });
     finish(); // the hand-run step finishing doesn't restart the flow
     expect(stop()).toBeUndefined();
@@ -269,8 +269,8 @@ describe("baton flow (end to end)", () => {
       expect(listSteps(db, d.childTaskId).map((s) => s.skill)).toEqual([
         "plan",
         "write",
-        "debug",
         "test",
+        "deploy",
       ]);
     } finally {
       db.close();

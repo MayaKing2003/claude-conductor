@@ -110,7 +110,7 @@ function setRun(
   return getRun(db, id);
 }
 
-/** A named flow from the config (default: plan, write, debug, test) or a list of skills. */
+/** A named flow from the config (default: plan, write, test, deploy) or a list of skills. */
 export function resolveFlow(name?: string, skills?: string[]): { name: string; skills: string[] } {
   if (skills?.length) {
     for (const s of skills) checkSkill(s);
@@ -336,6 +336,16 @@ export function advanceRun(db: Db, run: FlowRun, cwd: string, after: "stop" | "f
   if (next >= run.skills.length) {
     setRun(db, run.id, { status: "done", reason: null });
     const task = getTask(db, run.taskId);
+    try {
+      sendPing(db, {
+        kind: "flow",
+        taskId: task.id,
+        title: task.title,
+        message: `Flow ${run.name} finished: ${run.skills.join(" → ")}`,
+      });
+    } catch {
+      // best effort
+    }
     if (task.parentTaskId !== null) {
       return {
         kind: "continue",
@@ -380,7 +390,7 @@ export function flowOnPrompt(db: Db, taskId: number, noted: Step | undefined): v
   });
 }
 
-/** One line: `plan ✓ write ● debug · test` (‖ paused, ✗ blocked). */
+/** One line: `plan ✓ write ● test · deploy` (‖ paused, ✗ blocked). */
 export function runLine(db: Db, run: FlowRun): string {
   const last = runSteps(db, run).at(-1);
   const current =

@@ -18,7 +18,7 @@ export interface DelegateInput {
   dbPath: string;
   /** Sibling subtasks to wait for: the child starts when they all complete. */
   after?: number[];
-  /** Run this flow (e.g. "default": plan, write, debug, test) as the child's work. */
+  /** Run this flow (e.g. "default": plan, write, test, deploy) as the child's work. */
   flow?: string;
 }
 

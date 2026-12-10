@@ -61,7 +61,7 @@ export interface TaskRow {
   readyToLand: boolean;
   /** The task's latest skill step (running, or how the last one ended). */
   step?: Step | null;
-  /** The task's latest flow run: `plan ✓ write ● debug · test`, its status and why. */
+  /** The task's latest flow run: `plan ✓ write ● test · deploy`, its status and why. */
   flow?: { name: string; line: string; status: RunStatus; reason: string | null } | null;
   /** Why its agent can't write right now ("waiting for src/x.ts (#7)"), if it was told. */
   writeWait?: string | null;

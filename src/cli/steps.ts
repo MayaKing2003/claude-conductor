@@ -1,6 +1,7 @@
 // `baton step` (run one skill on a task, step mode) and `baton steps` (what ran).
 import type { Command } from "commander";
 import {
+  createTask,
   listSteps,
   mainRepoRoot,
   type RunStepResult,
@@ -11,6 +12,7 @@ import {
 } from "../core";
 import { action, EVERYDAY, parseId, TASKS } from "./output";
 import { colorFor, dim } from "./style";
+import { resolveGoalId } from "./tasks";
 
 const STATUS_COLOR = {
   sent: "gray",
@@ -45,7 +47,40 @@ function runText(r: RunStepResult): string {
   return lines.join("\n");
 }
 
+/** A task title from a description: its first sentence, at most 80 characters. */
+export function titleFrom(description: string): string {
+  const first = description.trim().split(/(?<=[.!?])\s/)[0] ?? description;
+  return first.length <= 80 ? first.replace(/[.!?]$/, "") : `${first.slice(0, 77).trimEnd()}…`;
+}
+
 export function registerStepCommands(program: Command): void {
+  program
+    .command("plan <description...>")
+    .helpGroup(EVERYDAY)
+    .description("Start new work: creates a task and starts its agent on the plan skill")
+    .option("-g, --goal <id>", "goal for the task (default: the only goal)")
+    .option("-p, --parent <id>", "make it a subtask of this task")
+    .action(function (this: Command, words: string[], opts: { goal?: string; parent?: string }) {
+      return action(
+        ({ db }) => {
+          const description = words.join(" ").trim();
+          const parentTaskId = opts.parent ? parseId(opts.parent) : undefined;
+          const task = createTask(db, {
+            goalId: resolveGoalId(db, opts.goal ? parseId(opts.goal) : undefined),
+            title: titleFrom(description),
+            instructions: description,
+            parentTaskId,
+          });
+          return runStep(db, task.id, "plan", description, {
+            root: mainRepoRoot(process.cwd()),
+            dbPath: resolveDbPath(),
+          });
+        },
+        (r) =>
+          `Created #${r.step.taskId} and ${runText(r).replace(/^Started #\d+'s agent /, "started its agent ")}`,
+      ).call(this);
+    });
+
   program
     .command("step <task> <skill> [input...]")
     .helpGroup(EVERYDAY)

@@ -1,73 +1,91 @@
 ---
 name: plan
-description: Researches the code and writes an implementation plan to plans/ without changing any code. Use before building a feature, fix, or refactor that is more than a line or two, or when Baton runs the plan step.
+description: Starts a piece of work. Researches the codebase, compares ways to do the task, picks the best one, and writes a concise plan to plans/ without changing code. Use before building a feature, fix, or refactor bigger than a line or two, or when Baton runs the plan step.
 argument-hint: "[what to build or fix] [mode=auto]"
 disable-model-invocation: true
 ---
 
-Write a plan someone could build from without asking you anything. Don't change code.
+Turn a request into a plan someone could build from without asking you anything.
+Don't change code.
 
 Request: $ARGUMENTS
-If the request is empty, use the task's instructions (Baton's `get_task_context` tool).
-`mode=auto` in the request means Baton is running this as one step of a chain: record
-decisions instead of asking. Otherwise a person typed this command: ask them at real forks.
 
-Copy this checklist and tick it off:
+`mode=auto` means Baton runs this as one step of a flow: decide instead of asking.
+Without it, a person typed this: ask them at real forks.
+
 ```
-- [ ] 1 Ask understood    - [ ] 2 Code researched   - [ ] 3 Size chosen
-- [ ] 4 Fork decided      - [ ] 5 Plan written      - [ ] 6 Plan checked
+- [ ] 1 Request found      - [ ] 2 Codebase researched   - [ ] 3 Approaches compared
+- [ ] 4 Approach chosen    - [ ] 5 Plan written          - [ ] 6 Plan checked
 - [ ] 7 Finished
 ```
 
-## 1. Understand the ask
-Restate it in one or two sentences. Read every file, issue, or doc it names, fully. Read
-the repo's own rules: CLAUDE.md, AGENTS.md, CONTRIBUTING, README. If a policy file forbids
-AI help (for example a graded assignment), stop and say so.
+## 1. Find the request
+Take the first of these that exists:
+1. The request above (minus `mode=auto`).
+2. What the person asked for in this session's most recent messages.
+3. The Baton task's instructions (`get_task_context`), if they describe work not yet done.
 
-## 2. Research the code as it is today
-Find the entry points, the code paths the change touches, the tests that cover them, and
-the patterns the codebase already uses for similar things. Note the command that checks
-the repo (for example `npm run check`, `pytest`, `go test ./...`) and run it once so you
-know which failures already exist. Cite what you find as `path:line`. For broad searches,
-use a subagent and keep only its conclusions. Describe; don't redesign yet.
+If none exists (a fresh session and no request), reply with exactly:
+"What should I plan? Run `/baton:plan <what you want built or fixed>`." and stop. In
+`mode=auto`, call `finish_step` with outcome `blocked` and that reason instead.
 
-## 3. Choose the size
-- Light plan: the change is obvious and small (one or two files, no design choice). Write
-  10-20 lines: what changes, where (`path:line`), and the command that proves it works.
-- Full plan: everything else. Use [template.md](template.md).
+Restate the request in one or two sentences. If it is unrelated to the Baton task this
+session is on and that task already has work in progress, say that it deserves its own
+task (`baton plan "<request>"` gives it one, with its own session), and ask whether to
+go on here. In `mode=auto`, go on.
 
-## 4. Decide real design forks
-A fork is real when two reasonable approaches differ in cost, risk, or what they make
-easy later. For each fork, write two short proposals (overview, key changes, trade-offs,
-how to validate) tied to what you found in step 2, and pick the one that fits the
-existing code best. When approaches are about equal, choose the one more common in this
-codebase.
-- Typed by a person: present the two options with your recommendation, then stop and
-  wait for their choice.
-- `mode=auto`: choose, write the reason in the plan, and continue.
+## 2. Research the codebase as it is
+Describe what exists; don't redesign yet.
+- Read every file, issue, or doc the request names, fully.
+- Read the repo's rules: CLAUDE.md, AGENTS.md, CONTRIBUTING, README, and
+  `.baton/style.md` (the style guide the write step follows). If a policy forbids AI help
+  (for example a graded assignment), stop and say so.
+- Find the entry points, the code paths the change touches, the tests that cover them,
+  and how the codebase already solves similar problems. Use `git log` on those paths for
+  recent direction. Cite findings as `path:line`.
+- Find the repo's check command (for example `npm run check`, `pytest`, `go test ./...`)
+  and run it once, so you know which failures already exist.
+- For broad searches, use a subagent and keep only its conclusions.
+
+## 3. Compare approaches
+List the realistic ways to do this (usually two or three). For each, in a few lines:
+what changes, effort (files and size), risk (what could break, what's hard to undo), and
+fit (how close it is to patterns the code already uses). The most efficient approach is
+the one that meets every requirement with the least new code and risk, not the fastest
+to type. If only one approach is reasonable, say why in one line and skip the comparison.
+
+## 4. Choose
+Pick the approach with the best fit and the least risk for the goal; when two are about
+equal, take the one more common in this codebase.
+- Typed by a person, and the choice is a real fork (the approaches differ in cost, risk,
+  or what they make easy later): show the comparison and your pick, then wait for their
+  answer.
+- `mode=auto`, or no real fork: decide, and write the reason in the plan.
 
 ## 5. Write the plan
-Save it as `plans/<next number>-<slug>.md` (create `plans/` if missing; look at existing
-plans for numbering and style). Start with `Chosen proposal: <name> (<reason>)` when step 4
-had a fork. The parts that matter most:
-- Requirements, each paired with the test or check that will prove it.
-- Files changed, with line numbers of the code to change, and new files marked new.
-- Tasks in build order. Each task is small enough to have its own test cycle and names
-  its files, the change, and a verify command with the expected result.
-- Assumptions and open questions, so a later step can see what you guessed.
-Leave out template sections that don't apply. Prefer exact names, paths, and signatures
-over prose.
+Save it as `plans/<next number>-<slug>.md` (create `plans/` if missing; follow existing
+plans' numbering and style). Small, obvious changes get a short plan (10-20 lines: what
+changes, where, and the command that proves it). Otherwise use [template.md](template.md)
+and drop sections that don't apply. Either way:
+- First line: `Chosen approach: <name> (<one-line reason>)`.
+- Requirements, each paired with the test or check that proves it.
+- Files to change with line numbers; new files marked new.
+- Tasks in build order, each small enough for its own test cycle, naming its files, the
+  change, and a verify command with the expected result. Mark tasks that touch separate
+  code and could be built in parallel.
+- Assumptions and open questions.
+Prefer exact names, paths, and signatures to prose. Keep it as short as it can be while
+still complete.
 
-## 6. Check the plan before handing it on
+## 6. Check the plan
 - Every requirement has a task and a test or check.
 - Every listed file exists (or is marked new) and the line numbers match the code now.
-- Every command is one this repo actually has.
-- Tests in the plan can fail: they assert specific behavior, mock as little as possible,
-  and don't pile on cases that test the same thing.
-Fix the plan where any check fails.
+- Every command exists in this repo.
+- The planned tests can fail: they assert specific behavior and mock as little as possible.
+Fix whatever fails a check.
 
 ## 7. Finish
-Print a summary of at most five lines: the plan's path, the chosen approach, the number
-of tasks, and any open question. If Baton's `finish_step` tool is available, call it with
-`output` set to the plan's path, a one-paragraph `summary`, and `outcome` `done` (or
-`blocked`, with the reason, if the plan can't be written).
+Print at most five lines: the plan's path, the chosen approach, the number of tasks, and
+any open question. If Baton's `finish_step` tool is available, call it with `output` set
+to the plan's path, a one-paragraph `summary`, and `outcome` `done` (or `blocked`, with
+the reason).

@@ -3,7 +3,9 @@ import { type Dependency, dependenciesOf } from "./chains";
 import { getLatestCheckpoint } from "./checkpoints";
 import type { Db } from "./db";
 import { listHandoffs } from "./handoffs";
+import { mainRepoRoot } from "./launch";
 import { getActiveSession } from "./sessions";
+import { type DocMode, readStyle, STYLE_FILE } from "./style";
 import { findTask, getGoal, getTask, listTasks } from "./tasks";
 import type { Checkpoint, Goal, Handoff, SessionStatus, Task } from "./types";
 import { latestVerification, type Verification, verificationBrief } from "./verify";
@@ -28,6 +30,8 @@ export interface TaskContext {
   /** Child results not yet delivered to this task. Reading them does not deliver them. */
   pendingHandoffs: Handoff[];
   worktree: { path: string; branch: string | null; baseRef: string | null } | null;
+  /** The repo's style guide, if it has one (what the write step follows). */
+  style?: { path: string; mode: DocMode | null } | null;
   brief: string;
 }
 
@@ -55,6 +59,7 @@ export function getTaskContext(db: Db, taskId: number): TaskContext {
     worktree: task.worktreePath
       ? { path: task.worktreePath, branch: task.branch, baseRef: task.baseRef }
       : null,
+    style: styleFor(task),
   };
   return { ...ctx, brief: buildBrief(ctx) };
 }
@@ -96,6 +101,16 @@ export function formatHandoff(h: Handoff, childTitle?: string): string {
   return `- Child #${h.childTaskId}${childTitle ? ` "${childTitle}"` : ""} — ${h.outcome}${ref ? ` (${ref})` : ""}: ${h.summary}`;
 }
 
+/** The style guide in the task's checkout; never fails the brief. */
+function styleFor(task: Task): TaskContext["style"] {
+  try {
+    const g = readStyle(task.worktreePath ?? mainRepoRoot(process.cwd()));
+    return g ? { path: STYLE_FILE, mode: g.mode } : null;
+  } catch {
+    return null;
+  }
+}
+
 export function buildBrief(ctx: Omit<TaskContext, "brief">): string {
   const { task, goal, parent, children, latestCheckpoint, pendingHandoffs, worktree } = ctx;
   const { latestVerification: verification, after } = ctx;
@@ -114,6 +129,11 @@ export function buildBrief(ctx: Omit<TaskContext, "brief">): string {
       .filter(Boolean)
       .join(", ");
     lines.push(`Worktree: ${worktree.path}${extra ? ` (${extra})` : ""}`);
+  }
+  if (ctx.style) {
+    lines.push(
+      `Style guide: ${ctx.style.path}${ctx.style.mode ? ` (documentation mode: ${ctx.style.mode})` : ""}; follow it when writing code.`,
+    );
   }
   if (task.instructions.trim()) lines.push("", "## Instructions", task.instructions.trim());
   if (after.length) {

@@ -53,7 +53,9 @@ export function registerSkillCommands(program: Command): void {
   const skills = program
     .command("skills")
     .helpGroup(TASKS)
-    .description("The skills agents run (plan, write, debug, test, and your own); lists them")
+    .description(
+      "The skills agents run (plan, write, test, deploy, research, and your own); lists them",
+    )
     .action(
       action(
         () => ({ skills: listSkills(), flows: readConfig().flows }),

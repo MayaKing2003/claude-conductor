@@ -32,7 +32,7 @@ export const delegateTaskTool = defineTool({
       .string()
       .optional()
       .describe(
-        'Run a Baton flow as the child\'s work, e.g. "default" (plan, write, debug, test); the child hands off when it ends',
+        'Run a Baton flow as the child\'s work, e.g. "default" (plan, write, test, deploy); the child hands off when it ends',
       ),
   },
   run: (ctx, args) => {

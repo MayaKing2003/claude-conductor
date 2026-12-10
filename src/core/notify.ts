@@ -47,7 +47,7 @@ export function setNotifyUrl(db: Db, url: string | null): void {
   setSetting(db, URL_KEY, url);
 }
 
-export type PingKind = "needs-you" | "handoff" | "test";
+export type PingKind = "needs-you" | "handoff" | "flow" | "test";
 
 export interface Ping {
   kind: PingKind;

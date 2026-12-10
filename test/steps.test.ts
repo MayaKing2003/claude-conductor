@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { titleFrom } from "../src/cli/steps";
 import {
   createGoal,
   createTask,
@@ -22,8 +23,15 @@ import {
   startSession,
 } from "../src/core";
 import { handleHook } from "../src/hooks";
-import { runTam, tamJson, tempRepo } from "./helpers";
+import { readJsonLines, runTam, tamJson, tempRepo } from "./helpers";
 import { call, memoryClient } from "./mcp-helpers";
+
+describe("titleFrom", () => {
+  it("takes the first sentence, at most 80 characters", () => {
+    expect(titleFrom("Add OAuth login. Keep password login.")).toBe("Add OAuth login");
+    expect(titleFrom("x".repeat(100))).toHaveLength(78);
+  });
+});
 
 describe("steps", () => {
   let db: Db;
@@ -99,11 +107,11 @@ describe("steps", () => {
     const s = startSession(db, { taskId, cwd: "/r", tmuxPane: "%999" });
     recordSessionStatus(db, s.id, "idle");
     expect(() => sendStep(db, taskId, "nope", "")).toThrow(/no skill named nope/);
-    removeSkill("debug");
+    removeSkill("deploy");
     try {
-      expect(() => sendStep(db, taskId, "debug", "")).toThrow(/turned off/);
+      expect(() => sendStep(db, taskId, "deploy", "")).toThrow(/turned off/);
     } finally {
-      restoreSkill("debug");
+      restoreSkill("deploy");
     }
   });
 
@@ -155,12 +163,7 @@ describe("baton step (end to end)", () => {
   const dbFile = () => join(repo.dir, ".git", "tam", "tam.db");
   const steps = () => tamJson(repo.dir, ["steps", "1"]).data as { skill: string; status: string }[];
   const prompts = () =>
-    existsSync(log)
-      ? readFileSync(log, "utf8")
-          .trim()
-          .split("\n")
-          .map((l) => JSON.parse(l).prompt as string)
-      : [];
+    readJsonLines<{ prompt?: string }>(log).flatMap((e) => (e.prompt ? [e.prompt] : []));
   const agent = (extra = "") => {
     process.env.TAM_AGENT_CMD = `FAKE_LOG=${shQuote(log)} ${extra} ${shQuote(process.execPath)} ${shQuote(SCRIPTED)}`;
   };
@@ -212,6 +215,19 @@ describe("baton step (end to end)", () => {
     expect(JSON.parse(r.stdout)).toMatchObject({ confirmed: true, launched: false });
     await waitFor(() => steps()[0]?.status === "done");
     expect(prompts()).toEqual(["/baton:write"]);
+  }, 60_000);
+
+  it("baton plan creates a task and starts its agent on the plan skill", async () => {
+    agent();
+    const r = runTam(repo.dir, ["plan", "Add OAuth login. Keep password login working."]);
+    expect(r.stderr).toBe("");
+    expect(r.stdout).toContain("Created #2 and started its agent");
+    expect(tamJson(repo.dir, ["show", "2"]).data).toMatchObject({
+      title: "Add OAuth login",
+      instructions: "Add OAuth login. Keep password login working.",
+    });
+    await waitFor(() => existsSync(log) && prompts().length > 0);
+    expect(prompts()).toEqual(["/baton:plan Add OAuth login. Keep password login working."]);
   }, 60_000);
 
   it("starts the agent with the step as its first prompt when none is running", async () => {

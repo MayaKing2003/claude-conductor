@@ -90,8 +90,9 @@ creates a sandbox repo).
 | `baton chain <task> --after <ids>` | Make a task wait for others and start by itself when they finish (`--clear` to stop); `baton new --after` does the same at creation |
 | `baton inbox` | What wants you, in order: agents waiting on you, failed checks, news since you last looked |
 | `baton open <task> [--fresh] [--background]` | Prints what happened since you last looked, then brings its agent into view. No agent running? Continues the last conversation, or starts from the saved brief. `--fresh`: new conversation from the brief. `--background`: don't switch the view |
+| `baton plan <description>` | Start new work: creates a task and starts its agent on the plan skill |
 | `baton step <task> <skill> [input]` | Run one skill on the task (step mode): types `/baton:<skill> input` into its agent when it's idle, or starts the agent with it |
-| `baton flow <task> [name] [-i text]` | Run skills in order (automatic mode, default plan → write → debug → test); each step starts when the last one reports done. `flow status`, `flow resume`, `flow stop`; `--skills a,b` for a one-off list |
+| `baton flow <task> [name] [-i text]` | Run skills in order (automatic mode, default plan → write → test → deploy); each step starts when the last one reports done. `flow status`, `flow resume`, `flow stop`; `--skills a,b` for a one-off list |
 | `baton show <task>` | One task's details |
 | `baton history <task>` | Timeline of the task and its subtasks: sessions (running and ended), checkpoints, handoffs |
 | `baton verify <task>` | Re-run the last checkpoint's test commands in the task's checkout (`--dry-run` lists them); exits 1 if a claim fails |
@@ -108,8 +109,9 @@ creates a sandbox repo).
 | `baton goal new <title>` / `baton goal list` | Goals group tasks |
 | `baton task archive\|reopen\|delete <id> [--force]` | Lifecycle (refuses while an agent is running unless forced; `delete` erases history) |
 | `baton sessions [--all] [--task <id>]` | Agent sessions: running, or with `--all` ended ones too |
-| `baton skills` / `show` / `new` / `edit` / `rm` / `restore` | The skills agents run: bundled plan, write, debug, test, and your own in `~/.config/baton/skills` |
+| `baton skills` / `show` / `new` / `edit` / `rm` / `restore` | The skills agents run: bundled plan, write, test, deploy, and your own in `~/.config/baton/skills` |
 | `baton steps <task>` | The skill steps run on a task, with each one's result |
+| `baton style` / `init` / `add` / `docs` / `check` / `edit` / `learn` | The repo's style guide (`.baton/style.md`) that agents follow when writing; see below |
 | `baton unlock <task>` | Release a stuck subtask's claims on files, so others waiting can write |
 
 In the sidebar, `n` walks your inbox: tasks waiting on you (longest wait first), then
@@ -159,12 +161,28 @@ Tools the agent gets over MCP: `get_task_context`, `save_checkpoint`, `delegate_
 
 ### Skills, one step at a time
 
-Baton ships four skills, `plan`, `write`, `debug` and `test`, and every Claude session it
+Baton ships four skills, `plan`, `write`, `test` and `deploy` (plus `research`), and every Claude session it
 starts can run them as `/baton:plan`, `/baton:write`, and so on. Type one yourself in the
 agent, press `s` in the sidebar, or run `baton step <task> <skill>` from a shell; all three
 are recorded, and `baton steps <task>` (or the task's card) shows what each step produced.
 Other agents get the same skill as a plain instruction to read its SKILL.md. Change a
 skill with `baton skills edit <name>`, add your own with `baton skills new <name>`.
+
+### The style guide
+
+`baton style init` puts a starter guide in `.baton/style.md` (commit it, so every
+contributor's agents read the same one): documentation, naming, files and folders,
+signposting, errors, tests, commits, dependencies, what your tools enforce, and a Misc
+section for anything else. Guidelines are defaults; an agent that departs from one says
+why in its commit. The guide has two documentation modes: `humans` (comment only what the
+code can't show) and `agents` (each file and central function states its purpose,
+contract, and why, for agents arriving without context; better for shared repos).
+Switch with `baton style docs agents`. `baton style add "<guideline>"` refuses
+duplicates, likely contradictions, and a guide past 60 guidelines, since agents follow
+long instruction files less well; `baton style check` looks for both.
+`baton style learn <task>` has an agent study the codebase (config and CI first, then
+recent commits and patterns most files share) and add the conventions it finds. Put your
+own starter in `~/.config/baton/style.md` and new repos start from it.
 
 ### Subtasks and the parent never write over each other
 
@@ -181,7 +199,7 @@ edit tools; a file changed from the shell is caught at landing (a warning) inste
 
 ### Skills in a row (automatic mode)
 
-`baton flow <task>` (or `f` in the sidebar) runs a flow: plan, write, debug, test by
+`baton flow <task>` (or `f` in the sidebar) runs a flow: plan, write, test, deploy by
 default, or any list you name in `~/.config/baton/config.json` (`"flows": {"quick":
 ["write", "test"]}`). Each skill ends by calling `finish_step` with what it produced;
 when the agent ends its turn, Baton checks the step (reported done, its output file

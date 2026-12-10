@@ -22,7 +22,7 @@ import {
   writeWaits,
 } from "../src/core";
 import { handleHook } from "../src/hooks";
-import { runTam, tempRepo } from "./helpers";
+import { readJsonLines, runTam, tempRepo } from "./helpers";
 
 describe("write leases", () => {
   let db: Db;
@@ -178,13 +178,7 @@ describe("safe parallel writes (end to end)", () => {
     repo.cleanup();
   });
 
-  const events = () =>
-    existsSync(log)
-      ? readFileSync(log, "utf8")
-          .trim()
-          .split("\n")
-          .map((l) => JSON.parse(l) as Record<string, unknown>)
-      : [];
+  const events = () => readJsonLines(log);
 
   it("subtasks take turns on a shared file, land in order, and the parent waits for both", async () => {
     const dbPath = join(repo.dir, ".git", "tam", "tam.db");

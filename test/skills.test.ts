@@ -20,6 +20,7 @@ import {
   restoreSkill,
   skillDescription,
   skillPrompt,
+  writeConfig,
 } from "../src/core";
 import { runTam, tempRepo } from "./helpers";
 
@@ -38,10 +39,11 @@ afterEach(() => {
 const names = () => listSkills().map((s) => `${s.name}:${s.source}:${s.enabled ? "on" : "off"}`);
 
 describe("skills library", () => {
-  it("ships plan, write, debug and test, each with a name and a description", () => {
+  it("ships plan, write, test, deploy and research, each with a name and a description", () => {
     expect(names()).toEqual([
-      "debug:bundled:on",
+      "deploy:bundled:on",
       "plan:bundled:on",
+      "research:bundled:on",
       "test:bundled:on",
       "write:bundled:on",
     ]);
@@ -53,7 +55,26 @@ describe("skills library", () => {
       expect(text.split("\n").length).toBeLessThan(500); // Anthropic's guidance
       expect(text).toContain("finish_step"); // every step reports back for chains
     }
-    expect(readConfig().flows.default).toEqual(["plan", "write", "debug", "test"]);
+    expect(readConfig().flows).toEqual({
+      default: ["plan", "write", "test", "deploy"],
+      "write-test": ["write", "test"],
+    });
+  });
+
+  it("upgrades a saved default flow from before debug joined test, and saves only changed flows", () => {
+    mkdirSync(cfg, { recursive: true });
+    writeFileSync(
+      join(cfg, "config.json"),
+      JSON.stringify({ flows: { default: ["plan", "write", "debug", "test"], quick: ["write"] } }),
+    );
+    expect(readConfig().flows).toMatchObject({
+      default: ["plan", "write", "test", "deploy"],
+      quick: ["write"],
+    });
+    writeConfig(readConfig());
+    expect(JSON.parse(readFileSync(join(cfg, "config.json"), "utf8")).flows).toEqual({
+      quick: ["write"],
+    });
   });
 
   it("lets your own skill override a bundled one, and edit copies before changing", () => {
@@ -90,12 +111,12 @@ describe("skills library", () => {
   });
 
   it("turns off a bundled skill instead of deleting it, and warns about flows using it", () => {
-    const r = removeSkill("debug");
+    const r = removeSkill("deploy");
     expect(r).toMatchObject({ trashed: null, disabled: true, inFlows: ["default"] });
-    expect(names()).toContain("debug:bundled:off");
-    expect(existsSync(join(BUNDLED_SKILLS_DIR, "debug", "SKILL.md"))).toBe(true);
-    restoreSkill("debug");
-    expect(names()).toContain("debug:bundled:on");
+    expect(names()).toContain("deploy:bundled:off");
+    expect(existsSync(join(BUNDLED_SKILLS_DIR, "deploy", "SKILL.md"))).toBe(true);
+    restoreSkill("deploy");
+    expect(names()).toContain("deploy:bundled:on");
   });
 
   it("rejects a broken config with the file and the problem", () => {
@@ -116,7 +137,7 @@ describe("skills library", () => {
       name: "baton",
       version: "9.9.9",
     });
-    const linked = ["debug", "plan", "write"];
+    const linked = ["deploy", "plan", "research", "write"];
     for (const n of linked) {
       expect(lstatSync(join(dir, "skills", n)).isSymbolicLink()).toBe(true);
       expect(readlinkSync(join(dir, "skills", n))).toBe(join(BUNDLED_SKILLS_DIR, n));
@@ -147,12 +168,13 @@ describe("baton skills (CLI)", () => {
   it("lists, creates, edits, removes and restores with --json", () => {
     const list = JSON.parse(runTam(repo.dir, ["skills", "--json"], env()).stdout);
     expect(list.skills.map((s: { name: string }) => s.name)).toEqual([
-      "debug",
+      "deploy",
       "plan",
+      "research",
       "test",
       "write",
     ]);
-    expect(list.flows.default).toEqual(["plan", "write", "debug", "test"]);
+    expect(list.flows.default).toEqual(["plan", "write", "test", "deploy"]);
 
     expect(runTam(repo.dir, ["skills", "new", "review"], env()).stdout).toContain(
       join(cfg, "skills", "review", "SKILL.md"),
@@ -161,11 +183,11 @@ describe("baton skills (CLI)", () => {
       "Copied the bundled write to your folder.",
     );
     expect(runTam(repo.dir, ["skills", "show", "plan"], env()).stdout).toContain("name: plan");
-    expect(runTam(repo.dir, ["skills", "rm", "debug"], env()).stdout).toContain(
+    expect(runTam(repo.dir, ["skills", "rm", "deploy"], env()).stdout).toContain(
       "Still listed in flow default",
     );
-    expect(runTam(repo.dir, ["skills", "restore", "debug"], env()).stdout).toContain(
-      "Restored debug",
+    expect(runTam(repo.dir, ["skills", "restore", "deploy"], env()).stdout).toContain(
+      "Restored deploy",
     );
     const err = runTam(repo.dir, ["skills", "show", "nope"], env());
     expect(err.code).toBe(1);
