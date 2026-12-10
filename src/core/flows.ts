@@ -113,6 +113,21 @@ function setRun(
 
 /** A named flow from the config (default: plan, write, test, deploy) or a list of skills. */
 export function resolveFlow(name?: string, skills?: string[]): { name: string; skills: string[] } {
+  const r = resolveFlowSkills(name, skills);
+  if (r.skills.includes(FLOW_SKILL)) {
+    throw new TamError(
+      "INVALID_INPUT",
+      `a flow can't contain the ${FLOW_SKILL} skill (it starts a flow)`,
+      "list the skills to run instead, e.g. plan,write,test,deploy",
+    );
+  }
+  return r;
+}
+
+/** The skill that starts a flow from inside a session (`/baton:flow`). */
+export const FLOW_SKILL = "flow";
+
+function resolveFlowSkills(name?: string, skills?: string[]): { name: string; skills: string[] } {
   if (skills) {
     if (!skills.length)
       throw new TamError(
@@ -281,6 +296,41 @@ export function flowKickoff(db: Db, task: Task, fallback: string, context?: stri
   });
   setRun(db, run.id, { status: "running" });
   return skillPrompt(task.agent, skill, input);
+}
+
+/**
+ * start_flow (the flow skill): run a flow in the session that asked for it. The flow skill's
+ * own step is closed, the first step is recorded as running here, and its instructions are
+ * returned for the agent to follow now; the Stop hook takes it from there.
+ */
+export function startFlowHere(
+  db: Db,
+  taskId: number,
+  sessionId: string,
+  opts: { name?: string; skills?: string[]; input: string },
+): { run: FlowRun; text: string } {
+  const flow = resolveFlow(opts.name, opts.skills);
+  return db
+    .transaction(() => {
+      const run = insertRun(db, taskId, flow, opts.input, "running");
+      db.prepare(
+        `UPDATE steps SET status = 'done', summary = ?, finished_at = ${NOW},
+           started_at = COALESCE(started_at, ${NOW})
+         WHERE task_id = ? AND skill = ? AND status IN ('sent', 'running')`,
+      ).run(`started flow ${flow.name}`, taskId, FLOW_SKILL);
+      const input = stepInput(run, []);
+      recordStep(db, {
+        taskId,
+        sessionId,
+        runId: run.id,
+        skill: flow.skills[0] as string,
+        input,
+        mode: "auto",
+        status: "running",
+      });
+      return { run, text: continuationText(run, 0, input) };
+    })
+    .immediate();
 }
 
 /** The agent didn't start after flowKickoff: queue the run again so the next start sends it. */

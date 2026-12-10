@@ -1,16 +1,23 @@
 ---
 name: deploy
 description: Ships finished, tested work with exact commands in a fixed order. By default a GitHub pull request (review the diff, commit, rebase, push, PR, CI green, merge on approval, optional release, verify); a repo's own .baton/deploy.md replaces those steps. Use when the work is done and tested, or when Baton runs the deploy step.
-argument-hint: "[release] [mode=auto]"
+argument-hint: "[group | task ids] [release] [mode=auto]"
 disable-model-invocation: true
 ---
 
-Run these steps in order. Read each command's result before the next; if one fails, stop
-and show the error instead of retrying with different flags.
+**Runs when:** the person types `/baton:deploy`, picks `deploy` with `s` in Baton's sidebar,
+or runs `baton step <task> deploy`; or a flow reaches its deploy step (`mode=auto`). Never
+on its own.
+
+Ship the pull request for this session's Baton task (or for a group of connected tasks),
+then print where each PR stands. Run the steps in order. Read each command's result
+before the next; if one fails, stop and show the error instead of retrying with
+different flags.
 
 Input: $ARGUMENTS
 `release`: also do step 7. `mode=auto`: Baton runs this as a flow step; stop before step
-6 (merging needs the person).
+6 (merging needs the person). `group`, or several task ids (`#12 #13`): ship several
+connected tasks together (see "Several connected tasks" below).
 
 **This repo's own steps come first.** If `.baton/deploy.md` exists, follow it exactly
 instead of steps 1-8 (keep the rules at the end). It's where a team writes its policy;
@@ -26,6 +33,18 @@ and 3), then:
 `<main>` below is the default branch: `git symbolic-ref --short refs/remotes/origin/HEAD`
 without `origin/` (usually `main`). `<check>` is the repo's full check (CLAUDE.md, README,
 or package scripts; for example `npm run check`).
+
+## Several connected tasks
+With `group`, the group is this task plus its subtasks and the tasks chained to it that
+aren't closed yet (`baton show <id>` lists subtasks; `baton list` shows `⧗ after #n`).
+With task ids, it's exactly those. Then:
+1. Order them so a task comes after any it waits for or builds on.
+2. For each, in that order, run steps 1-5 on its own branch (`baton show <id>` names it).
+   Each PR body ends with "Part of a group: #<pr>, #<pr>" so reviewers see the set.
+3. Step 6 asks once, listing every PR in order: "Merge PRs #a, #b, #c into <main>, in this
+   order?" On a yes, merge them one at a time: after each merge, rebase the next branch
+   on the new `<main>`, push, and wait for its checks before merging it.
+4. Finish with the status of every PR in the group.
 
 ## 1. Ready
 ```sh
@@ -101,7 +120,12 @@ gh pr create --base <main> --title "Revert #<n>" --body "<what broke>"
 then ask before merging it.
 
 ## Finish
-Print what shipped (PR URL, merge commit, release tag) and the step 8 result. Save a
+Print a status update, one line per PR, from
+`gh pr view <n> --json number,title,url,state,reviewDecision,statusCheckRollup`:
+`PR #<n> <title>: <open | merged | closed> · checks <passing | failing | pending> ·
+review <approved | changes requested | none> · <url>`. Then the merge commit and release
+tag (if any), the step 8 result, and what's left for the person (for example "merging
+needs your approval"). Save a
 checkpoint if Baton's `save_checkpoint` is available. If Baton's `finish_step` tool is
 available, call it with `output` the PR or release URL (`output` takes a file path or a
 URL), a `summary`, and `outcome` `done`, or `blocked` with the failing step.

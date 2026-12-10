@@ -1,18 +1,25 @@
 ---
 name: test
 description: Proves a change works, hunts for what's broken, and fixes it. Brings tests up to date with the code, runs the full check, sweeps for common bug classes (types, CLI, boundaries, null states, security, duplication, missing packages, cohesion), finds each problem's root cause, chooses fixes that work together, implements them, and repeats until clean. Use before calling work done, when something is broken, or when Baton runs the test step.
-argument-hint: "[plan path, files, or bug description] [report-only] [mode=auto]"
+argument-hint: "[part to focus on: files, a function, or a bug] [report-only] [mode=auto]"
 disable-model-invocation: true
 ---
+
+**Runs when:** the person types `/baton:test [focus]`, picks `test` with `s` in Baton's
+sidebar, or runs `baton step <task> test`; or a flow reaches its test step (`mode=auto`).
+Never on its own.
 
 Decide whether the work is done and correct, using evidence you produce now, and fix what
 isn't. Passing tests alone is not done: the requirements must be met, the program must
 work when run, and the code and its comments must say the same thing.
 
 Input: $ARGUMENTS
-Usually a plan path; may name files, a feature, or a bug. Without one, use the newest
-plan for this task and the changes on this branch (`git diff` against the default branch
-plus uncommitted changes). `report-only`: stop after Part 2. `mode=auto`: Baton runs this
+**Scope.** By default: the latest state of all the code this task changed (everything on
+this branch: `git diff <default branch>...` plus uncommitted changes), checked against the
+task's newest plan if there is one. The input can narrow the focus to a part of the code:
+files, a function, a feature, or a bug (also when the person names one in their message).
+Then test and fix that part in depth, still running the full check so nothing else breaks.
+A plan path in the input names the requirements to check. `report-only`: stop after Part 2. `mode=auto`: Baton runs this
 as a flow step; never ask, decide. Without it, a person typed this: ask only at the
 genuine forks described in step 7.
 
@@ -133,10 +140,11 @@ rest and every QUESTION for the person.
     automated tests can't cover (a numbered list a person can follow, each with the
     expected result; omit when tests cover everything). Only results from this run.
 
-    Print the verdict, the check counts, and one line per finding:
+    Print the summary of changes: the verdict and the check counts; one line per finding,
     `<severity> <short name>: <status>`, where status is fixed and verified, fixed but
-    unverified (why), open: needs you (the question), or not fixed (why). Then the manual
-    test steps, if any.
+    unverified (why), open: needs you (the question), or not fixed (why); the tests added
+    or changed, in a line or two; then the manual test steps, if any. The output of this
+    skill is the fixed code (committed) plus this summary.
 
     Save a checkpoint if Baton's `save_checkpoint` is available (verification: command
     and passed/failed). If Baton's `finish_step` tool is available, call it with `output`

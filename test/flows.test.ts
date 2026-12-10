@@ -206,6 +206,26 @@ describe("flows", () => {
     expect(activeRun(db, taskId)).toBeUndefined();
   });
 
+  it("/baton:flow starts the cycle in the same session (start_flow), then the Stop hook runs it", async () => {
+    handleHook(db, s.id, "UserPromptSubmit", { prompt: "/baton:flow add a login page" });
+    expect(listSteps(db, taskId)[0]).toMatchObject({ skill: "flow", status: "running" });
+    const client = await memoryClient({ db, dbPath: ":memory:", taskId, sessionId: s.id });
+    const r = await call(client, "start_flow", { input: "add a login page" });
+    expect(r.data.skills).toEqual(["plan", "write", "test", "deploy"]);
+    expect(r.data.next).toContain('step 1 of 4: use the Baton skill "plan"');
+    expect(listSteps(db, taskId).map((x) => [x.skill, x.status])).toEqual([
+      ["flow", "done"],
+      ["plan", "running"],
+    ]);
+    finish();
+    expect(stop()?.reason).toContain('step 2 of 4: use the Baton skill "write"');
+    expect(activeRun(db, taskId)?.status).toBe("running");
+  });
+
+  it("a flow can't contain the flow skill", () => {
+    expect(() => resolveFlow(undefined, ["plan", "flow"])).toThrow(/can't contain the flow skill/);
+  });
+
   it("history shows the run", () => {
     begin(["plan"]);
     finish();

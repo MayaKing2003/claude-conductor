@@ -43,9 +43,10 @@ afterEach(() => {
 const names = () => listSkills().map((s) => `${s.name}:${s.source}:${s.enabled ? "on" : "off"}`);
 
 describe("skills library", () => {
-  it("ships plan, write, test, deploy and research, each with a name and a description", () => {
+  it("ships plan, write, test, deploy, research and flow, each with a name, a description and a trigger", () => {
     expect(names()).toEqual([
       "deploy:bundled:on",
+      "flow:bundled:on",
       "plan:bundled:on",
       "research:bundled:on",
       "test:bundled:on",
@@ -58,6 +59,7 @@ describe("skills library", () => {
       expect(s.description.length).toBeLessThanOrEqual(1024); // Agent Skills limit
       expect(text.split("\n").length).toBeLessThan(500); // Anthropic's guidance
       expect(text).toContain("finish_step"); // every step reports back for chains
+      expect(text).toMatch(/\*\*Runs when:\*\* .*Never\s+on its own\./s); // what triggers it
     }
     expect(readConfig().flows).toEqual({
       default: ["plan", "write", "test", "deploy"],
@@ -218,7 +220,14 @@ describe("skills library", () => {
     rmSync(join(skills, "plan"));
     symlinkSync(join(BUNDLED_SKILLS_DIR, "write"), join(skills, "plan"), "dir");
     buildPlugin(dbPath, "1.0.0");
-    expect(readdirSync(skills).sort()).toEqual(["deploy", "plan", "research", "test", "write"]);
+    expect(readdirSync(skills).sort()).toEqual([
+      "deploy",
+      "flow",
+      "plan",
+      "research",
+      "test",
+      "write",
+    ]);
     expect(readlinkSync(join(skills, "plan"))).toBe(join(BUNDLED_SKILLS_DIR, "plan"));
   });
 
@@ -241,7 +250,14 @@ describe("skills library", () => {
     );
     for (const r of await Promise.all(runs)) expect(r).toEqual({ code: 0, stderr: "" });
     const skills = join(repo.dir, ".git", "tam", "plugin", "skills");
-    expect(readdirSync(skills).sort()).toEqual(["deploy", "plan", "research", "test", "write"]);
+    expect(readdirSync(skills).sort()).toEqual([
+      "deploy",
+      "flow",
+      "plan",
+      "research",
+      "test",
+      "write",
+    ]);
   }, 30_000);
 });
 
@@ -251,6 +267,7 @@ describe("baton skills (CLI)", () => {
     const list = JSON.parse(runTam(repo.dir, ["skills", "--json"], env()).stdout);
     expect(list.skills.map((s: { name: string }) => s.name)).toEqual([
       "deploy",
+      "flow",
       "plan",
       "research",
       "test",

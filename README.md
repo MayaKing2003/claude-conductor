@@ -82,12 +82,21 @@ Baton ships four skills that every agent it starts can run:
 | `test` | Brings the tests up to date, runs them, checks the logic and the usual error sources, finds root causes, fixes, and reports each issue's status |
 | `deploy` | A fixed list of commands: review the diff, commit, rebase, push, open a PR, get CI green, merge only when you say yes, release if asked, verify |
 
+Each skill runs only when you (or a flow) start it, never on its own; the top of each
+skill file says exactly what triggers it. In step mode the plan starts with a one to three
+sentence summary for you and the write step prints what changed against the plan; in
+automatic mode the files are written for the next agent. `test` checks everything the
+task changed, or a part you name (`/baton:test the search ranking`); `deploy` ships the
+task's pull request, or a group of connected tasks' PRs (`/baton:deploy group`), and
+prints where each PR stands.
+
 Run them two ways:
 
 - **Step mode**, one at a time: press `s` on a task in the sidebar, run
   `baton step <task> plan`, or type `/baton:plan` in the agent. You check each result
   before the next.
-- **Automatic mode**, in a row: press `f`, or run `baton flow <task>`. Each step starts
+- **Automatic mode**, in a row: type `/baton:flow <request>` in an agent, press `f`, or run
+  `baton flow <task>`. Each step starts
   when the last one reports done, with the earlier steps' outputs passed along. A
   blocked step stops the chain and pings you; typing anything to the agent pauses it, so
   you can switch to step mode at any point (`baton flow resume <task>` continues).
@@ -233,12 +242,13 @@ Every command takes `--json`; errors are `{error: {code, message, hint}}` with e
 
 Tools the agent gets over MCP: `get_task_context`, `save_checkpoint`, `delegate_task`,
 `submit_handoff`, `list_handoffs`, `search_record` (the same search as `baton why`),
-`finish_step` (a skill reports its result), and `log_bug` (the test skill saves a bigger
+`finish_step` (a skill reports its result), `start_flow` (`/baton:flow` starts the cycle
+in the agent's own session), and `log_bug` (the test skill saves a bigger
 bug to the bug log).
 
 #### Skills, one step at a time
 
-Baton ships four skills, `plan`, `write`, `test` and `deploy` (plus `research`), and every Claude session it
+Baton ships four skills, `plan`, `write`, `test` and `deploy` (plus `research`, and `flow`, which runs the four in a row), and every Claude session it
 starts can run them as `/baton:plan`, `/baton:write`, and so on. Type one yourself in the
 agent, press `s` in the sidebar, or run `baton step <task> <skill>` from a shell; all three
 are recorded, and `baton steps <task>` (or the task's card) shows what each step produced.

@@ -5,7 +5,11 @@ argument-hint: "[what to build or fix] [mode=auto]"
 disable-model-invocation: true
 ---
 
-Turn a request into a plan someone could build from without asking you anything.
+**Runs when:** the person types `/baton:plan <request>`, picks `plan` with `s` in Baton's
+sidebar, or runs `baton plan "<request>"` or `baton step <task> plan`; or a flow starts its
+first step (`mode=auto`). Never on its own.
+
+Turn a request into a plan another agent could build from without asking anything.
 Don't change code.
 
 Request: $ARGUMENTS
@@ -64,10 +68,14 @@ equal, take the one more common in this codebase.
 
 ## 5. Write the plan
 Save it as `plans/<next number>-<slug>.md` (create `plans/` if missing; follow existing
-plans' numbering and style). Small, obvious changes get a short plan (10-20 lines: what
-changes, where, and the command that proves it). Otherwise use [template.md](template.md)
-and drop sections that don't apply. Either way:
-- First line: `Chosen approach: <name> (<one-line reason>)`.
+plans' numbering and style). The plan is for the agent that builds it (the write step):
+exact and complete. Small, obvious changes get a short plan (10-20 lines: what changes,
+where, and the command that proves it). Otherwise use [template.md](template.md) and drop
+sections that don't apply. Either way:
+- Typed by a person (no `mode=auto`): start the file with `Summary:` and one to three
+  plain sentences for that person: the goal and the changes you propose, no jargon or
+  paths. In `mode=auto`, leave the summary out; the whole file is for agents.
+- Then: `Chosen approach: <name> (<one-line reason>)`.
 - Requirements, each paired with the test or check that proves it.
 - Files to change with line numbers; new files marked new.
 - Tasks in build order, each small enough for its own test cycle, naming its files, the
@@ -85,7 +93,8 @@ still complete.
 Fix whatever fails a check.
 
 ## 7. Finish
-Print at most five lines: the plan's path, the chosen approach, the number of tasks, and
-any open question. If Baton's `finish_step` tool is available, call it with `output` set
+Typed by a person: print the plan's `Summary:` sentences, then the plan's path and any
+open question, and nothing else. In `mode=auto`, print one line: the path and the number
+of tasks. If Baton's `finish_step` tool is available, call it with `output` set
 to the plan's path, a one-paragraph `summary`, and `outcome` `done` (or `blocked`, with
 the reason).

@@ -5,6 +5,10 @@ argument-hint: "[question or area] [style | bugs] [mode=auto]"
 disable-model-invocation: true
 ---
 
+**Runs when:** the person types `/baton:research [question]`, picks `research` with `s` in
+Baton's sidebar, or runs `baton step <task> research`, `baton style learn <task>` (adds
+`style`) or follows `baton bugs patterns`' pointer (`bugs`). Never on its own.
+
 Describe the code exactly as it is. No suggestions, no judgments, no redesign.
 
 Input: $ARGUMENTS

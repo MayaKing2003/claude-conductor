@@ -4,6 +4,7 @@ import { logBugTool } from "./bugs";
 import { saveCheckpointTool } from "./checkpoint";
 import { getTaskContextTool } from "./context";
 import { delegateTaskTool } from "./delegate";
+import { startFlowTool } from "./flow";
 import { listHandoffsTool, submitHandoffTool } from "./handoff";
 import { searchRecordTool } from "./search";
 import { registerTools } from "./server";
@@ -17,6 +18,7 @@ registerTools(
   listHandoffsTool,
   searchRecordTool,
   finishStepTool,
+  startFlowTool,
   logBugTool,
 );
 

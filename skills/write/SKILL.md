@@ -5,11 +5,20 @@ argument-hint: "[plan path] [mode=auto]"
 disable-model-invocation: true
 ---
 
+**Runs when:** the person types `/baton:write [plan]`, picks `write` with `s` in Baton's
+sidebar, or runs `baton step <task> write`; or a flow reaches its write step
+(`mode=auto`). Never on its own.
+
 Build what the plan says, in the repo's style, and leave the repo passing its own checks.
+The output is the code changes (commits); nothing else is written.
 
 Input: $ARGUMENTS
-The input names a plan (usually `plans/<n>-<slug>.md`). Without one, use the newest plan
-for this task, or the task's instructions if there is no plan; say which you used.
+Find the plan, taking the first that exists, and say which you used:
+1. A plan file the input names (usually `plans/<n>-<slug>.md`).
+2. A plan written out in the input itself.
+3. A plan from this session's recent messages, or the newest file in `plans/` for this
+   task.
+4. The task's instructions (`get_task_context`), if there is no plan at all.
 `mode=auto` means Baton runs this as a flow step: don't stop to ask between tasks.
 
 ```
@@ -76,7 +85,10 @@ If Baton's `save_checkpoint` tool is available, save one: completed tasks, decis
 style deviations, verification (command and result), blockers, and next steps.
 
 ## 6. Finish
-Print a short summary: tasks done, commits, subtasks, deviations, questions, and the
-check result. If Baton's `finish_step` tool is available, call it with `output` set to
+Typed by a person: print a short, plain checkpoint they can read in ten seconds:
+- What changed, in two to four bullets (behavior, not file lists).
+- Against the plan: "as planned", or each deviation in one line with its reason.
+- The check result in numbers, and any question.
+In `mode=auto`, print only the check result line; the details go in `finish_step`. If Baton's `finish_step` tool is available, call it with `output` set to
 the plan path, a `summary` of the above, and `outcome` `done`, or `blocked` with the
 reason.
