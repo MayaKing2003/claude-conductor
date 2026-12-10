@@ -135,6 +135,11 @@ else; if you already bind it, tam leaves yours alone (`TAM_KEYS=0` skips it).
 Statuses: **needs you** (waiting on a permission prompt) · working · idle · starting ·
 no agent · ended.
 
+Demoing tam? `tam demo` builds a sample project at three save points in `~/tam-demo`
+(`1-just-started`, `2-halfway`, `3-finished`) in a few seconds, history and all, so you can
+show every state without waiting on agents. The halfway project's live agents are scripted
+replays; ⏎ on any task without an agent starts a real one. Run it again to reset.
+
 Older names still work: `tam start`, `switch`, `resume`, `task add`, `goal add`,
 `session list`.
 

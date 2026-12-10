@@ -1,6 +1,7 @@
 // `tam` command-line interface.
 import { Command, Help } from "commander";
 import { VERSION } from "../core/index";
+import { registerDemoCommand } from "./demo";
 import { registerHookCommand } from "./hook";
 import { registerSessionCommands } from "./sessions";
 import { registerTaskCommands } from "./tasks";
@@ -19,6 +20,7 @@ export function buildProgram(): Command {
   registerSessionCommands(program);
   registerHookCommand(program);
   registerMcpCommand(program);
+  registerDemoCommand(program);
   // Help lists commands in registration order; show the everyday ones in the order you use them.
   const order = [
     "ui",

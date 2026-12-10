@@ -15,13 +15,15 @@ export interface Ctx {
 export function action<A extends unknown[], T>(
   fn: (ctx: Ctx, ...args: A) => T,
   text?: (data: T) => string,
+  /** false: the command works outside a repository and gets no database. */
+  opts: { db?: false } = {},
 ) {
   return function (this: Command, ...args: A) {
     const json = Boolean(this.optsWithGlobals().json);
     let db: Db | undefined;
     try {
-      db = openRepoDb(process.cwd());
-      const data = fn({ db, json }, ...args);
+      if (opts.db !== false) db = openRepoDb(process.cwd());
+      const data = fn({ db: db as Db, json }, ...args);
       if (json) process.stdout.write(`${JSON.stringify(data ?? null, null, 2)}\n`);
       else if (text) {
         const out = text(data);
