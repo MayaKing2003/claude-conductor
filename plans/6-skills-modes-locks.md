@@ -38,6 +38,7 @@ own workflow, and never has two agents writing the same code at the same time.
 |---|---|---|---|
 | 0 | Research, proposals, this plan | none | done |
 | 1 | Groundwork: CLAUDE.md (module map, rules, checks) and CI (lint, types, tests with tmux) so every later step is checked | none | 0.5 h |
+| 1b | Rename to Baton (user decision 2026-12-10): command `baton` with `tam` kept as an alias, product name in UI and docs, plugin namespace `/baton:<skill>`; internal paths and env vars keep working for existing projects | 1 | 1 h |
 | 2 | Skills library (A1): bundled folder, user layer, config, `tam skills` commands, per-launch plugin dir, inline prompt for other harnesses | 1 | 2 h |
 | 3 | Step mode (B1 part 1): `typeLine` helper with Enter checks, `steps` table, `finish_step` tool, `tam step`, `/tam:` detection in UserPromptSubmit, sidebar step line and key | 2 | 2 h |
 | 4 | Automatic mode (B1 part 2): flows config, `flow_runs`, Stop-hook continuation with gates, pause on user prompt, resume, `delegate_task` `flow`, B2 fallback | 3 | 3 h |
