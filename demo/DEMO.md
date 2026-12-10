@@ -51,13 +51,17 @@ Talking points between steps:
 
 ## Recording
 
-The repo holds text captures only (`demo/captures/`). To make screenshots and video:
+Steps 1–7 are recorded already: `demo/media/halfway.mp4` and `halfway.gif` (about 2½
+minutes) and screenshots `demo/media/01-…png` to `11-…png`. To re-record after a UI change:
 
-1. `baton demo` to reset the projects.
-2. Set the terminal to about 160×45, a dark theme, and a font size readable at 1080p.
-3. Record each row of the script as its own clip, so a mistake costs one clip.
-4. Screenshots worth having: the halfway sidebar (step 1), the flow card (3), the waiting
-   subtask (4), the rollover history (5), each settings tab (7), and the four-skill history (8).
+```bash
+brew install vhs               # once
+vhs demo/tapes/halfway.tape    # from the repo root; about 3 minutes
+```
+
+The tape builds a fresh demo in a temp folder, runs on its own tmux server with a plain
+prompt (no username or hostname on screen), and uses the scripted stand-in agents, so it
+makes no model calls. Steps 8–10 need a real Claude session; record those by hand.
 
 ## Rehearsal
 
