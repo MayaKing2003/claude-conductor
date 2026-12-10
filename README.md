@@ -123,7 +123,11 @@ lists what happened. The header shows how long the oldest wait has been. A termi
 starts needing you (tmux flags the window; `TAM_BELL=0` turns it off). Away from the
 keyboard? `baton notify https://ntfy.sh/<your-topic>` pings your phone when an agent
 needs you or a subtask hands back (any other URL gets a JSON webhook; `--test`, `--off`). `/` filters,
-`c`/`C` create a task or subtask in place, `h` shows history, `?` lists every key.
+`c`/`C` create a task or subtask in place, `h` shows history, `?` lists every key. The
+⚙ in the header's top-right corner (click it, or press `,`) opens settings: turn the bug
+log, history and rollover on or off, browse every command, and see the files you can edit
+to customize Baton. Baton turns on tmux mouse mode in its own workspace for the click;
+`TAM_MOUSE=0` leaves it off.
 
 Moving around:
 

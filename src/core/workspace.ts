@@ -125,6 +125,8 @@ export const BACK_COMMAND = `select-window -t :${MAIN_WINDOW} ; select-pane -t '
 export function installKeyBindings(name: string): void {
   try {
     tmux("set-option", "-t", `=${name}:`, "@tam_workspace", "1");
+    // clicks: the sidebar's ⚙, and moving between panes. This session only; TAM_MOUSE=0 skips.
+    if (process.env.TAM_MOUSE !== "0") tmux("set-option", "-t", `=${name}:`, "mouse", "on");
     if (process.env.TAM_KEYS === "0") return;
     // a binding of your own: leave it (ours is rebound, which also repairs an older one)
     let root = "";

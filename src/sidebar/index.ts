@@ -1,12 +1,16 @@
 // `baton sidebar`: runs in the left pane of the workspace's main window.
 import { spawn } from "node:child_process";
-import { basename } from "node:path";
+import { homedir } from "node:os";
+import { basename, join } from "node:path";
+import type { Command } from "commander";
 import { render } from "ink";
 import { createElement } from "react";
 import {
   activeRun,
+  bugLogPath,
   catchUp,
   checkStep,
+  configDir,
   createTask,
   detachWorkspace,
   ensureWorkspace,
@@ -20,16 +24,51 @@ import {
   openTask,
   paneInView,
   pruneLaunchConfigs,
+  readSettings,
   reconcileSessions,
   resolveDbPath,
   resolveFlow,
+  STYLE_FILE,
   startReadyTasks,
   stopTask,
   TAM_BIN,
+  toggleSetting,
   workspaceName,
 } from "../core";
 import { App, type CreateInput } from "./App";
 import { createRowCache, type RowFilter } from "./model";
+import { mouseInput } from "./mouse";
+import type { CommandHelp, CustomFile } from "./Settings";
+
+/** Every visible command and subcommand, from the CLI's own definitions. */
+export function commandList(program: Command): CommandHelp[] {
+  const out: CommandHelp[] = [];
+  const walk = (cmd: Command, prefix: string) => {
+    for (const c of cmd.commands) {
+      if ((c as unknown as { _hidden?: boolean })._hidden) continue;
+      const name = `${prefix}${c.name()}`;
+      out.push({ name, description: c.description().split("\n")[0] ?? "" });
+      walk(c, `${name} `);
+    }
+  };
+  walk(program, "");
+  return out.filter((c) => c.name !== "help");
+}
+
+/** The files people edit to make Baton their own (repo files relative, yours from ~). */
+export function customFiles(home = homedir()): CustomFile[] {
+  const cfg = configDir();
+  const mine = (p: string) => (p.startsWith(`${home}/`) ? `~${p.slice(home.length)}` : p);
+  return [
+    { path: mine(join(cfg, "config.json")), what: "settings, flows, skills turned off" },
+    { path: mine(join(cfg, "skills")), what: "your skills (baton skills edit)" },
+    { path: mine(join(cfg, "style.md")), what: "your starter style guide" },
+    { path: STYLE_FILE, what: "this repo's style guide" },
+    { path: ".baton/deploy.md", what: "this repo's deploy steps" },
+    { path: "CLAUDE.md", what: "what agents read first here" },
+    { path: mine(bugLogPath()), what: "the bug log (baton bugs)" },
+  ];
+}
 
 /** How often to check tmux (dead panes, layout) — less often than the DB poll. */
 const TMUX_CHECK_MS = 2000;
@@ -104,8 +143,21 @@ export async function runSidebar(): Promise<void> {
     rows.invalidate();
   };
 
+  const { buildProgram } = await import("../cli/index");
+  const commands = commandList(buildProgram());
+  const mouse = process.env.TAM_MOUSE === "0" || !process.stdin.isTTY ? undefined : mouseInput();
+
   const props = {
     title: `baton · ${basename(root)}`,
+    settings: {
+      read: readSettings,
+      toggle: (name: "bugs" | "history" | "rollover", at?: number) => {
+        toggleSetting(name, at);
+      },
+      commands: () => commands,
+      files: () => customFiles(),
+    },
+    clicks: mouse?.onClick,
     load,
     inView,
     open,
@@ -148,9 +200,11 @@ export async function runSidebar(): Promise<void> {
   // ctrl+c detaches (like q) instead of killing the sidebar
   // interactive: the sidebar always runs in a tmux pane; without this, Ink draws nothing
   // until exit whenever CI is set in the environment (e.g. inherited by the tmux server)
+  mouse?.enable();
   const app = render(createElement(App, { ...props, epoch, height: height() }), {
     exitOnCtrlC: false,
     interactive: true,
+    ...(mouse ? { stdin: mouse.stdin } : {}),
   });
   // When tmux resizes the pane (layout changes, window resize), Ink can leave stale
   // frames behind; wipe the screen and repaint from scratch.
@@ -160,5 +214,6 @@ export async function runSidebar(): Promise<void> {
     app.rerender(createElement(App, { ...props, epoch: ++epoch, height: height() })); // new prop: forces a paint
   });
   await app.waitUntilExit();
+  mouse?.disable();
   db.close();
 }

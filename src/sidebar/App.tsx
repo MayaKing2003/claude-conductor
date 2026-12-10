@@ -1,5 +1,5 @@
 // The sidebar UI. All I/O is injected so it can be tested without a DB or tmux.
-import { Box, type DOMElement, measureElement, Text, useInput } from "ink";
+import { Box, type DOMElement, measureElement, Text, useInput, useStdout } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   formatDuration,
@@ -9,6 +9,7 @@ import {
 } from "../core/history";
 import type { Step } from "../core/steps";
 import { badge, type GoalRow, inboxQueue, type Row, type RowFilter, type TaskRow } from "./model";
+import { SettingsPanel, type SettingsProps } from "./Settings";
 
 export interface SidebarProps {
   title: string;
@@ -47,6 +48,10 @@ export interface SidebarProps {
     start: (taskId: number) => void;
     resume: (taskId: number) => void;
   };
+  /** `,` or a click on ⚙: the settings panel. */
+  settings?: Omit<SettingsProps, "close" | "height">;
+  /** Subscribe to mouse clicks (column, row, 1-based); returns an unsubscribe. */
+  clicks?: (onClick: (col: number, row: number) => void) => () => void;
 }
 
 export interface SkillChoice {
@@ -54,7 +59,10 @@ export interface SkillChoice {
   summary: string;
 }
 
-type View = { kind: "list" } | { kind: "history"; taskId: number; offset: number };
+type View =
+  | { kind: "list" }
+  | { kind: "history"; taskId: number; offset: number }
+  | { kind: "settings" };
 
 const isTask = (r: Row): r is TaskRow => r.kind === "task";
 
@@ -119,6 +127,7 @@ export const KEYMAP: { keys: string; footer?: string; help: string }[] = [
   { keys: "g G", help: "first / last (home end)" },
   { keys: "esc", help: "cancel · clear · back" },
   { keys: "q", help: "leave (agents keep going)" },
+  { keys: ",", help: "⚙ settings and commands" },
   { keys: "?", footer: "keys", help: "this help" },
 ];
 
@@ -131,6 +140,7 @@ function keyEnabled(keys: string, p: Partial<SidebarProps>): boolean {
   if (keys === "s") return Boolean(p.runStep && p.skills);
   if (keys === "f") return Boolean(p.flow);
   if (keys === "q") return Boolean(p.detach);
+  if (keys === ",") return Boolean(p.settings);
   return true;
 }
 
@@ -198,6 +208,8 @@ export function App({
   skills,
   runStep,
   flow,
+  settings,
+  clicks,
   intervalMs = 500,
   height,
 }: SidebarProps) {
@@ -225,6 +237,16 @@ export function App({
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState("");
   const [showHelp, setShowHelp] = useState(false);
+  const { stdout } = useStdout();
+  // a click on ⚙ (the header's top-right corner) opens or closes settings
+  useEffect(() => {
+    if (!clicks || !settings) return;
+    return clicks((col, row) => {
+      if (row <= 3 && col >= ((stdout as { columns?: number }).columns || 38) - 3) {
+        setView((v) => (v.kind === "settings" ? { kind: "list" } : { kind: "settings" }));
+      }
+    });
+  }, [clicks, settings, stdout]);
   // The list scrolls: measure the space it gets, and draw from `topRef` down.
   const listRef = useRef<DOMElement>(null);
   const [listSpace, setListSpace] = useState(Number.POSITIVE_INFINITY);
@@ -401,6 +423,7 @@ export function App({
       }
       return;
     }
+    if (view.kind === "settings") return; // the panel handles its own keys
     if (showHelp) {
       setShowHelp(false); // any key closes help
       return;
@@ -489,6 +512,8 @@ export function App({
       setMode({ kind: "create", parentTaskId: input === "C" ? selectedRef.current : undefined });
     } else if (input === "?") {
       setShowHelp(true);
+    } else if (input === "," && settings) {
+      setView({ kind: "settings" });
     } else if (key.escape && query) {
       setQuery("");
     } else if (input === "a") {
@@ -528,6 +553,7 @@ export function App({
               skills,
               runStep,
               flow,
+              settings,
             }),
           ).map((k) => (
             <Box key={k.keys}>
@@ -542,6 +568,12 @@ export function App({
         </Card>
         <Text dimColor> any key to close</Text>
       </Box>
+    );
+  }
+
+  if (view.kind === "settings" && settings) {
+    return (
+      <SettingsPanel {...settings} height={height ?? 30} close={() => setView({ kind: "list" })} />
     );
   }
 
@@ -599,6 +631,7 @@ export function App({
         oldestWait={oldest ? ago(oldest) : null}
         working={count("working") + count("starting")}
         idle={count("idle")}
+        gear={Boolean(settings)}
       />
       {(mode.kind === "filter" || query) && (
         <Box paddingX={1} flexShrink={0}>
@@ -728,6 +761,8 @@ function Header(props: {
   oldestWait: string | null;
   working: number;
   idle: number;
+  /** Show ⚙ in the top-right corner (opens settings). */
+  gear?: boolean;
 }) {
   const { waiting, working, idle } = props;
   const none = waiting + working + idle === 0;
@@ -737,7 +772,15 @@ function Header(props: {
         <Text bold wrap="truncate">
           {props.title}
         </Text>
-        <Text dimColor>{props.filter}</Text>
+        <Box flexShrink={0} marginLeft={1}>
+          <Text dimColor>{props.filter}</Text>
+          {props.gear && (
+            <Text color="cyan" bold>
+              {" "}
+              ⚙
+            </Text>
+          )}
+        </Box>
       </Box>
       <Box>
         {none && <Text dimColor>no agents running</Text>}
