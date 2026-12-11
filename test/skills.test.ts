@@ -45,12 +45,12 @@ const names = () => listSkills().map((s) => `${s.name}:${s.source}:${s.enabled ?
 describe("skills library", () => {
   it("ships plan, write, test, deploy, research and flow, each with a name, a description and a trigger", () => {
     expect(names()).toEqual([
+      "plan:bundled:on",
+      "write:bundled:on",
+      "test:bundled:on",
       "deploy:bundled:on",
       "flow:bundled:on",
-      "plan:bundled:on",
       "research:bundled:on",
-      "test:bundled:on",
-      "write:bundled:on",
     ]);
     for (const s of listSkills()) {
       const text = readFileSync(join(s.path, "SKILL.md"), "utf8");
@@ -266,12 +266,12 @@ describe("baton skills (CLI)", () => {
   it("lists, creates, edits, removes and restores with --json", () => {
     const list = JSON.parse(runTam(repo.dir, ["skills", "--json"], env()).stdout);
     expect(list.skills.map((s: { name: string }) => s.name)).toEqual([
+      "plan",
+      "write",
+      "test",
       "deploy",
       "flow",
-      "plan",
       "research",
-      "test",
-      "write",
     ]);
     expect(list.flows.default).toEqual(["plan", "write", "test", "deploy"]);
 

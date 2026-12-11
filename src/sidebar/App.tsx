@@ -753,7 +753,13 @@ export function App({
           <Text dimColor>⏎ create · esc cancel</Text>
         </Card>
       ) : (
-        current && <Detail row={current} news={news} />
+        current && (
+          <Detail
+            row={current}
+            news={news}
+            newsLines={height !== undefined && height < 30 ? 1 : NEWS_LINES}
+          />
+        )
       )}
       <KeyBar keys={footer} />
       {message && (
@@ -955,7 +961,16 @@ function ContextLine({ pct, rollover, at }: NonNullable<TaskRow["context"]>) {
   );
 }
 
-function Detail({ row, news }: { row: TaskRow; news: HistoryEntry[] }) {
+/** The selected task's card. A short terminal gets one news line, so the list keeps room. */
+function Detail({
+  row,
+  news,
+  newsLines,
+}: {
+  row: TaskRow;
+  news: HistoryEntry[];
+  newsLines: number;
+}) {
   const b = badge(row.status, row.task.lifecycle);
   const state = row.status
     ? `${b.text}${row.statusSince ? ` for ${ago(row.statusSince)}` : ""}${row.since ? ` · up ${ago(row.since)}` : ""}`
@@ -1021,7 +1036,7 @@ function Detail({ row, news }: { row: TaskRow; news: HistoryEntry[] }) {
           • {row.unseen} new since you looked
         </Text>
       )}
-      {news.slice(-NEWS_LINES).map((e) => (
+      {news.slice(-newsLines).map((e) => (
         <Text key={`${e.at}${e.kind}${e.taskId}${e.text}`} wrap="truncate">
           <Text color={KIND_COLOR[e.kind]}>{HISTORY_SYMBOL[e.kind]}</Text>
           {e.depth ? <Text dimColor> #{e.taskId}</Text> : null} {e.text}

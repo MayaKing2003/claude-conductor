@@ -71,11 +71,18 @@ export function skillDescription(text: string): string {
 export const firstSentence = (description: string): string =>
   description.split(/(?<=\.)\s/)[0] ?? "";
 
+/** The main workflow comes first in every list, in the order it runs; the rest by name. */
+const WORKFLOW = ["plan", "write", "test", "deploy"];
+const workflowOrder = (a: string, b: string): number => {
+  const rank = (n: string) => (WORKFLOW.includes(n) ? WORKFLOW.indexOf(n) : WORKFLOW.length);
+  return rank(a) - rank(b) || a.localeCompare(b);
+};
+
 export function listSkills(): SkillInfo[] {
   const bundled = new Set(skillNamesIn(BUNDLED_SKILLS_DIR));
   const yours = new Set(skillNamesIn(userSkillsDir()));
   const { disabled } = readConfig();
-  return [...new Set([...bundled, ...yours])].sort().map((name) => {
+  return [...new Set([...bundled, ...yours])].sort(workflowOrder).map((name) => {
     const path = yours.has(name) ? join(userSkillsDir(), name) : join(BUNDLED_SKILLS_DIR, name);
     return {
       name,
