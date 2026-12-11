@@ -401,4 +401,7 @@ npm run coverage   # src/core coverage
 ```
 
 Coverage of `src/core` at 1.1.1: 85% of statements, 76% of branches, 92% of functions
-(356 tests). CI runs the check on Ubuntu (Node 22 and 24) and macOS (Node 24).
+(358 tests). CI runs the check on Ubuntu (Node 22 and 24) and macOS (Node 24).
+`test/reliability.test.ts` checks the two reliability targets: 95% of status changes
+reach the sidebar within a second (about 0.6 s worst case, counting a full sidebar
+refresh), and every committed checkpoint survives 50 forced kills of the writing process.
