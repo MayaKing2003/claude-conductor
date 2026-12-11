@@ -1,6 +1,6 @@
 // Git worktrees for child tasks.
 //
-// Each delegated coding task gets branch `baton/<id>-<slug>` (older tasks: `tam/...`) checked out at
+// Each delegated coding task gets branch `tandem/<id>-<slug>` (older tasks: `tam/...`) checked out at
 // <main repo>/.tam/worktrees/<id>-<slug>. Living under the main checkout means Claude
 // Code treats it as trusted (no trust prompt for the child agent); `.tam/` is added to
 // .git/info/exclude so the main checkout never shows it as untracked.
@@ -28,7 +28,7 @@ export function slugify(title: string): string {
 }
 
 export const branchFor = (task: Pick<Task, "id" | "title">) =>
-  `baton/${task.id}-${slugify(task.title)}`;
+  `tandem/${task.id}-${slugify(task.title)}`;
 
 /** Add `.tam/` to the repository's info/exclude (once). */
 export function excludeTamDir(root: string): void {
@@ -152,14 +152,14 @@ export function removeWorktree(
     throw new TamError(
       "NOT_OPEN",
       `task #${taskId} is still open`,
-      "land it or close it first (`baton land`, `baton done`)",
+      "land it or close it first (`tandem land`, `tandem done`)",
     );
   }
   if (getActiveSession(db, taskId)) {
     throw new TamError(
       "CONFLICT",
       `task #${taskId}'s agent is still running`,
-      `baton stop ${taskId}`,
+      `tandem stop ${taskId}`,
     );
   }
   const path = task.worktreePath;
@@ -168,7 +168,7 @@ export function removeWorktree(
       throw new TamError(
         "CONFLICT",
         `${path} has uncommitted changes`,
-        "commit or discard them first; Baton won't delete unsaved work",
+        "commit or discard them first; Tandem won't delete unsaved work",
       );
     }
     git(root, "worktree", "remove", path);

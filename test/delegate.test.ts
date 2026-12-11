@@ -64,7 +64,7 @@ describe("delegate_task tool", () => {
     expect(r.isError).toBe(false);
     expect(r.data).toMatchObject({
       childTaskId: 2,
-      branch: "baton/2-write-callback-tests",
+      branch: "tandem/2-write-callback-tests",
       baseRef: git(repo.dir, "rev-parse", "HEAD"),
     });
     expect(r.data.warnings[0]).toMatch(/uncommitted/);
@@ -81,7 +81,9 @@ describe("delegate_task tool", () => {
     expect(fake.cwd).toBe(r.data.worktreePath);
     expect(fake.env.TAM_TASK_ID).toBe(String(child.id));
     expect(fake.argv.at(-2)).toBe("--");
-    expect(fake.argv.at(-1)).toContain('Start on your delegated baton task "Write callback tests"');
+    expect(fake.argv.at(-1)).toContain(
+      'Start on your delegated tandem task "Write callback tests"',
+    );
 
     // the child's brief tells it about the parent and how to hand off
     const brief = getTaskContext(db, child.id).brief;

@@ -78,8 +78,8 @@ describe("handleHook", () => {
     saveCheckpoint(db, { taskId: s.taskId, nextSteps: ["wire the callback route"] });
     const ctx = handleHook(db, s.id, "SessionStart", { source: "startup" })?.hookSpecificOutput
       ?.additionalContext;
-    expect(ctx).toContain("[baton] Saved context");
-    expect(ctx).toContain("# baton task #1: t");
+    expect(ctx).toContain("[tandem] Saved context");
+    expect(ctx).toContain("# tandem task #1: t");
     expect(ctx).toContain("1. wire the callback route");
     expect(handleHook(db, s.id, "PostToolUse", {})).toBeUndefined();
   });
@@ -90,14 +90,14 @@ describe("handleHook", () => {
       childTaskId: child.id,
       outcome: "completed",
       summary: "12 tests added, all passing",
-      git: { branch: "baton/2-write-tests", commit: "abcdef123" },
+      git: { branch: "tandem/2-write-tests", commit: "abcdef123" },
     });
     expect(handleHook(db, s.id, "Stop", {})).toBeUndefined(); // not mid-turn
     const ctx = handleHook(db, s.id, "UserPromptSubmit", { prompt: "status?" })?.hookSpecificOutput
       ?.additionalContext;
     expect(ctx).toContain("A delegated child task has reported back");
-    expect(ctx).toContain('Child #2 "Write tests" — completed (baton/2-write-tests @ abcdef1)');
-    expect(ctx).toContain("`baton/2-write-tests`, not merged");
+    expect(ctx).toContain('Child #2 "Write tests" — completed (tandem/2-write-tests @ abcdef1)');
+    expect(ctx).toContain("`tandem/2-write-tests`, not merged");
     expect(listHandoffs(db, s.taskId)).toEqual([]);
     expect(handleHook(db, s.id, "UserPromptSubmit", { prompt: "again" })).toBeUndefined();
   });

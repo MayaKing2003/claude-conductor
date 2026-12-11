@@ -1,9 +1,9 @@
 // Session rollover: before a Claude session's context fills, the agent updates the task's
 // summary (a checkpoint) and a fresh session continues from it.
 //
-// The status line (`baton statusline`) reports context use; at the threshold the session
+// The status line (`tandem statusline`) reports context use; at the threshold the session
 // is marked due. At the end of the agent's turn the Stop hook asks for the summary
-// (asked); at the next Stop a detached `baton rollover` starts the new session, swaps it
+// (asked); at the next Stop a detached `tandem rollover` starts the new session, swaps it
 // into view if the old one was showing, and ends the old one (rolling, then done).
 import { spawn } from "node:child_process";
 import { readSettings } from "./config";
@@ -34,7 +34,7 @@ export const SUMMARY_GUIDE = [
   "short as possible without losing any of that: usually 200-800 words.",
 ].join(" ");
 
-export const ROLLOVER_REQUEST = `[baton] This session's context is nearly full, so Baton will continue the task in a fresh session. Before that, update the task's summary: call save_checkpoint with requests, current, completed, decisions, tried, files, verification, blockers and nextSteps. ${SUMMARY_GUIDE} Then end your turn; don't start new work.`;
+export const ROLLOVER_REQUEST = `[tandem] This session's context is nearly full, so Tandem will continue the task in a fresh session. Before that, update the task's summary: call save_checkpoint with requests, current, completed, decisions, tried, files, verification, blockers and nextSteps. ${SUMMARY_GUIDE} Then end your turn; don't start new work.`;
 
 export interface ContextUse {
   /** Percent of the context used before Claude would compact (0-100). */
@@ -91,7 +91,7 @@ const STUCK_MS = 10 * 60_000;
 
 /** First prompt of a subtask's fresh session when nothing else is pending. */
 export const CONTINUE_PROMPT =
-  "[baton] This is a fresh session for your task: the previous one's context was nearly full. Your summary is in the brief above. Carry on from what's in progress and the next steps.";
+  "[tandem] This is a fresh session for your task: the previous one's context was nearly full. Your summary is in the brief above. Carry on from what's in progress and the next steps.";
 
 /**
  * What the session would be told next at the end of this turn, applying the flow's gates
@@ -165,7 +165,7 @@ export interface RolloverResult {
 }
 
 /**
- * `baton rollover <session>`: once the old agent is idle, start a fresh session for the
+ * `tandem rollover <session>`: once the old agent is idle, start a fresh session for the
  * task, show it where the old one was, and end the old one. The fresh session gets the
  * flow step that was in flight, or what the old one would have been told next, or (a
  * subtask, which works on its own) a prompt to carry on.

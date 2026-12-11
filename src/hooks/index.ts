@@ -1,4 +1,4 @@
-// Claude Code hook handlers. Each managed session's hooks run `baton hook <Event>` with the
+// Claude Code hook handlers. Each managed session's hooks run `tandem hook <Event>` with the
 // event JSON on stdin and TAM_SESSION_ID / TAM_DB in the environment.
 //
 // Rules: never block or break the agent. Unmanaged sessions (no TAM_SESSION_ID) are
@@ -92,13 +92,13 @@ export const briefProvider: ContextProvider = (db, session, event) => {
   if (event !== "SessionStart") return undefined;
   const { brief } = getTaskContext(db, session.taskId);
   return [
-    "[baton] Saved context for the task this session is working on:",
+    "[tandem] Saved context for the task this session is working on:",
     "",
     brief,
     "",
     readSettings().history
       ? "Continue from the next steps above unless the user says otherwise. Save a checkpoint (save_checkpoint) after meaningful progress and before stopping."
-      : "Continue from the next steps above unless the user says otherwise. Baton asks for a checkpoint when it needs one.",
+      : "Continue from the next steps above unless the user says otherwise. Tandem asks for a checkpoint when it needs one.",
   ].join("\n");
 };
 registerContextProvider(briefProvider);
@@ -114,7 +114,7 @@ export const handoffProvider: ContextProvider = (db, session, event) => {
   const lines = handoffs.map((h) => formatHandoff(h, findTask(db, h.childTaskId)?.title));
   const branches = [...new Set(handoffs.map((h) => h.gitBranch).filter(Boolean))];
   return [
-    `[baton] ${handoffs.length === 1 ? "A delegated child task has" : `${handoffs.length} delegated child tasks have`} reported back:`,
+    `[tandem] ${handoffs.length === 1 ? "A delegated child task has" : `${handoffs.length} delegated child tasks have`} reported back:`,
     ...lines,
     branches.length
       ? `Their work is on ${branches.map((b) => `\`${b}\``).join(", ")}, not merged. Review it, and merge only if the user agrees.`
@@ -208,7 +208,7 @@ export function handleHook(
   if (status) recordSessionStatus(db, session.id, status);
   if (event === "UserPromptSubmit" && typeof input.prompt === "string") {
     try {
-      const step = noteStepPrompt(db, session.taskId, session.id, input.prompt); // /baton:<skill>
+      const step = noteStepPrompt(db, session.taskId, session.id, input.prompt); // /tandem:<skill>
       flowOnPrompt(db, session.taskId, step, input.prompt); // anything else the user types pauses a flow
     } catch (err) {
       logHookError(process.env.TAM_DB, event, err);

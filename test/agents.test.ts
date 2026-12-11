@@ -32,7 +32,7 @@ describe("otherAgentLaunch", () => {
   const task = createTask(db, { goalId: createGoal(db, { title: "g" }).id, title: "Parser" });
   const input = {
     task,
-    brief: "# baton task #1: Parser",
+    brief: "# tandem task #1: Parser",
     env: { TAM_DB: '/x "y"/tam.db', TAM_TASK_ID: "1", TAM_SESSION_ID: "s" },
     mcp: { command: "/usr/bin/node", args: ["/t/bin/tam.mjs", "mcp"] },
   };
@@ -42,21 +42,21 @@ describe("otherAgentLaunch", () => {
     expect(hooks).toBe(false);
     expect(args.slice(0, 6)).toEqual([
       "-c",
-      'mcp_servers.baton.command="/usr/bin/node"',
+      'mcp_servers.tandem.command="/usr/bin/node"',
       "-c",
-      'mcp_servers.baton.args=["/t/bin/tam.mjs","mcp"]',
+      'mcp_servers.tandem.args=["/t/bin/tam.mjs","mcp"]',
       "-c",
-      'mcp_servers.baton.env={TAM_DB="/x \\"y\\"/tam.db",TAM_TASK_ID="1",TAM_SESSION_ID="s"}',
+      'mcp_servers.tandem.env={TAM_DB="/x \\"y\\"/tam.db",TAM_TASK_ID="1",TAM_SESSION_ID="s"}',
     ]);
     expect(args[6]).toMatch(
-      /^# baton task #1: Parser\n\n---\n.*save_checkpoint.*\n\nContinue this task/s,
+      /^# tandem task #1: Parser\n\n---\n.*save_checkpoint.*\n\nContinue this task/s,
     );
   });
 
   it("starts Gemini CLI interactively with the brief", () => {
     const { args } = otherAgentLaunch("gemini", { ...input, initialPrompt: "Go." });
     expect(args[0]).toBe("-i");
-    expect(args[1]).toContain("Baton records your commits");
+    expect(args[1]).toContain("Tandem records your commits");
     expect(args[1]?.endsWith("Go.")).toBe(true);
   });
 
@@ -65,7 +65,7 @@ describe("otherAgentLaunch", () => {
   });
 });
 
-describe("baton open --agent", () => {
+describe("tandem open --agent", () => {
   let repo: ReturnType<typeof tempRepo>;
   let socket: string;
   beforeEach(() => {

@@ -1,4 +1,4 @@
-// `baton style`: the repo's style guide that the write skill follows.
+// `tandem style`: the repo's style guide that the write skill follows.
 import type { Command } from "commander";
 import {
   addGuideline,
@@ -47,7 +47,7 @@ export function registerStyleCommands(program: Command): void {
   const style = program
     .command("style")
     .helpGroup(TASKS)
-    .description("The repo's style guide (.baton/style.md) that agents follow when writing code")
+    .description("The repo's style guide (.tandem/style.md) that agents follow when writing code")
     .action(
       action(
         () => {
@@ -56,15 +56,15 @@ export function registerStyleCommands(program: Command): void {
         },
         (c) =>
           c
-            ? `${checkText(c)}\n${dim('Edit: baton style edit · add: baton style add "…" · mode: baton style docs humans|agents')}`
-            : `No style guide yet. Create one: baton style init`,
+            ? `${checkText(c)}\n${dim('Edit: tandem style edit · add: tandem style add "…" · mode: tandem style docs humans|agents')}`
+            : `No style guide yet. Create one: tandem style init`,
       ),
     );
 
   style
     .command("init")
     .description(
-      "Create .baton/style.md from the starter guide (yours in ~/.config/baton/style.md, else Baton's)",
+      "Create .tandem/style.md from the starter guide (yours in ~/.config/tandem/style.md, else Tandem's)",
     )
     .option("--docs <mode>", "documentation mode: humans (default) or agents")
     .action(
@@ -122,7 +122,7 @@ export function registerStyleCommands(program: Command): void {
             dbPath: resolveDbPath(),
           }),
         (r) =>
-          `Sent the research skill to #${r.step.taskId} (${r.line}). It adds guidelines with \`baton style add\` and reports where the code disagrees with the guide.`,
+          `Sent the research skill to #${r.step.taskId} (${r.line}). It adds guidelines with \`tandem style add\` and reports where the code disagrees with the guide.`,
       ),
     );
 

@@ -5,7 +5,7 @@ import { defineTool } from "./server";
 export const saveCheckpointTool = defineTool({
   name: "save_checkpoint",
   description: [
-    "Save a checkpoint of your current baton task: the summary the next session starts",
+    "Save a checkpoint of your current tandem task: the summary the next session starts",
     "from (it can't see this conversation). Short strings; omit empty fields.",
     "requests: the person's instructions, quoted, latest last; a changed one as",
     "'X (replaces earlier: Y)', an unclear conflict as 'UNRESOLVED: X vs Y'.",

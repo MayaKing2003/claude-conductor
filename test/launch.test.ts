@@ -37,7 +37,7 @@ afterEach(() => {
   repo.cleanup();
 });
 
-describe("baton start", () => {
+describe("tandem start", () => {
   it("launches the agent in a hidden tmux window with per-launch config", async () => {
     const out = join(repo.root, "fake.json");
     const r = runTam(repo.dir, ["--json", "start", "1"], env(`FAKE_OUT=${shQuote(out)}`));
@@ -49,8 +49,8 @@ describe("baton start", () => {
     const fake = await waitFor(() => existsSync(out) && JSON.parse(readFileSync(out, "utf8")));
     const argv: string[] = fake.argv;
     expect(argv[argv.indexOf("--session-id") + 1]).toBe(res.session.claudeSessionId);
-    expect(argv[argv.indexOf("--allowedTools") + 1]).toBe("mcp__baton");
-    expect(argv.join(" ")).toContain("baton task #1");
+    expect(argv[argv.indexOf("--allowedTools") + 1]).toBe("mcp__tandem");
+    expect(argv.join(" ")).toContain("tandem task #1");
     expect(fake.env).toMatchObject({ TAM_TASK_ID: "1", TAM_SESSION_ID: res.session.id });
     expect(fake.env.TAM_DB).toBe(join(repo.dir, ".git", "tam", "tam.db"));
     expect(fake.cwd).toBe(repo.dir);
@@ -61,8 +61,8 @@ describe("baton start", () => {
     expect(settings).toEqual(hookSettings());
     expect(settings.hooks.Stop[0].hooks[0].command).toMatch(/tam\.mjs hook Stop$/);
     const mcp = JSON.parse(readFileSync(argv[argv.indexOf("--mcp-config") + 1] as string, "utf8"));
-    expect(mcp.mcpServers.baton.args.at(-1)).toBe("mcp");
-    // Baton's skills come in as a session-only plugin (/baton:plan etc.)
+    expect(mcp.mcpServers.tandem.args.at(-1)).toBe("mcp");
+    // Tandem's skills come in as a session-only plugin (/tandem:plan etc.)
     const plugin = argv[argv.indexOf("--plugin-dir") + 1] as string;
     expect(plugin).toBe(join(repo.dir, ".git", "tam", "plugin"));
     expect(existsSync(join(plugin, "skills", "plan", "SKILL.md"))).toBe(true);

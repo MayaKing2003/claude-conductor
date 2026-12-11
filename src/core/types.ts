@@ -93,7 +93,7 @@ export interface Task {
   branch: string | null;
   worktreePath: string | null;
   baseRef: string | null;
-  /** The coding agent `baton open` starts for it. */
+  /** The coding agent `tandem open` starts for it. */
   agent: AgentName;
   createdAt: string;
   updatedAt: string;

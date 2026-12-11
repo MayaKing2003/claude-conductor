@@ -2,7 +2,7 @@
 Output demo/media/clips/04-subtasks-land.mp4
 Source demo/tapes/_setup.tape
 Show
-Type "baton"
+Type "tandem"
 Enter
 Sleep 3s
 Type "g"
@@ -16,13 +16,13 @@ Type "j"
 Sleep 4s
 Type "q"
 Sleep 1s
-Type "clear; baton land 7"
+Type "clear; tandem land 7"
 Enter
 Sleep 4s
-Type "baton land 7 --merge"
+Type "tandem land 7 --merge"
 Enter
 Sleep 5s
-Type "clear; baton list"
+Type "clear; tandem list"
 Enter
 Sleep 5s
 Source demo/tapes/_end.tape

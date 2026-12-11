@@ -1,5 +1,5 @@
 // Automatic mode: a flow runs skills in order on one task. The first step is sent like a
-// step-mode step; after that, each time the agent ends its turn (Stop hook) Baton checks
+// step-mode step; after that, each time the agent ends its turn (Stop hook) Tandem checks
 // the step's gate (finish_step said done, its output file exists) and continues the agent
 // with the next skill. Anything the user types that isn't the run's own step pauses it.
 import { existsSync } from "node:fs";
@@ -124,7 +124,7 @@ export function resolveFlow(name?: string, skills?: string[]): { name: string; s
   return r;
 }
 
-/** The skill that starts a flow from inside a session (`/baton:flow`). */
+/** The skill that starts a flow from inside a session (`/tandem:flow`). */
 export const FLOW_SKILL = "flow";
 
 function resolveFlowSkills(name?: string, skills?: string[]): { name: string; skills: string[] } {
@@ -148,13 +148,13 @@ function resolveFlowSkills(name?: string, skills?: string[]): { name: string; sk
       `flows: ${Object.keys(flows).join(", ")} (they're under "flows" in ${configPath()}), or pass --skills`,
     );
   }
-  // a skill you turned off is skipped (that's what \`baton skills rm\` promises)
+  // a skill you turned off is skipped (that's what \`tandem skills rm\` promises)
   const on = list.filter((s) => resolveSkill(s).enabled);
   if (!on.length) {
     throw new TamError(
       "INVALID_INPUT",
       `every skill in flow ${flowName} is turned off`,
-      `turn one back on with \`baton skills restore <skill>\``,
+      `turn one back on with \`tandem skills restore <skill>\``,
     );
   }
   return { name: flowName, skills: on };
@@ -197,9 +197,9 @@ export function continuationText(run: FlowRun, index: number, input: string): st
   const skill = run.skills[index] as string;
   const file = join(resolveSkill(skill).path, "SKILL.md");
   return [
-    `[baton] Flow "${run.name}", step ${index + 1} of ${run.skills.length}: use the Baton skill "${skill}".`,
+    `[tandem] Flow "${run.name}", step ${index + 1} of ${run.skills.length}: use the Tandem skill "${skill}".`,
     `Read ${file} and follow it; wherever it says $ARGUMENTS, use: ${input}`,
-    "When it's done, call finish_step and end your turn; Baton starts the next step.",
+    "When it's done, call finish_step and end your turn; Tandem starts the next step.",
   ].join(" ");
 }
 
@@ -219,7 +219,7 @@ function createRun(
   input: string,
   status: RunStatus,
 ): FlowRun {
-  // immediate: two \`baton flow\` commands can't both see no run and both insert one
+  // immediate: two \`tandem flow\` commands can't both see no run and both insert one
   return db.transaction(() => insertRun(db, taskId, flow, input, status)).immediate();
 }
 
@@ -236,8 +236,8 @@ function insertRun(
       "CONFLICT",
       `task #${taskId} already has a flow (${busy.name}, ${busy.status})`,
       busy.status === "running"
-        ? `stop it first: \`baton flow stop ${taskId}\``
-        : `continue it with \`baton flow resume ${taskId}\` or end it with \`baton flow stop ${taskId}\``,
+        ? `stop it first: \`tandem flow stop ${taskId}\``
+        : `continue it with \`tandem flow resume ${taskId}\` or end it with \`tandem flow stop ${taskId}\``,
     );
   }
   const row = db
@@ -248,7 +248,7 @@ function insertRun(
   return toRun(row);
 }
 
-/** `baton flow`: start a run and send its first step. */
+/** `tandem flow`: start a run and send its first step. */
 export function startFlow(db: Db, taskId: number, opts: StartOptions) {
   getTask(db, taskId);
   const flow = resolveFlow(opts.name, opts.skills);
@@ -343,14 +343,14 @@ export function undoKickoff(db: Db, taskId: number): void {
   setRun(db, run.id, { status: "queued", position: 0 });
 }
 
-/** `baton flow resume`: rerun an interrupted or blocked step, or start the next one. */
+/** `tandem flow resume`: rerun an interrupted or blocked step, or start the next one. */
 export function resumeFlow(db: Db, taskId: number, opts: Omit<StartOptions, "name" | "skills">) {
   const run = activeRun(db, taskId);
   if (!run || run.status === "queued") {
     throw new TamError(
       "NOT_FOUND",
       `task #${taskId} has no flow to resume`,
-      "start one: baton flow <task>",
+      "start one: tandem flow <task>",
     );
   }
   const last = lastRunStep(db, run);
@@ -375,7 +375,7 @@ export function resumeFlow(db: Db, taskId: number, opts: Omit<StartOptions, "nam
   }
 }
 
-/** `baton flow stop`: end the run; the agent finishes whatever it's doing but isn't continued. */
+/** `tandem flow stop`: end the run; the agent finishes whatever it's doing but isn't continued. */
 export function stopFlow(db: Db, taskId: number): FlowRun {
   const run = activeRun(db, taskId);
   if (!run) throw new TamError("NOT_FOUND", `task #${taskId} has no flow running`);
@@ -408,7 +408,7 @@ export type Advance =
  * current step's gate and decide what happens next. `cwd` resolves output paths.
  */
 export function advanceRun(db: Db, run: FlowRun, cwd: string, after: "stop" | "finish"): Advance {
-  // read and decide against the latest state: a \`baton flow stop\` can land at any time
+  // read and decide against the latest state: a \`tandem flow stop\` can land at any time
   return db.transaction(() => advance(db, getRun(db, run.id), cwd, after)).immediate();
 }
 
@@ -422,7 +422,7 @@ function advance(db: Db, run: FlowRun, cwd: string, after: "stop" | "finish"): A
       setRun(db, run.id, { nudgedStepId: step.id });
       return {
         kind: "continue",
-        text: `[baton] Before stopping: the Baton step "${step.skill}" hasn't reported back. If it's finished, call finish_step (summary, outcome "done", and output if it wrote a file); if you can't finish it, call finish_step with outcome "blocked" and say why.`,
+        text: `[tandem] Before stopping: the Tandem step "${step.skill}" hasn't reported back. If it's finished, call finish_step (summary, outcome "done", and output if it wrote a file); if you can't finish it, call finish_step with outcome "blocked" and say why.`,
       };
     }
     halt(db, run, "paused", `step ${step.skill} ended without reporting (finish_step)`);
@@ -454,7 +454,7 @@ function advance(db: Db, run: FlowRun, cwd: string, after: "stop" | "finish"): A
     if (task.parentTaskId !== null) {
       return {
         kind: "continue",
-        text: `[baton] Flow "${run.name}" is finished. Commit your work, then call submit_handoff with what you did and the outputs: ${outputsOf(db, run).join(", ") || "none"}.`,
+        text: `[tandem] Flow "${run.name}" is finished. Commit your work, then call submit_handoff with what you did and the outputs: ${outputsOf(db, run).join(", ") || "none"}.`,
       };
     }
     return { kind: "done" };
@@ -482,7 +482,7 @@ export function flowOnStop(db: Db, session: Session): string | undefined {
 }
 
 /**
- * UserPromptSubmit: the user typed something. Unless it's the run's own step (Baton
+ * UserPromptSubmit: the user typed something. Unless it's the run's own step (Tandem
  * typed it), the run pauses: the person is steering now (step mode).
  */
 export function flowOnPrompt(
@@ -494,7 +494,7 @@ export function flowOnPrompt(
   const run = activeRun(db, taskId);
   if (run?.status !== "running") return;
   if (noted && noted.runId === run.id) return;
-  if (!noted && prompt?.startsWith("[baton]")) return; // Baton typed it (a wake-up), not the person
+  if (!noted && prompt?.startsWith("[tandem]")) return; // Tandem typed it (a wake-up), not the person
   setRun(db, run.id, {
     status: "paused",
     reason: noted ? `you ran ${noted.skill} by hand` : "you typed a message",

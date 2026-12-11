@@ -1,4 +1,4 @@
-// `baton hook <Event>`: entry point for Claude Code hooks. Always exits 0.
+// `tandem hook <Event>`: entry point for Claude Code hooks. Always exits 0.
 import type { Command } from "commander";
 import { openDb } from "../core";
 import { type HookInput, handleHook, isHookEvent, logHookError } from "../hooks";

@@ -56,7 +56,7 @@ afterEach(() => {
   repo.cleanup();
 });
 
-describe("baton resume", () => {
+describe("tandem resume", () => {
   it("continues the last conversation when its transcript exists", async () => {
     runTam(repo.dir, ["start", "1"], env);
     const first = flag(await fakeArgv(), "--session-id");

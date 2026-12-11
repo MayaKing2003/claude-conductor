@@ -6,7 +6,7 @@ import { defineTool } from "./server";
 export const searchRecordTool = defineTool({
   name: "search_record",
   description: [
-    "Search the saved record of every baton task in this project (decisions, blockers, notes,",
+    "Search the saved record of every tandem task in this project (decisions, blockers, notes,",
     "completed work, next steps, subtask handoffs) for words or a file path. Decisions rank",
     "first. Use it before changing code you didn't write, to learn why it is the way it is.",
   ].join(" "),

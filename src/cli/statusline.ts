@@ -1,5 +1,5 @@
-// `baton statusline` (Claude Code's status line in Baton's sessions) and `baton rollover`
-// (started by the Stop hook). Both hidden: Baton runs them, people don't.
+// `tandem statusline` (Claude Code's status line in Tandem's sessions) and `tandem rollover`
+// (started by the Stop hook). Both hidden: Tandem runs them, people don't.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -52,7 +52,7 @@ export function ownStatusLine(
 export function registerStatusLineCommands(program: Command): void {
   program
     .command("statusline", { hidden: true })
-    .description("Claude Code status line for Baton sessions: records context use (stdin: JSON)")
+    .description("Claude Code status line for Tandem sessions: records context use (stdin: JSON)")
     .action(async () => {
       const raw = await readStdin();
       let input: { cwd?: string; workspace?: { project_dir?: string } } = {};
@@ -79,7 +79,7 @@ export function registerStatusLineCommands(program: Command): void {
         }
       }
       // project settings come from the main checkout only: a subtask's worktree (which its
-      // agent can write) never gets to choose a command Baton runs
+      // agent can write) never gets to choose a command Tandem runs
       const dir = input.workspace?.project_dir ?? input.cwd ?? process.cwd();
       let root: string | undefined;
       try {
@@ -102,12 +102,12 @@ export function registerStatusLineCommands(program: Command): void {
         // theirs failed or timed out: show ours rather than nothing
       }
       const pct = use.pct === null ? "" : ` · ${Math.round(use.pct)}% context`;
-      process.stdout.write(`baton${task === undefined ? "" : ` #${task}`}${pct}\n`);
+      process.stdout.write(`tandem${task === undefined ? "" : ` #${task}`}${pct}\n`);
     });
 
   program
     .command("rollover <session>", { hidden: true })
-    .description("Continue a session's task in a fresh session (run by Baton's Stop hook)")
+    .description("Continue a session's task in a fresh session (run by Tandem's Stop hook)")
     .action(
       action(
         (_ctx, sessionId: string) => {

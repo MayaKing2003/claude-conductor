@@ -107,7 +107,7 @@ export function logBug(
   now = new Date(),
 ): LogBugResult {
   if (!readSettings().bugs) {
-    return { saved: false, reason: "the bug log is off (baton toggle bugs turns it on)" };
+    return { saved: false, reason: "the bug log is off (tandem toggle bugs turns it on)" };
   }
   const bug: Bug = {
     ...BugInput.parse(input),

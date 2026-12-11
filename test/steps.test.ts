@@ -43,13 +43,13 @@ describe("steps", () => {
   afterEach(() => db.close());
 
   it("parses Claude and plain step lines", () => {
-    expect(parseStepPrompt("/baton:plan add a login page")).toEqual({
+    expect(parseStepPrompt("/tandem:plan add a login page")).toEqual({
       skill: "plan",
       input: "add a login page",
     });
-    expect(parseStepPrompt("/baton:test")).toEqual({ skill: "test", input: "" });
+    expect(parseStepPrompt("/tandem:test")).toEqual({ skill: "test", input: "" });
     expect(
-      parseStepPrompt('Use the Baton skill "debug": read /x/SKILL.md and follow it. Input: crash'),
+      parseStepPrompt('Use the Tandem skill "debug": read /x/SKILL.md and follow it. Input: crash'),
     ).toEqual({ skill: "debug", input: "crash" });
     expect(parseStepPrompt("please plan this")).toBeUndefined();
     expect(parseStepPrompt("/plan x")).toBeUndefined();
@@ -58,7 +58,7 @@ describe("steps", () => {
   it("confirms a sent step when its prompt arrives, then finishes it", () => {
     const s = startSession(db, { taskId, cwd: "/r" });
     const sent = recordStep(db, { taskId, sessionId: s.id, skill: "plan", status: "sent" });
-    expect(noteStepPrompt(db, taskId, s.id, "/baton:plan x")?.id).toBe(sent.id);
+    expect(noteStepPrompt(db, taskId, s.id, "/tandem:plan x")?.id).toBe(sent.id);
     expect(listSteps(db, taskId)[0]?.status).toBe("running");
     const done = finishStep(db, {
       taskId,
@@ -73,8 +73,8 @@ describe("steps", () => {
 
   it("records steps the user types, and abandons one still running", () => {
     const s = startSession(db, { taskId, cwd: "/r" });
-    noteStepPrompt(db, taskId, s.id, "/baton:write");
-    noteStepPrompt(db, taskId, s.id, "/baton:debug the crash");
+    noteStepPrompt(db, taskId, s.id, "/tandem:write");
+    noteStepPrompt(db, taskId, s.id, "/tandem:debug the crash");
     expect(listSteps(db, taskId).map((x) => [x.skill, x.status, x.input])).toEqual([
       ["write", "abandoned", ""],
       ["debug", "running", "the crash"],
@@ -115,9 +115,9 @@ describe("steps", () => {
     }
   });
 
-  it("the UserPromptSubmit hook records a typed /baton: step", () => {
+  it("the UserPromptSubmit hook records a typed /tandem: step", () => {
     const s = startSession(db, { taskId, cwd: "/r" });
-    handleHook(db, s.id, "UserPromptSubmit", { prompt: "/baton:plan a login page" });
+    handleHook(db, s.id, "UserPromptSubmit", { prompt: "/tandem:plan a login page" });
     expect(listSteps(db, taskId)[0]).toMatchObject({
       skill: "plan",
       input: "a login page",
@@ -128,7 +128,7 @@ describe("steps", () => {
 
   it("finish_step is an MCP tool, and steps show in history", async () => {
     const s = startSession(db, { taskId, cwd: "/r" });
-    noteStepPrompt(db, taskId, s.id, "/baton:plan");
+    noteStepPrompt(db, taskId, s.id, "/tandem:plan");
     const client = await memoryClient({ db, dbPath: ":memory:", taskId, sessionId: s.id });
     const r = await call(client, "finish_step", {
       summary: "plan written",
@@ -155,7 +155,7 @@ async function waitFor<T>(fn: () => T | undefined | false, ms = 20_000): Promise
   }
 }
 
-describe("baton step (end to end)", () => {
+describe("tandem step (end to end)", () => {
   let repo: ReturnType<typeof tempRepo>;
   let socket: string;
   let log: string;
@@ -200,10 +200,10 @@ describe("baton step (end to end)", () => {
     await waitFor(idle);
     const r = runTam(repo.dir, ["step", "1", "plan", "add", "a", "login", "page"]);
     expect(r.stderr).toBe("");
-    expect(r.stdout).toContain("Typed into #1's agent: /baton:plan add a login page");
+    expect(r.stdout).toContain("Typed into #1's agent: /tandem:plan add a login page");
     expect(r.stdout).not.toContain("hasn't confirmed");
     await waitFor(() => steps()[0]?.status === "done");
-    expect(prompts()).toEqual(["/baton:plan add a login page"]);
+    expect(prompts()).toEqual(["/tandem:plan add a login page"]);
     expect(runTam(repo.dir, ["steps", "1"]).stdout).toContain("fake ran plan on add a login page");
   }, 60_000);
 
@@ -214,10 +214,10 @@ describe("baton step (end to end)", () => {
     const r = runTam(repo.dir, ["--json", "step", "1", "write"]);
     expect(JSON.parse(r.stdout)).toMatchObject({ confirmed: true, launched: false });
     await waitFor(() => steps()[0]?.status === "done");
-    expect(prompts()).toEqual(["/baton:write"]);
+    expect(prompts()).toEqual(["/tandem:write"]);
   }, 60_000);
 
-  it("baton plan creates a task and starts its agent on the plan skill", async () => {
+  it("tandem plan creates a task and starts its agent on the plan skill", async () => {
     agent();
     const r = runTam(repo.dir, ["plan", "Add OAuth login. Keep password login working."]);
     expect(r.stderr).toBe("");
@@ -227,7 +227,7 @@ describe("baton step (end to end)", () => {
       instructions: "Add OAuth login. Keep password login working.",
     });
     await waitFor(() => existsSync(log) && prompts().length > 0);
-    expect(prompts()).toEqual(["/baton:plan Add OAuth login. Keep password login working."]);
+    expect(prompts()).toEqual(["/tandem:plan Add OAuth login. Keep password login working."]);
   }, 60_000);
 
   it("starts the agent with the step as its first prompt when none is running", async () => {
@@ -235,6 +235,6 @@ describe("baton step (end to end)", () => {
     const r = runTam(repo.dir, ["--json", "step", "1", "test"]);
     expect(JSON.parse(r.stdout)).toMatchObject({ confirmed: true, launched: true });
     await waitFor(() => steps()[0]?.status === "done");
-    expect(prompts()).toEqual(["/baton:test"]);
+    expect(prompts()).toEqual(["/tandem:test"]);
   }, 60_000);
 });

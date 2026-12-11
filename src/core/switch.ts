@@ -146,7 +146,7 @@ export function openTask(db: Db, taskId: number, opts: SwitchOptions): OpenResul
       throw new TamError(
         "NOT_FOUND",
         `task #${task.id} has no live session`,
-        `open it with \`baton open ${task.id}\``,
+        `open it with \`tandem open ${task.id}\``,
       );
     }
     ({ session, resumed } = startTask(db, task.id, { ...opts, mode: opts.start }));
@@ -180,7 +180,7 @@ export function reconcileSessions(db: Db): string[] {
 
 /**
  * Stop the task's live agent: kill its pane and end the session. The task stays open, so
- * ⏎ / `baton open` starts it again (continuing the conversation for Claude). Returns the
+ * ⏎ / `tandem open` starts it again (continuing the conversation for Claude). Returns the
  * stopped session, or undefined if nothing was running.
  */
 export function stopTask(db: Db, taskId: number): Session | undefined {

@@ -265,7 +265,7 @@ describe("the summary and history mode", () => {
     const s = startSession(db, { taskId, cwd: "/nowhere" });
     expect(briefProvider(db, s, "SessionStart", {})).toMatch(/after meaningful progress/);
     toggleSetting("history");
-    expect(briefProvider(db, s, "SessionStart", {})).toMatch(/Baton asks for a checkpoint/);
+    expect(briefProvider(db, s, "SessionStart", {})).toMatch(/Tandem asks for a checkpoint/);
     expect(driftProvider(db, s, "UserPromptSubmit", {})).toBeUndefined();
   });
 });
@@ -347,7 +347,7 @@ describe("rollover (end to end)", () => {
         exit_reason: "rolled over",
         rollover: "done",
       });
-      expect(events().some((e) => e.statusLine === "baton #1 · 80% context")).toBe(true);
+      expect(events().some((e) => e.statusLine === "tandem #1 · 80% context")).toBe(true);
       const briefs = events().flatMap((e) => (e.brief ? [e.brief] : []));
       expect(briefs).toHaveLength(2);
       expect(briefs[1]).toMatch(/"keep the API stable" \(replaces earlier: "rename freely"\)/);
@@ -386,7 +386,7 @@ describe("rollover (end to end)", () => {
   }, 60_000);
 });
 
-describe("baton statusline", () => {
+describe("tandem statusline", () => {
   const TAM = join(import.meta.dirname, "..", "bin", "tam.mjs");
   const run = (input: object, env: Record<string, string>, cwd: string) =>
     execFileSync(process.execPath, [TAM, "statusline"], {
@@ -433,7 +433,7 @@ describe("baton statusline", () => {
         { CLAUDE_CONFIG_DIR: join(repo.root, "none"), TAM_SESSION_ID: s.id, TAM_DB: dbPath },
         repo.dir,
       );
-      expect(out).toBe("baton #1 · 33% context\n");
+      expect(out).toBe("tandem #1 · 33% context\n");
       expect(db.prepare("SELECT context_pct, context_tokens FROM sessions").get()).toEqual({
         context_pct: 33.4,
         context_tokens: 66_800,
@@ -447,7 +447,7 @@ describe("baton statusline", () => {
           cwd: repo.dir,
           env: { ...process.env, CLAUDE_CONFIG_DIR: join(repo.root, "none"), TAM_SESSION_ID: "" },
         }),
-      ).toBe("baton\n");
+      ).toBe("tandem\n");
     } finally {
       repo.cleanup();
     }

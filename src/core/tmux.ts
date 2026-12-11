@@ -37,11 +37,11 @@ export function workspaceName(repoRoot: string): string {
     .replace(/[^A-Za-z0-9_-]/g, "-")
     .slice(0, 24);
   const hash = createHash("sha1").update(repoRoot).digest("hex").slice(0, 6);
-  return `baton-${slug}-${hash}`;
+  return `tandem-${slug}-${hash}`;
 }
 
-/** The name tam used before the rename to Baton; such sessions are renamed on first use. */
-const legacyName = (name: string) => name.replace(/^baton-/, "tam-");
+/** The name tam used before the rename to Tandem; such sessions are renamed on first use. */
+const legacyName = (name: string) => name.replace(/^tandem-/, "tam-");
 
 export function hasSession(name: string): boolean {
   try {

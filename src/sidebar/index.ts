@@ -1,4 +1,4 @@
-// `baton sidebar`: runs in the left pane of the workspace's main window.
+// `tandem sidebar`: runs in the left pane of the workspace's main window.
 import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
@@ -56,18 +56,18 @@ export function commandList(program: Command): CommandHelp[] {
   return out.filter((c) => c.name !== "help");
 }
 
-/** The files people edit to make Baton their own (repo files relative, yours from ~). */
+/** The files people edit to make Tandem their own (repo files relative, yours from ~). */
 export function customFiles(home = homedir()): CustomFile[] {
   const cfg = configDir();
   const mine = (p: string) => (p.startsWith(`${home}/`) ? `~${p.slice(home.length)}` : p);
   return [
     { path: mine(join(cfg, "config.json")), what: "settings, flows, skills turned off" },
-    { path: mine(join(cfg, "skills")), what: "your skills (baton skills edit)" },
+    { path: mine(join(cfg, "skills")), what: "your skills (tandem skills edit)" },
     { path: mine(join(cfg, "style.md")), what: "your starter style guide" },
     { path: STYLE_FILE, what: "this repo's style guide" },
-    { path: ".baton/deploy.md", what: "this repo's deploy steps" },
+    { path: ".tandem/deploy.md", what: "this repo's deploy steps" },
     { path: "CLAUDE.md", what: "what agents read first here" },
-    { path: mine(bugLogPath()), what: "the bug log (baton bugs)" },
+    { path: mine(bugLogPath()), what: "the bug log (tandem bugs)" },
   ];
 }
 
@@ -96,7 +96,7 @@ export async function runSidebar(): Promise<void> {
       if (reconcileSessions(db).length) rows.invalidate();
       // chains whose wait ended while no hook or command was around to start them
       if (startReadyTasks(db, { root, dbPath }).length) rows.invalidate();
-      ensureWorkspace(root, { keys: false }); // `baton ui` installed them
+      ensureWorkspace(root, { keys: false }); // `tandem ui` installed them
       viewing = paneInView(name)?.sessionId || undefined;
     } catch {
       // tmux hiccup; try again next time
@@ -149,7 +149,7 @@ export async function runSidebar(): Promise<void> {
   const mouse = process.env.TAM_MOUSE === "0" || !process.stdin.isTTY ? undefined : mouseInput();
 
   const props = {
-    title: `baton · ${basename(root)}`,
+    title: `tandem · ${basename(root)}`,
     settings: {
       read: readSettings,
       toggle: (name: "bugs" | "history" | "rollover", at?: number) => {

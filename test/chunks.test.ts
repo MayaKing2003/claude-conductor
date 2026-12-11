@@ -205,7 +205,7 @@ class K:
     ["python", py],
   ] as const) {
     it(lang, () => {
-      const dir = mkdtempSync(join(tmpdir(), "baton-merge-"));
+      const dir = mkdtempSync(join(tmpdir(), "tandem-merge-"));
       try {
         const edits = editsOf(text);
         expect(new Set(edits.map((e) => e.chunk)).size).toBeGreaterThanOrEqual(4);

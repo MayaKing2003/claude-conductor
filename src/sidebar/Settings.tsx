@@ -1,5 +1,5 @@
 // The settings panel (⚙ in the header, or `,`): the three settings, every command, and
-// the files people edit to make Baton their own.
+// the files people edit to make Tandem their own.
 import { Box, Text, useInput } from "ink";
 import { useState } from "react";
 import { DEFAULT_ROLLOVER_AT } from "../core/config";
@@ -38,7 +38,7 @@ const ROWS: { key: keyof SettingsState; label: string; help: (s: SettingsState) 
     label: "Bug log",
     help: (s) =>
       s.bugs
-        ? "The test skill logs bugs that took real work. baton bugs patterns shows what they share."
+        ? "The test skill logs bugs that took real work. tandem bugs patterns shows what they share."
         : "Off: the test skill logs nothing. On: bugs that took real work are kept 90 days, to improve the skills.",
   },
   {
@@ -165,7 +165,7 @@ export function SettingsPanel({ read, toggle, commands, files, close, height }: 
             .map((c) => (
               <Box key={c.name} flexDirection="column" flexShrink={0}>
                 <Text color="cyan" wrap="truncate-end">
-                  baton {c.name}
+                  tandem {c.name}
                 </Text>
                 <Text dimColor wrap="truncate-end">
                   {"  "}

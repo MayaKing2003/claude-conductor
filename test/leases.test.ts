@@ -38,7 +38,7 @@ describe("write leases", () => {
       const id = createTask(db, { goalId, title: `Child ${name}`, parentTaskId: parent }).id;
       db.prepare("UPDATE tasks SET worktree_path = ?, branch = ? WHERE id = ?").run(
         `/wt/${name}`,
-        `baton/${id}-${name}`,
+        `tandem/${id}-${name}`,
         id,
       );
       kids.push(id);
@@ -215,7 +215,7 @@ describe("write leases", () => {
   });
 
   it("the PreToolUse hook finds the chunk in the file the agent is editing", () => {
-    const dir = mkdtempSync(join(tmpdir(), "baton-chunk-"));
+    const dir = mkdtempSync(join(tmpdir(), "tandem-chunk-"));
     try {
       mkdirSync(join(dir, "src"));
       writeFileSync(

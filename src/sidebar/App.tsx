@@ -344,7 +344,7 @@ export function App({
     const sel = rows.find((r): r is TaskRow => isTask(r) && r.task.id === selectedRef.current);
     const goalId = sel?.task.goalId ?? rows.find((r) => r.kind === "goal")?.goalId;
     if (goalId === undefined) {
-      setMessage('no goal yet: run baton goal new "…"');
+      setMessage('no goal yet: run tandem goal new "…"');
       return;
     }
     try {
@@ -481,7 +481,7 @@ export function App({
     } else if (input === "s" && runStep && skills && selectedRef.current !== undefined) {
       try {
         const all = skills();
-        if (all.length === 0) setMessage("no skills turned on: baton skills");
+        if (all.length === 0) setMessage("no skills turned on: tandem skills");
         else
           setMode({
             kind: "pick-skill",
@@ -501,7 +501,7 @@ export function App({
           flow.resume(id);
           setMessage(`resuming #${id}'s flow…`);
         } else if (st === "running" || st === "queued") {
-          setMessage(`#${id}'s flow is running · baton flow stop ${id}`);
+          setMessage(`#${id}'s flow is running · tandem flow stop ${id}`);
         } else {
           setMode({ kind: "confirm-flow", taskId: id, skills: flow.skills() });
         }
@@ -666,8 +666,8 @@ export function App({
         {rows.length === 0 && (
           <Box flexDirection="column" paddingX={1}>
             <Text dimColor>No goals yet. In a shell:</Text>
-            <Text color="cyan">baton goal new "…"</Text>
-            <Text color="cyan">baton new "…"</Text>
+            <Text color="cyan">tandem goal new "…"</Text>
+            <Text color="cyan">tandem new "…"</Text>
           </Box>
         )}
         {rows.length > 0 && visible.length === 0 && (
@@ -736,7 +736,7 @@ export function App({
           ))}
           {mode.more > 0 ? (
             <Text dimColor wrap="truncate">
-              +{mode.more} more: baton step {mode.taskId} {"<skill>"}
+              +{mode.more} more: tandem step {mode.taskId} {"<skill>"}
             </Text>
           ) : null}
           <Text dimColor>number to run · esc cancel</Text>
@@ -1028,7 +1028,7 @@ function Detail({
       )}
       {row.readyToLand && (
         <Text color="green" wrap="truncate">
-          ⇡ ready to land: baton land {row.task.id}
+          ⇡ ready to land: tandem land {row.task.id}
         </Text>
       )}
       {row.unseen > 0 && (

@@ -1,12 +1,12 @@
 ---
 name: plan
-description: Starts a piece of work. Researches the codebase, compares ways to do the task, picks the best one, and writes a concise plan to plans/ without changing code. Use before building a feature, fix, or refactor bigger than a line or two, or when Baton runs the plan step.
+description: Starts a piece of work. Researches the codebase, compares ways to do the task, picks the best one, and writes a concise plan to plans/ without changing code. Use before building a feature, fix, or refactor bigger than a line or two, or when Tandem runs the plan step.
 argument-hint: "[what to build or fix] [mode=auto]"
 disable-model-invocation: true
 ---
 
-**Runs when:** the person types `/baton:plan <request>`, picks `plan` with `s` in Baton's
-sidebar, or runs `baton plan "<request>"` or `baton step <task> plan`; or a flow starts its
+**Runs when:** the person types `/tandem:plan <request>`, picks `plan` with `s` in Tandem's
+sidebar, or runs `tandem plan "<request>"` or `tandem step <task> plan`; or a flow starts its
 first step (`mode=auto`). Never on its own.
 
 Turn a request into a plan another agent could build from without asking anything.
@@ -14,7 +14,7 @@ Don't change code.
 
 Request: $ARGUMENTS
 
-`mode=auto` means Baton runs this as one step of a flow: decide instead of asking.
+`mode=auto` means Tandem runs this as one step of a flow: decide instead of asking.
 Without it, a person typed this: ask them at real forks.
 
 ```
@@ -27,22 +27,22 @@ Without it, a person typed this: ask them at real forks.
 Take the first of these that exists:
 1. The request above (minus `mode=auto`).
 2. What the person asked for in this session's most recent messages.
-3. The Baton task's instructions (`get_task_context`), if they describe work not yet done.
+3. The Tandem task's instructions (`get_task_context`), if they describe work not yet done.
 
 If none exists (a fresh session and no request), reply with exactly:
-"What should I plan? Run `/baton:plan <what you want built or fixed>`." and stop. In
+"What should I plan? Run `/tandem:plan <what you want built or fixed>`." and stop. In
 `mode=auto`, call `finish_step` with outcome `blocked` and that reason instead.
 
-Restate the request in one or two sentences. If it is unrelated to the Baton task this
+Restate the request in one or two sentences. If it is unrelated to the Tandem task this
 session is on and that task already has work in progress, say that it deserves its own
-task (`baton plan "<request>"` gives it one, with its own session), and ask whether to
+task (`tandem plan "<request>"` gives it one, with its own session), and ask whether to
 go on here. In `mode=auto`, go on.
 
 ## 2. Research the codebase as it is
 Describe what exists; don't redesign yet.
 - Read every file, issue, or doc the request names, fully.
 - Read the repo's rules: CLAUDE.md, AGENTS.md, CONTRIBUTING, README, and
-  `.baton/style.md` (the style guide the write step follows). If a policy forbids AI help
+  `.tandem/style.md` (the style guide the write step follows). If a policy forbids AI help
   (for example a graded assignment), stop and say so.
 - Find the entry points, the code paths the change touches, the tests that cover them,
   and how the codebase already solves similar problems. Use `git log` on those paths for
@@ -95,6 +95,6 @@ Fix whatever fails a check.
 ## 7. Finish
 Typed by a person: print the plan's `Summary:` sentences, then the plan's path and any
 open question, and nothing else. In `mode=auto`, print one line: the path and the number
-of tasks. If Baton's `finish_step` tool is available, call it with `output` set
+of tasks. If Tandem's `finish_step` tool is available, call it with `output` set
 to the plan's path, a one-paragraph `summary`, and `outcome` `done` (or `blocked`, with
 the reason).

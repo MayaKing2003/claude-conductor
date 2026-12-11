@@ -1,4 +1,4 @@
-// `baton step` (run one skill on a task, step mode) and `baton steps` (what ran).
+// `tandem step` (run one skill on a task, step mode) and `tandem steps` (what ran).
 import type { Command } from "commander";
 import {
   createTask,
@@ -39,11 +39,11 @@ function runText(r: RunStepResult): string {
   if (!r.confirmed) {
     lines.push(
       colorFor.yellow(
-        `The agent hasn't confirmed it yet; check with \`baton open ${id}\` (press Enter there if the line is still in its input).`,
+        `The agent hasn't confirmed it yet; check with \`tandem open ${id}\` (press Enter there if the line is still in its input).`,
       ),
     );
   }
-  lines.push(dim(`See its progress: baton steps ${id}`));
+  lines.push(dim(`See its progress: tandem steps ${id}`));
   return lines.join("\n");
 }
 
@@ -85,7 +85,7 @@ export function registerStepCommands(program: Command): void {
     .command("step <task> <skill> [input...]")
     .helpGroup(EVERYDAY)
     .description(
-      "Run one skill on a task (step mode): types /baton:<skill> into its agent, starting one if needed",
+      "Run one skill on a task (step mode): types /tandem:<skill> into its agent, starting one if needed",
     )
     .action(
       action(
@@ -108,7 +108,7 @@ export function registerStepCommands(program: Command): void {
         (steps) =>
           steps.length
             ? steps.map(stepLine).join("\n")
-            : "No steps yet. Run one with `baton step <task> <skill>`.",
+            : "No steps yet. Run one with `tandem step <task> <skill>`.",
       ),
     );
 }

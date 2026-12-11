@@ -5,7 +5,7 @@
 // NotebookEdit; chunks in chunks.ts) queues a lease on it. A lease may write once no other
 // task holds a conflicting one or asked for one earlier: first come, first served.
 // Leases last until the subtask's work lands in its parent (or it closes, hands back
-// without finishing, or `baton unlock`), so the next writer starts from merged code.
+// without finishing, or `tandem unlock`), so the next writer starts from merged code.
 // While any of a task's subtasks holds or waits for a lease, the task's own writes are
 // denied. Denied agents are remembered in write_waits and woken when the way is clear.
 //
@@ -59,7 +59,7 @@ const toLease = (r: LeaseRow): Lease => ({
 
 /**
  * The repo-relative file a tool call writes, or nothing: not a write tool, outside the
- * checkout, or under `.tam/` (Baton's own run reports).
+ * checkout, or under `.tam/` (Tandem's own run reports).
  */
 export function writeTarget(
   toolName: string | undefined,
@@ -265,7 +265,7 @@ function blocker(db: Db, task: Task, lease?: Lease, graph?: WaitGraph): Blocked 
     const ids = kids.map((k) => `#${k.task.id}`).join(", ");
     return {
       label: `writes paused until ${ids} land${kids.length === 1 ? "s" : ""}`,
-      reason: `[baton] Your writes are paused: your subtask ${who} is changing ${fileList(kids.flatMap((k) => k.paths))}. You can keep reading, planning, and talking with the user. When its work is merged into your checkout, Baton tells you and you can write again (starting from the merged code).`,
+      reason: `[tandem] Your writes are paused: your subtask ${who} is changing ${fileList(kids.flatMap((k) => k.paths))}. You can keep reading, planning, and talking with the user. When its work is merged into your checkout, Tandem tells you and you can write again (starting from the merged code).`,
     };
   }
   if (!lease || task.parentTaskId === null || !task.worktreePath) return undefined;
@@ -285,7 +285,7 @@ function blocker(db: Db, task: Task, lease?: Lease, graph?: WaitGraph): Blocked 
   ).length;
   return {
     label: `waiting for ${what} (#${holder.id})`,
-    reason: `[baton] You can't change ${what} yet: #${holder.id} ("${holder.title}") ${first.grantedAt ? "is changing" : "asked first for"} ${theirs} until its work lands.${ahead > 1 ? ` ${ahead} tasks are ahead of you.` : ""} Work on other code meanwhile (other functions in this file are fine if they're free), or finish what you can and end your turn. Baton tells you when it's your turn, with #${holder.id}'s changes merged into your branch.`,
+    reason: `[tandem] You can't change ${what} yet: #${holder.id} ("${holder.title}") ${first.grantedAt ? "is changing" : "asked first for"} ${theirs} until its work lands.${ahead > 1 ? ` ${ahead} tasks are ahead of you.` : ""} Work on other code meanwhile (other functions in this file are fine if they're free), or finish what you can and end your turn. Tandem tells you when it's your turn, with #${holder.id}'s changes merged into your branch.`,
     wake: winner && winner.taskId !== task.id ? winner.taskId : undefined,
   };
 }
@@ -401,7 +401,7 @@ export function releaseLeases(
   return { freed, woke };
 }
 
-/** `baton show` / sidebar: why the task can't write, if it was told to wait. */
+/** `tandem show` / sidebar: why the task can't write, if it was told to wait. */
 export function writeWaits(db: Db): Map<number, string> {
   const rows = db.prepare("SELECT task_id, label FROM write_waits").all() as {
     task_id: number;
@@ -448,16 +448,16 @@ function refreshFromParent(db: Db, task: Task): boolean {
 function wakeText(db: Db, taskId: number, reason: WakeReason, merged: boolean | undefined): string {
   const task = getTask(db, taskId);
   if (reason === "turn") {
-    return "[baton] It's your turn: you and another subtask were each waiting for part of a file the other holds. Your request came first, so you go now; overlapping changes are sorted out when your work lands. Continue where you left off.";
+    return "[tandem] It's your turn: you and another subtask were each waiting for part of a file the other holds. Your request came first, so you go now; overlapping changes are sorted out when your work lands. Continue where you left off.";
   }
   if (task.parentTaskId !== null && task.worktreePath) {
     return merged
-      ? "[baton] It's your turn: the files you waited for are free, and your parent's latest code (with any work that landed) is merged into your branch. Continue where you left off."
-      : "[baton] It's your turn: the files you waited for are free. Merge your parent's latest code first (git merge <your parent's branch>), then continue.";
+      ? "[tandem] It's your turn: the files you waited for are free, and your parent's latest code (with any work that landed) is merged into your branch. Continue where you left off."
+      : "[tandem] It's your turn: the files you waited for are free. Merge your parent's latest code first (git merge <your parent's branch>), then continue.";
   }
   return reason === "landed"
-    ? "[baton] Your subtasks' work is merged into your checkout; you can write again. Check what changed (git log) before you continue."
-    : "[baton] You can write again: your subtasks stopped holding files without landing their work (closed, unlocked, or handed back unfinished). Check git log for anything that did land before you continue.";
+    ? "[tandem] Your subtasks' work is merged into your checkout; you can write again. Check what changed (git log) before you continue."
+    : "[tandem] You can write again: your subtasks stopped holding files without landing their work (closed, unlocked, or handed back unfinished). Check git log for anything that did land before you continue.";
 }
 
 const readyLabel = (reason: WakeReason, merged: boolean | undefined) =>

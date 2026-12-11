@@ -10,6 +10,6 @@ Set TypingSpeed 50ms
 Set Theme "Catppuccin Mocha"
 
 Hide
-Type `tmux -L baton-vhs kill-server 2>/dev/null; export TAM_TMUX_SOCKET=baton-vhs PATH=$PWD/demo/tapes/bin:$PATH PS1='$ ' TAM_AGENT_CMD="node $PWD/src/demo/stand-in.mjs"; tmux -L baton-vhs -f demo/tapes/tmux.conf start-server; D=$(mktemp -d); baton demo -d $D >/dev/null 2>&1; cd $D/2-halfway; clear`
+Type `tmux -L tandem-vhs kill-server 2>/dev/null; export TAM_TMUX_SOCKET=tandem-vhs PATH=$PWD/demo/tapes/bin:$PATH PS1='$ ' TAM_AGENT_CMD="node $PWD/src/demo/stand-in.mjs"; tmux -L tandem-vhs -f demo/tapes/tmux.conf start-server; D=$(mktemp -d); tandem demo -d $D >/dev/null 2>&1; cd $D/2-halfway; clear`
 Enter
 Sleep 6s

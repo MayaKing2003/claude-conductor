@@ -1,8 +1,8 @@
-# Settings: switches, every command, the files that customize Baton.
+# Settings: switches, every command, the files that customize Tandem.
 Output demo/media/clips/07-settings.mp4
 Source demo/tapes/_setup.tape
 Show
-Type "baton"
+Type "tandem"
 Enter
 Sleep 3s
 Type ","

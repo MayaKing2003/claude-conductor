@@ -1,5 +1,5 @@
-// Baton's settings: `$XDG_CONFIG_HOME/baton/config.json` (or TAM_CONFIG_DIR). Disabled
-// skills, named flows, and the switches `baton toggle` flips (bugs, history, rollover).
+// Tandem's settings: `$XDG_CONFIG_HOME/tandem/config.json` (or TAM_CONFIG_DIR). Disabled
+// skills, named flows, and the switches `tandem toggle` flips (bugs, history, rollover).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -17,7 +17,7 @@ const OLD_DEFAULT = ["plan", "write", "debug", "test"];
 
 export function configDir(env: NodeJS.ProcessEnv = process.env): string {
   if (env.TAM_CONFIG_DIR) return env.TAM_CONFIG_DIR;
-  return join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "baton");
+  return join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "tandem");
 }
 export const configPath = () => join(configDir(), "config.json");
 
@@ -41,9 +41,9 @@ const Config = z.object({
     .union([z.literal(false), z.number().int().min(50).max(95)])
     .default(DEFAULT_ROLLOVER_AT),
 });
-export type BatonConfig = z.infer<typeof Config>;
+export type TandemConfig = z.infer<typeof Config>;
 
-export function readConfig(): BatonConfig {
+export function readConfig(): TandemConfig {
   const file = configPath();
   if (!existsSync(file)) return { ...Config.parse({}), flows: { ...BUILTIN_FLOWS } };
   let raw: unknown;
@@ -70,7 +70,7 @@ export function readConfig(): BatonConfig {
   return config;
 }
 
-export function writeConfig(config: BatonConfig): void {
+export function writeConfig(config: TandemConfig): void {
   mkdirSync(configDir(), { recursive: true });
   // built-in flows aren't saved unless changed, so later versions can improve them
   const flows = Object.fromEntries(
@@ -83,7 +83,7 @@ export const SETTINGS = ["bugs", "history", "rollover"] as const;
 export type Setting = (typeof SETTINGS)[number];
 
 /** Flip a setting (rollover: on at `at`, or the default, / off). Returns the new config. */
-export function toggleSetting(name: Setting, at?: number): BatonConfig {
+export function toggleSetting(name: Setting, at?: number): TandemConfig {
   const config = readConfig();
   if (name === "rollover") {
     const next = at !== undefined ? at : config.rollover === false ? DEFAULT_ROLLOVER_AT : false;
@@ -98,7 +98,7 @@ export function toggleSetting(name: Setting, at?: number): BatonConfig {
 }
 
 /** The settings, for hooks and agent tools: a broken config file means the defaults. */
-export function readSettings(): Pick<BatonConfig, Setting> {
+export function readSettings(): Pick<TandemConfig, Setting> {
   try {
     const { bugs, history, rollover } = readConfig();
     return { bugs, history, rollover };

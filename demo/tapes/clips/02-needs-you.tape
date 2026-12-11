@@ -2,7 +2,7 @@
 Output demo/media/clips/02-needs-you.mp4
 Source demo/tapes/_setup.tape
 Show
-Type "baton"
+Type "tandem"
 Enter
 Sleep 3.5s
 Type "g"
@@ -17,7 +17,7 @@ Type "n"
 Sleep 2.5s
 Type "q"
 Sleep 1s
-Type "clear; baton inbox"
+Type "clear; tandem inbox"
 Enter
 Sleep 5s
 Source demo/tapes/_end.tape

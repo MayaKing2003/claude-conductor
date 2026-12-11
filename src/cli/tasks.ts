@@ -1,4 +1,4 @@
-// `baton new / list / show / recap / done`, `baton goal ...`, and `baton task ...`.
+// `tandem new / list / show / recap / done`, `tandem goal ...`, and `tandem task ...`.
 import { type Command, InvalidArgumentError, Option } from "commander";
 import {
   activeLeases,
@@ -62,8 +62,8 @@ export function startedText(started: ChainStart[]): string {
   return started
     .map((s) =>
       s.error
-        ? `Couldn't start waiting task #${s.taskId}: ${s.error} (baton open ${s.taskId})`
-        : `Started waiting task #${s.taskId} (baton open ${s.taskId} to watch)`,
+        ? `Couldn't start waiting task #${s.taskId}: ${s.error} (tandem open ${s.taskId})`
+        : `Started waiting task #${s.taskId} (tandem open ${s.taskId} to watch)`,
     )
     .join("\n");
 }
@@ -84,13 +84,13 @@ export function resolveGoalId(db: Db, goal: number | undefined): number {
   throw new TamError(
     "INVALID_INPUT",
     goals.length === 0 ? "no goals yet" : `${goals.length} goals exist; say which one`,
-    goals.length === 0 ? 'create one with `baton goal new "<title>"`' : "pass --goal <id>",
+    goals.length === 0 ? 'create one with `tandem goal new "<title>"`' : "pass --goal <id>",
   );
 }
 
 export interface TaskView extends Task {
   session: Pick<Session, "id" | "status" | "tmuxPane"> | null;
-  /** A subtask whose agent finished and handed back a completed result: `baton land` it. */
+  /** A subtask whose agent finished and handed back a completed result: `tandem land` it. */
   readyToLand: boolean;
 }
 
@@ -121,7 +121,7 @@ type Progress = Record<number, { done: number; total: number }>;
 
 /** Tasks grouped by goal, subtasks under their parent with tree guides. */
 function formatTree(goals: Goal[], tasks: TaskView[], progress: Progress): string {
-  if (goals.length === 0) return 'No goals yet. Create one with `baton goal new "<title>"`.';
+  if (goals.length === 0) return 'No goals yet. Create one with `tandem goal new "<title>"`.';
   const lines: string[] = [];
   const childrenOf = (id: number | null) => tasks.filter((t) => t.parentTaskId === id);
   const walk = (t: TaskView, lead: string, guide: string) => {
@@ -170,7 +170,7 @@ export function registerTaskCommands(program: Command): void {
   const goal = program
     .command("goal")
     .helpGroup(TASKS)
-    .description("Goals group tasks: baton goal new <title>, baton goal list");
+    .description("Goals group tasks: tandem goal new <title>, tandem goal list");
   goal
     .command("new <title>")
     .alias("add")
@@ -242,7 +242,7 @@ export function registerTaskCommands(program: Command): void {
             [
               t.after.length && !t.started.some((s) => s.taskId === t.id)
                 ? `Created task #${t.id}: ${t.title}  (starts by itself after ${t.after.map((id) => `#${id}`).join(", ")})`
-                : `Created task #${t.id}: ${t.title}${t.after.length ? "" : `  (start it: baton open ${t.id})`}`,
+                : `Created task #${t.id}: ${t.title}${t.after.length ? "" : `  (start it: tandem open ${t.id})`}`,
               startedText(t.started),
             ]
               .filter(Boolean)
@@ -251,7 +251,7 @@ export function registerTaskCommands(program: Command): void {
       });
   newTask(program.command("new <title>").helpGroup(EVERYDAY).description("Create a task"));
   newTask(
-    task.command("add <title>").alias("new").description("Create a task (same as baton new)"),
+    task.command("add <title>").alias("new").description("Create a task (same as tandem new)"),
   );
   task
     .command("list")
@@ -323,7 +323,7 @@ export function registerTaskCommands(program: Command): void {
       ),
     );
   showTask(program.command("show <task>").helpGroup(EVERYDAY).description("Show one task"));
-  showTask(task.command("show <id>").description("Show one task (same as baton show)"));
+  showTask(task.command("show <id>").description("Show one task (same as tandem show)"));
 
   program
     .command("recap <task>")
@@ -351,7 +351,7 @@ export function registerTaskCommands(program: Command): void {
   program
     .command("import <source>")
     .helpGroup(TASKS)
-    .description("Turn open GitHub issues into tasks: baton import gh (each issue once)")
+    .description("Turn open GitHub issues into tasks: tandem import gh (each issue once)")
     .option("-g, --goal <id>", "goal for the new tasks (default: the only goal)", idArg)
     .option("-l, --label <label>", "only issues with this label")
     .option("-s, --search <query>", "only issues matching this GitHub search")
@@ -364,7 +364,7 @@ export function registerTaskCommands(program: Command): void {
       return action(
         ({ db }) => {
           if (source !== "gh" && source !== "github") {
-            throw new TamError("INVALID_INPUT", `unknown source: ${source}`, "baton import gh");
+            throw new TamError("INVALID_INPUT", `unknown source: ${source}`, "tandem import gh");
           }
           const goalId =
             opts.goal ??
@@ -449,7 +449,7 @@ export function registerTaskCommands(program: Command): void {
   program
     .command("stop <task>")
     .helpGroup(TASKS)
-    .description("Stop a task's running agent; the task stays open and ⏎ / baton open restarts it")
+    .description("Stop a task's running agent; the task stays open and ⏎ / tandem open restarts it")
     .action(function (this: Command, id: string) {
       return action(
         ({ db }) => ({ id: parseId(id), session: stopTask(db, parseId(id)) ?? null }),
@@ -472,7 +472,7 @@ export function registerTaskCommands(program: Command): void {
     .command("chain <task>")
     .helpGroup(TASKS)
     .description(
-      "Make a task wait for others and start by itself when they finish: baton chain 7 --after 5",
+      "Make a task wait for others and start by itself when they finish: tandem chain 7 --after 5",
     )
     .option("-a, --after <ids>", "tasks to wait for (comma-separated)", idList)
     .option("--clear", "stop waiting")
@@ -506,7 +506,7 @@ export function registerTaskCommands(program: Command): void {
     .addOption(
       new Option(
         "--auto",
-        "land as soon as its agent ends its turn, if clean (run by Baton)",
+        "land as soon as its agent ends its turn, if clean (run by Tandem)",
       ).hideHelp(),
     )
     .action(function (this: Command, id: string, opts: { merge?: boolean; auto?: boolean }) {
@@ -592,7 +592,7 @@ export function formatLanding(p: LandingPreview): string {
   if (p.handoff) lines.push(`  ${dim("result")} ${p.handoff.outcome}: ${p.handoff.summary}`);
   if (p.verdict) {
     lines.push(
-      `  ${dim("checks")} ${p.verdict === "verified" ? colorFor.green("✓ verified") : colorFor.red("✗ contradicted (baton verify)")}`,
+      `  ${dim("checks")} ${p.verdict === "verified" ? colorFor.green("✓ verified") : colorFor.red("✗ contradicted (tandem verify)")}`,
     );
   }
   if (p.commits.length) {
@@ -605,7 +605,7 @@ export function formatLanding(p: LandingPreview): string {
   lines.push(
     p.blockers.length
       ? colorFor.yellow(`Not ready: ${p.blockers.join("; ")}`)
-      : colorFor.green(`Ready to land: baton land ${p.child.id} --merge`),
+      : colorFor.green(`Ready to land: tandem land ${p.child.id} --merge`),
   );
   return lines.join("\n");
 }

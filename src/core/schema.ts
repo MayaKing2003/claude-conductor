@@ -18,7 +18,7 @@ export const CHECKPOINT_KINDS = ["manual", "auto"] as const;
 const list = (values: readonly string[]) => values.map((v) => `'${v}'`).join(", ");
 
 // Every checkpoint item and handoff summary is a row in record_fts (section says which),
-// kept in step by triggers so `baton why` never sees a stale index.
+// kept in step by triggers so `tandem why` never sees a stale index.
 const CHECKPOINT_SECTIONS: [string, string][] = [
   ["completed", "completed"],
   ["decision", "decisions"],
@@ -222,7 +222,7 @@ export const MIGRATIONS: readonly string[] = [
     UNIQUE (kind, url)
   );
   `,
-  // 11: skill steps: each run of a skill on a task (typed by the user or sent by Baton)
+  // 11: skill steps: each run of a skill on a task (typed by the user or sent by Tandem)
   `
   CREATE TABLE steps (
     id          INTEGER PRIMARY KEY,

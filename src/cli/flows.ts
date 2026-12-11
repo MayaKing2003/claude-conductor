@@ -1,4 +1,4 @@
-// `baton flow`: run skills in order on a task (automatic mode), and pause, resume, stop.
+// `tandem flow`: run skills in order on a task (automatic mode), and pause, resume, stop.
 import type { Command } from "commander";
 import {
   activeRun,
@@ -44,7 +44,7 @@ export function registerFlowCommands(program: Command): void {
     .command("flow")
     .helpGroup(EVERYDAY)
     .description(
-      "Run skills in order on a task (automatic mode): baton flow <task> [name], default plan → write → test → deploy",
+      "Run skills in order on a task (automatic mode): tandem flow <task> [name], default plan → write → test → deploy",
     )
     .argument("[task]")
     .argument("[name]", "flow from your config (default: default)")
@@ -81,10 +81,10 @@ export function registerFlowCommands(program: Command): void {
             r.confirmed
               ? ""
               : colorFor.yellow(
-                  `The agent hasn't confirmed the first step; check with \`baton open ${r.run.taskId}\`.`,
+                  `The agent hasn't confirmed the first step; check with \`tandem open ${r.run.taskId}\`.`,
                 ),
             dim(
-              `Each step starts when the last one reports done. Typing to the agent pauses it; baton flow resume ${r.run.taskId} continues.`,
+              `Each step starts when the last one reports done. Typing to the agent pauses it; tandem flow resume ${r.run.taskId} continues.`,
             ),
           ]
             .filter(Boolean)
@@ -104,7 +104,7 @@ export function registerFlowCommands(program: Command): void {
         (s) =>
           s.run
             ? [s.text, ...s.steps.map((st) => `  ${stepLine(st)}`)].join("\n")
-            : "No flow on this task. Start one: baton flow <task>",
+            : "No flow on this task. Start one: tandem flow <task>",
       ),
     );
 

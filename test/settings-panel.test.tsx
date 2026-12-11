@@ -34,7 +34,7 @@ function setup(extra: Partial<Parameters<typeof App>[0]> = {}) {
   };
   const app = render(
     <App
-      title="baton · demo"
+      title="tandem · demo"
       load={() => rows}
       open={() => {}}
       settings={settings}
@@ -87,7 +87,7 @@ describe("settings panel", () => {
     await tick();
     stdin.write("\t");
     await tick();
-    expect(lastFrame()).toMatch(/\[Commands\][\s\S]*baton toggle[\s\S]*Turn a setting/);
+    expect(lastFrame()).toMatch(/\[Commands\][\s\S]*tandem toggle[\s\S]*Turn a setting/);
     stdin.write("3");
     await tick();
     expect(lastFrame()).toMatch(/\[Files\][\s\S]*\/cfg\/config.json/);
@@ -179,7 +179,7 @@ describe("the ⚙ click filter", () => {
 });
 
 describe("the panel's lists", () => {
-  it("has every visible command, and none of Baton's internal ones", () => {
+  it("has every visible command, and none of Tandem's internal ones", () => {
     const names = commandList(buildProgram()).map((c) => c.name);
     for (const n of ["toggle", "bugs", "bugs patterns", "style init", "flow", "plan"]) {
       expect(names).toContain(n);
@@ -189,10 +189,10 @@ describe("the panel's lists", () => {
     }
   });
 
-  it("points at the files that customize Baton", () => {
+  it("points at the files that customize Tandem", () => {
     const paths = customFiles().map((f) => f.path);
-    expect(paths).toContain(".baton/style.md");
-    expect(paths).toContain(".baton/deploy.md");
+    expect(paths).toContain(".tandem/style.md");
+    expect(paths).toContain(".tandem/deploy.md");
     expect(paths.some((p) => p.endsWith("config.json"))).toBe(true);
     // personal files read from ~ when they're under the home folder
     const cfg = process.env.TAM_CONFIG_DIR as string;

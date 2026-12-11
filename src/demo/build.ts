@@ -1,11 +1,11 @@
-// `baton demo`: builds a sample project ("recipe-box") at four save points, so a demo can
+// `tandem demo`: builds a sample project ("recipe-box") at four save points, so a demo can
 // jump between a barely started, a half-finished and a finished project without waiting
 // for agents. Everything is made through tam's own core functions; only the clock is
 // faked, so history reads like hours of work instead of the few seconds the build takes.
 //
 //   1-just-started   a goal and four tasks, no agents yet (⏎ starts a real one)
 //   2-halfway        needs you · working · ready to land · checks fail · waiting in a chain
-//   3-finished       everything landed and verified; history, recap and `baton why` to show
+//   3-finished       everything landed and verified; history, recap and `tandem why` to show
 //   4-all-skills     3, plus one task taken through plan → write → test → deploy by a flow
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -53,7 +53,7 @@ const MARKER = ".tam-demo";
 const STAND_IN = join(dirname(fileURLToPath(import.meta.url)), "stand-in.mjs");
 
 export interface DemoOptions {
-  /** Folder that holds the projects (default ~/baton-demo). */
+  /** Folder that holds the projects (default ~/tandem-demo). */
   dir?: string;
   /** Build only these stages (default all four). */
   stages?: Stage[];
@@ -67,7 +67,7 @@ export interface DemoProject {
   workspace: string;
 }
 
-export const defaultDemoDir = () => join(homedir(), "baton-demo");
+export const defaultDemoDir = () => join(homedir(), "tandem-demo");
 
 export function buildDemo(opts: DemoOptions = {}): DemoProject[] {
   const base = opts.dir ?? defaultDemoDir();
@@ -92,7 +92,7 @@ function resetDir(path: string): void {
     if (!existsSync(join(path, MARKER))) {
       throw new TamError(
         "CONFLICT",
-        `${path} exists and wasn't made by baton demo`,
+        `${path} exists and wasn't made by tandem demo`,
         "move it aside or pass --dir <empty folder>",
       );
     }
@@ -120,9 +120,9 @@ class Project {
     readonly stage: Stage,
   ) {
     this.start = Date.now() - STORY_START[stage] * 60_000;
-    writeFileSync(join(root, MARKER), "made by `baton demo`; rebuilt (deleted) on the next run\n");
+    writeFileSync(join(root, MARKER), "made by `tandem demo`; rebuilt (deleted) on the next run\n");
     this.git("init", "--quiet", "--initial-branch=main");
-    this.git("config", "user.name", "baton demo");
+    this.git("config", "user.name", "tandem demo");
     this.git("config", "user.email", "demo@example.invalid");
     this.git("config", "commit.gpgsign", "false");
     this.dbPath = resolveDbPath(root);
@@ -261,8 +261,8 @@ class Project {
     const sI = agents
       ? this.liveAgent(importT, "Import recipes from a URL", "working", 114, 160, {
           lines: [
-            "⏺ /baton:plan → plans/import.md (finish_step: done)",
-            '⏺ [baton] Flow "default", step 2 of 4: use the Baton skill "write"',
+            "⏺ /tandem:plan → plans/import.md (finish_step: done)",
+            '⏺ [tandem] Flow "default", step 2 of 4: use the Tandem skill "write"',
             "⏺ Read plans/import.md",
             "⏺ Write src/import.js +31",
           ],
@@ -275,7 +275,7 @@ class Project {
         input: "import recipes from a URL",
       });
       flowKickoff(db, getTask(db, importT), "");
-      noteStepPrompt(db, importT, sI, "/baton:plan mode=auto import recipes from a URL");
+      noteStepPrompt(db, importT, sI, "/tandem:plan mode=auto import recipes from a URL");
       return run;
     });
     this.at(128, () => {
@@ -554,7 +554,7 @@ class Project {
       this.commit(wt6, "Export: put the recipe name in the heading", FILES.exportFixed);
       this.checkpoint(exportT, wt6, s6b, {
         completed: [
-          "fixed the missing heading Baton's re-run caught",
+          "fixed the missing heading Tandem's re-run caught",
           "`recipe export` in the CLI",
         ],
         decisions: ["re-ran the tests instead of trusting the old checkpoint"],
@@ -608,7 +608,7 @@ class Project {
     );
     this.at(325, () => {
       flowKickoff(db, getTask(db, task), "");
-      noteStepPrompt(db, task, sid, `/baton:plan mode=auto ${request}`);
+      noteStepPrompt(db, task, sid, `/tandem:plan mode=auto ${request}`);
     });
     const step = (minute: number, summary: string, output?: string) =>
       this.at(minute, () => {
@@ -648,7 +648,10 @@ class Project {
       this.git("tag", "v1.1.0");
       this.git("push", "--quiet", "origin", "main", "v1.1.0");
     });
-    step(390, `Followed .baton/deploy.md: merged ${branch} into main, tagged v1.1.0, pushed both.`);
+    step(
+      390,
+      `Followed .tandem/deploy.md: merged ${branch} into main, tagged v1.1.0, pushed both.`,
+    );
     this.at(396, () => setTaskLifecycle(db, task, "closed"));
   }
 }
@@ -705,7 +708,7 @@ function shiftTimes(db: Db, realSince: string, fake: string): void {
 
 const FILES = {
   deployDoc: {
-    ".baton/deploy.md": `# Deploy (recipe-box)
+    ".tandem/deploy.md": `# Deploy (recipe-box)
 
 This repo has no pull requests: one person, one main branch.
 

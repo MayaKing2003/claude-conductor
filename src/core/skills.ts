@@ -1,8 +1,8 @@
 // Skills: bundled ones ship in the package (`skills/`); the user's own live in
-// `$XDG_CONFIG_HOME/baton/skills` and win over a bundled skill of the same name.
+// `$XDG_CONFIG_HOME/tandem/skills` and win over a bundled skill of the same name.
 // `config.json` next to them lists disabled skills and named flows. Claude sessions get
 // every enabled skill through one plugin folder of symlinks (`--plugin-dir`), typed as
-// `/baton:<skill>`; other agents get a one-line prompt naming the skill file.
+// `/tandem:<skill>`; other agents get a one-line prompt naming the skill file.
 import { randomBytes } from "node:crypto";
 import {
   cpSync,
@@ -23,15 +23,15 @@ import { TamError } from "./errors";
 import type { AgentName } from "./types";
 
 export const BUNDLED_SKILLS_DIR = fileURLToPath(new URL("../../skills", import.meta.url));
-/** The plugin name, so Claude shows skills as `/baton:<skill>`. */
-export const PLUGIN_NAME = "baton";
+/** The plugin name, so Claude shows skills as `/tandem:<skill>`. */
+export const PLUGIN_NAME = "tandem";
 const userSkillsDir = () => join(configDir(), "skills");
 const trashDir = () => join(userSkillsDir(), ".trash");
 
 export type SkillSource = "bundled" | "yours" | "edited";
 export interface SkillInfo {
   name: string;
-  /** bundled: shipped with Baton; yours: only in your folder; edited: your copy of a bundled one. */
+  /** bundled: shipped with Tandem; yours: only in your folder; edited: your copy of a bundled one. */
   source: SkillSource;
   enabled: boolean;
   description: string;
@@ -97,7 +97,7 @@ export function listSkills(): SkillInfo[] {
 export function resolveSkill(name: string): SkillInfo {
   const skill = listSkills().find((s) => s.name === name);
   if (!skill) {
-    throw new TamError("NOT_FOUND", `no skill named ${name}`, "see `baton skills` for the list");
+    throw new TamError("NOT_FOUND", `no skill named ${name}`, "see `tandem skills` for the list");
   }
   return skill;
 }
@@ -124,7 +124,7 @@ Input: $ARGUMENTS
 1. ...
 
 ## Finish
-Print a short summary. If Baton's \`finish_step\` tool is available, call it with \`output\`
+Print a short summary. If Tandem's \`finish_step\` tool is available, call it with \`output\`
 (a file the next step can read, if any), a \`summary\`, and \`outcome\` \`done\` or \`blocked\`.
 `;
 
@@ -135,7 +135,7 @@ export function newSkill(name: string): SkillInfo {
     throw new TamError(
       "CONFLICT",
       `a skill named ${name} already exists`,
-      `baton skills edit ${name}`,
+      `tandem skills edit ${name}`,
     );
   }
   const dir = join(userSkillsDir(), name);
@@ -229,7 +229,7 @@ const linkTarget = (path: string): string | null => {
   }
 };
 
-const TMP_SUFFIX = ".baton-tmp";
+const TMP_SUFFIX = ".tandem-tmp";
 
 /** Make `path` with `write` under a temp name, then rename it over: readers never see a gap. */
 function replaceAtomically(path: string, write: (tmp: string) => void): void {
@@ -255,7 +255,7 @@ export function buildPlugin(dbPath: string, version: string): string {
   mkdirSync(skillsDir, { recursive: true });
   mkdirSync(join(dir, ".claude-plugin"), { recursive: true });
   const manifest = join(dir, ".claude-plugin", "plugin.json");
-  const json = `${JSON.stringify({ name: PLUGIN_NAME, description: "Baton skills", version }, null, 2)}\n`;
+  const json = `${JSON.stringify({ name: PLUGIN_NAME, description: "Tandem skills", version }, null, 2)}\n`;
   if (!existsSync(manifest) || readFileSync(manifest, "utf8") !== json) {
     replaceAtomically(manifest, (tmp) => writeFileSync(tmp, json));
   }
@@ -288,5 +288,5 @@ export function skillPrompt(agent: AgentName, name: string, input = ""): string 
   const arg = input.replace(/\s+/g, " ").trim();
   if (agent === "claude") return `/${PLUGIN_NAME}:${name}${arg ? ` ${arg}` : ""}`;
   const file = join(resolveSkill(name).path, "SKILL.md");
-  return `Use the Baton skill "${name}": read ${file} and follow it.${arg ? ` Input: ${arg}` : ""}`;
+  return `Use the Tandem skill "${name}": read ${file} and follow it.${arg ? ` Input: ${arg}` : ""}`;
 }

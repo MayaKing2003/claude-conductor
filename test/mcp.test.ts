@@ -64,7 +64,7 @@ describe("MCP server", () => {
 });
 
 describe("tam mcp (stdio)", () => {
-  it("serves as 'baton' for the session in its environment", async () => {
+  it("serves as 'tandem' for the session in its environment", async () => {
     const repo = tempRepo();
     try {
       const dbPath = resolveDbPath(repo.dir);
@@ -77,7 +77,7 @@ describe("tam mcp (stdio)", () => {
         TAM_TASK_ID: String(t.id),
         TAM_SESSION_ID: s.id,
       });
-      expect(client.getServerVersion()?.name).toBe("baton");
+      expect(client.getServerVersion()?.name).toBe("tandem");
       const { tools } = await client.listTools();
       expect(tools.map((x) => x.name)).toContain("save_checkpoint");
       await client.close();

@@ -7,8 +7,8 @@ when you depart from one, say why in the commit message or a one-line comment. R
 that must hold every time belong in the repo's tools (formatter, linter, hooks, CI); the
 Enforced section names them. Formatting is the formatter's job, not this guide's.
 
-To change this guide: edit this file, or `baton style add "<guideline>" --section <name>`.
-`baton style docs humans|agents` switches the documentation mode.
+To change this guide: edit this file, or `tandem style add "<guideline>" --section <name>`.
+`tandem style docs humans|agents` switches the documentation mode.
 
 ## Documentation
 

@@ -1,4 +1,4 @@
-# Baton (command `baton`, alias `tam`)
+# Tandem (command `tandem`, alias `tam`)
 
 A terminal tool that organizes coding-agent sessions (Claude Code first, then Codex, then
 Gemini) around goals and tasks: a tmux sidebar with live status, checkpoints any new
@@ -10,7 +10,7 @@ results reach the parent without copying. Local only: no server, no model API ca
   every commit.
 - `npm test -- test/<file>`: one test file. `npm run format`: fix formatting.
 - `node bin/tam.mjs <command>`: run the CLI from source (tsx, no build step).
-- Internal names kept from before the rename to Baton, on purpose: the data folder
+- Internal names kept from before the rename to Tandem, on purpose: the data folder
   `<git dir>/tam/`, worktrees in `.tam/`, `TAM_*` environment variables, and the
   `@tam_workspace` tmux option. Renaming them would strand existing projects.
 
@@ -27,7 +27,7 @@ results reach the parent without copying. Local only: no server, no model API ca
   user skills), `config.ts` (settings), `leases.ts` + `chunks.ts` (who may write which
   part of a file), `style.ts` (the style guide), `bugs.ts` (the bug log), `rollover.ts`
   (fresh session before the context fills).
-- `src/hooks/`: Claude Code hook handlers (`baton hook <Event>`): status, brief, handoff
+- `src/hooks/`: Claude Code hook handlers (`tandem hook <Event>`): status, brief, handoff
   delivery.
 - `src/mcp/`: agent-facing MCP tools (one server per agent session).
 - `src/cli/`: Commander commands. `src/sidebar/`: Ink UI (`model.ts` builds rows,

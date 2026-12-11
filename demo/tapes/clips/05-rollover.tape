@@ -2,7 +2,7 @@
 Output demo/media/clips/05-rollover.mp4
 Source demo/tapes/_setup.tape
 Show
-Type "baton"
+Type "tandem"
 Enter
 Sleep 3s
 Type "g"
@@ -14,7 +14,7 @@ Escape
 Sleep 1s
 Type "q"
 Sleep 1s
-Type "clear; baton show 3"
+Type "clear; tandem show 3"
 Enter
 Sleep 8s
 Source demo/tapes/_end.tape

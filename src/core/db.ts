@@ -13,7 +13,7 @@ import { MIGRATIONS } from "./schema";
 
 export type Db = Database.Database;
 
-export const DB_DIR_NAME = "tam"; // kept after the rename to Baton so existing projects keep their data
+export const DB_DIR_NAME = "tam"; // kept after the rename to Tandem so existing projects keep their data
 export const DB_FILE_NAME = "tam.db";
 export const BUSY_TIMEOUT_MS = 5000;
 
@@ -31,7 +31,7 @@ export function resolveDbPath(cwd: string = process.cwd()): string {
     throw new TamError(
       "NOT_A_REPO",
       `not inside a git repository: ${cwd}`,
-      "run baton from inside the project's git repository",
+      "run tandem from inside the project's git repository",
     );
   }
   return join(commonDir, DB_DIR_NAME, DB_FILE_NAME);
@@ -54,7 +54,7 @@ export function migrate(db: Db, migrations: readonly string[] = MIGRATIONS): voi
   const current = db.pragma("user_version", { simple: true }) as number;
   if (current > migrations.length) {
     throw new Error(
-      `database schema v${current} is newer than this Baton (v${migrations.length}); upgrade Baton`,
+      `database schema v${current} is newer than this Tandem (v${migrations.length}); upgrade Tandem`,
     );
   }
   for (let v = current; v < migrations.length; v++) {

@@ -1,6 +1,6 @@
-// The style guide: one Markdown file per repo (`.baton/style.md`, committed so every
+// The style guide: one Markdown file per repo (`.tandem/style.md`, committed so every
 // contributor's agents read the same one) that the write skill follows. It starts from
-// the starter guide (yours in ~/.config/baton/style.md, else the bundled one). Guidelines
+// the starter guide (yours in ~/.config/tandem/style.md, else the bundled one). Guidelines
 // are one-line bullets under `## ` sections; a mode line picks which documentation rules
 // apply. Kept short on purpose: agents follow long instruction files less well.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { configDir } from "./config";
 import { TamError } from "./errors";
 
-export const STYLE_FILE = join(".baton", "style.md");
+export const STYLE_FILE = join(".tandem", "style.md");
 export const BUNDLED_STYLE = fileURLToPath(new URL("../../templates/style.md", import.meta.url));
 export const DOC_MODES = ["humans", "agents"] as const;
 export type DocMode = (typeof DOC_MODES)[number];
@@ -82,7 +82,7 @@ function requireStyle(root: string): StyleGuide {
     throw new TamError(
       "NOT_FOUND",
       `no style guide in this repo yet`,
-      "create one: baton style init",
+      "create one: tandem style init",
     );
   }
   return guide;
@@ -225,8 +225,8 @@ export function addGuideline(
           "CONFLICT",
           `${kind === "duplicate" ? "already covered by" : "may contradict"} line ${other.line} (${other.section}): ${other.text}`,
           kind === "duplicate"
-            ? "edit that line instead (baton style edit), or pass --force to add it anyway"
-            : "change one of them so they agree (baton style edit), or pass --force",
+            ? "edit that line instead (tandem style edit), or pass --force to add it anyway"
+            : "change one of them so they agree (tandem style edit), or pass --force",
         );
       }
     }
@@ -234,7 +234,7 @@ export function addGuideline(
       throw new TamError(
         "LIMIT",
         `the guide has ${g.guidelines.length} guidelines; past ${MAX_GUIDELINES} agents follow it less well`,
-        "remove or merge some first (baton style edit), or pass --force",
+        "remove or merge some first (tandem style edit), or pass --force",
       );
     }
   }

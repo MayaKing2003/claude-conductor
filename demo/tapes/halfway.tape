@@ -13,13 +13,13 @@ Set TypingSpeed 60ms
 Set Theme "Catppuccin Mocha"
 
 Hide
-Type `export TAM_TMUX_SOCKET=baton-vhs PATH=$PWD/demo/tapes/bin:$PATH PS1='$ ' TAM_AGENT_CMD="node $PWD/src/demo/stand-in.mjs"; tmux -L baton-vhs -f demo/tapes/tmux.conf start-server; D=$(mktemp -d); baton demo -d $D >/dev/null 2>&1; cd $D/2-halfway; clear`
+Type `export TAM_TMUX_SOCKET=tandem-vhs PATH=$PWD/demo/tapes/bin:$PATH PS1='$ ' TAM_AGENT_CMD="node $PWD/src/demo/stand-in.mjs"; tmux -L tandem-vhs -f demo/tapes/tmux.conf start-server; D=$(mktemp -d); tandem demo -d $D >/dev/null 2>&1; cd $D/2-halfway; clear`
 Enter
 Sleep 6s
 Show
 
 # 1. the workspace: every state at once
-Type "baton"
+Type "tandem"
 Sleep 500ms
 Enter
 Sleep 4s
@@ -88,7 +88,7 @@ Sleep 1s
 # 8. leave (agents keep running); the summary the rolled-over session left
 Type "q"
 Sleep 1.5s
-Type "baton show 3"
+Type "tandem show 3"
 Sleep 300ms
 Enter
 Sleep 3s
@@ -96,6 +96,6 @@ Screenshot demo/media/11-rollover-summary.png
 Sleep 2s
 
 Hide
-Type "tmux -L baton-vhs kill-server"
+Type "tmux -L tandem-vhs kill-server"
 Enter
 Sleep 1s

@@ -1,4 +1,4 @@
-// The rename from tam to Baton: both commands work, and projects from before keep working.
+// The rename from tam to Tandem: both commands work, and projects from before keep working.
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,9 +22,9 @@ const pkg = JSON.parse(
   execFileSync("cat", [join(import.meta.dirname, "..", "package.json")], { encoding: "utf8" }),
 );
 
-describe("rename to Baton", () => {
-  it("installs both `baton` and the old `tam` command", () => {
-    expect(pkg.bin).toEqual({ baton: "bin/tam.mjs", tam: "bin/tam.mjs" });
+describe("rename to Tandem", () => {
+  it("installs both `tandem` and the old `tam` command", () => {
+    expect(pkg.bin).toEqual({ tandem: "bin/tam.mjs", tam: "bin/tam.mjs" });
   });
 
   describe("an existing tmux workspace", () => {
@@ -38,11 +38,11 @@ describe("rename to Baton", () => {
       } catch {}
     });
 
-    it("is renamed from tam-… to baton-… with its panes, not replaced", () => {
+    it("is renamed from tam-… to tandem-… with its panes, not replaced", () => {
       vi.stubEnv("TAM_TMUX_SOCKET", socket);
       const name = workspaceName("/somewhere/project");
-      expect(name).toMatch(/^baton-project-[0-9a-f]{6}$/);
-      const old = name.replace(/^baton-/, "tam-");
+      expect(name).toMatch(/^tandem-project-[0-9a-f]{6}$/);
+      const old = name.replace(/^tandem-/, "tam-");
       tmux("new-session", "-d", "-s", old, "-n", "main");
       const pane = tmux("list-panes", "-t", `=${old}`, "-F", "#{pane_id}");
 

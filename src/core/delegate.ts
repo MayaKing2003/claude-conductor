@@ -36,7 +36,7 @@ export interface DelegateResult {
 }
 
 export const childKickoff = (title: string) =>
-  `Start on your delegated baton task "${title}". Your instructions are in the baton task brief above; work in this worktree, commit as you go, and call submit_handoff when done or blocked.`;
+  `Start on your delegated tandem task "${title}". Your instructions are in the tandem task brief above; work in this worktree, commit as you go, and call submit_handoff when done or blocked.`;
 
 /** Most child agents one parent can have running at once (waiting ones don't count). */
 export const MAX_LIVE_CHILDREN = 4;
@@ -87,7 +87,7 @@ export function delegateTask(db: Db, input: DelegateInput): DelegateResult {
   if (input.flow) {
     queueFlow(db, child.id, {
       name: input.flow,
-      input: `the delegated task "${child.title}" (instructions in your baton task brief; work in this worktree and commit as you go)`,
+      input: `the delegated task "${child.title}" (instructions in your tandem task brief; work in this worktree and commit as you go)`,
     });
   }
   if (after.length) {
@@ -124,7 +124,7 @@ export function delegateTask(db: Db, input: DelegateInput): DelegateResult {
       initialPrompt,
     }));
   } catch (err) {
-    undoKickoff(db, child.id); // \`baton open\` later starts the flow from its first step
+    undoKickoff(db, child.id); // \`tandem open\` later starts the flow from its first step
     throw err;
   }
   return {

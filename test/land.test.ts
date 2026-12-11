@@ -76,7 +76,7 @@ describe("landing a subtask", () => {
 
   it("refuses conflicts, dirty checkouts and empty branches, and says why", () => {
     expect(previewLanding(db, child, repo.dir).blockers).toEqual([
-      "baton/2-parser has no commits that main lacks",
+      "tandem/2-parser has no commits that main lacks",
     ]);
     commitFile(wt, "f.txt", "child\n", "child edit");
     commitFile(repo.dir, "f.txt", "main\n", "main edit");
@@ -150,7 +150,7 @@ describe("landing a subtask", () => {
 describe("the land lock", () => {
   let dir: string;
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "baton-lock-"));
+    dir = mkdtempSync(join(tmpdir(), "tandem-lock-"));
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -178,7 +178,7 @@ describe("the land lock", () => {
   });
 });
 
-describe("baton land", () => {
+describe("tandem land", () => {
   let repo: ReturnType<typeof tempRepo>;
   beforeEach(() => {
     repo = tempRepo();
@@ -196,9 +196,9 @@ describe("baton land", () => {
 
     const preview = runTam(repo.dir, ["land", "2"], { NO_COLOR: "1" });
     expect(preview.code).toBe(0);
-    expect(preview.stdout).toContain("#2 Parser  baton/2-parser → main (#1's checkout)");
+    expect(preview.stdout).toContain("#2 Parser  tandem/2-parser → main (#1's checkout)");
     expect(preview.stdout).toContain("    add parser");
-    expect(preview.stdout).toContain("Ready to land: baton land 2 --merge");
+    expect(preview.stdout).toContain("Ready to land: tandem land 2 --merge");
     expect(git(repo.dir, "log", "-1", "--format=%s")).toBe("init");
 
     const merged = runTam(repo.dir, ["land", "2", "--merge"], { NO_COLOR: "1" });

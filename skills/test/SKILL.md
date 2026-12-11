@@ -1,12 +1,12 @@
 ---
 name: test
-description: Proves a change works, hunts for what's broken, and fixes it. Brings tests up to date with the code, runs the full check, sweeps for common bug classes (types, CLI, boundaries, null states, security, duplication, missing packages, cohesion), finds each problem's root cause, chooses fixes that work together, implements them, and repeats until clean. Use before calling work done, when something is broken, or when Baton runs the test step.
+description: Proves a change works, hunts for what's broken, and fixes it. Brings tests up to date with the code, runs the full check, sweeps for common bug classes (types, CLI, boundaries, null states, security, duplication, missing packages, cohesion), finds each problem's root cause, chooses fixes that work together, implements them, and repeats until clean. Use before calling work done, when something is broken, or when Tandem runs the test step.
 argument-hint: "[part to focus on: files, a function, or a bug] [report-only] [mode=auto]"
 disable-model-invocation: true
 ---
 
-**Runs when:** the person types `/baton:test [focus]`, picks `test` with `s` in Baton's
-sidebar, or runs `baton step <task> test`; or a flow reaches its test step (`mode=auto`).
+**Runs when:** the person types `/tandem:test [focus]`, picks `test` with `s` in Tandem's
+sidebar, or runs `tandem step <task> test`; or a flow reaches its test step (`mode=auto`).
 Never on its own.
 
 Decide whether the work is done and correct, using evidence you produce now, and fix what
@@ -19,7 +19,7 @@ this branch: `git diff <default branch>...` plus uncommitted changes), checked a
 task's newest plan if there is one. The input can narrow the focus to a part of the code:
 files, a function, a feature, or a bug (also when the person names one in their message).
 Then test and fix that part in depth, still running the full check so nothing else breaks.
-A plan path in the input names the requirements to check. `report-only`: stop after Part 2. `mode=auto`: Baton runs this
+A plan path in the input names the requirements to check. `report-only`: stop after Part 2. `mode=auto`: Tandem runs this
 as a flow step; never ask, decide. Without it, a person typed this: ask only at the
 genuine forks described in step 7.
 
@@ -126,14 +126,14 @@ rest and every QUESTION for the person.
     and what to look for, a minimal reproduction, or a `git bisect` range. Then ask the
     person how to proceed.
 
-    **Log the hard ones.** If Baton's `log_bug` tool is available, call it once for each
+    **Log the hard ones.** If Tandem's `log_bug` tool is available, call it once for each
     problem that took real work: two or more fix attempts, evidence beyond the first
     reproduction, or handed back unsolved. Skip quick fixes. It saves nothing when the
     bug log is off.
 
 ## Report and finish
 11. Write `.tam/runs/<task id>/test.md` (or `test-report.md` at the repo root outside
-    Baton): verdict (done, or not done and what's missing); check command, exit code,
+    Tandem): verdict (done, or not done and what's missing); check command, exit code,
     counts; requirements with status and evidence; every finding with severity,
     evidence, root cause, options considered, the chosen fix and why; the fix plan;
     tests added or changed; the real run; and **manual test steps** for whatever
@@ -146,8 +146,8 @@ rest and every QUESTION for the person.
     or changed, in a line or two; then the manual test steps, if any. The output of this
     skill is the fixed code (committed) plus this summary.
 
-    Save a checkpoint if Baton's `save_checkpoint` is available (verification: command
-    and passed/failed). If Baton's `finish_step` tool is available, call it with `output`
+    Save a checkpoint if Tandem's `save_checkpoint` is available (verification: command
+    and passed/failed). If Tandem's `finish_step` tool is available, call it with `output`
     set to the report path, a `summary`, and `outcome` `done` when every requirement is
     met, checks pass, and no confirmed BUG is open; otherwise `blocked` with what's
     missing.

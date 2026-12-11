@@ -1,7 +1,7 @@
 // Verified checkpoints: tam re-runs the verification commands an agent recorded in its
 // latest checkpoint, in the task's checkout, and keeps what actually happened. A claim of
 // "passed" that now fails marks the checkpoint contradicted, which the next agent's brief
-// and the sidebar both show. Runs only when someone asks (`baton verify`): the commands
+// and the sidebar both show. Runs only when someone asks (`tandem verify`): the commands
 // come from the agent's record, so tam never runs them on its own.
 import { spawnSync } from "node:child_process";
 import { getLatestCheckpoint } from "./checkpoints";
@@ -184,7 +184,7 @@ export function verificationText(v: Verification): string {
 
 /** Lines for the agent's brief when tam's re-run disagrees with the checkpoint. */
 export function verificationBrief(v: Verification): string[] {
-  const lines = [`## Baton re-ran the verification (${v.ranAt}): ${v.verdict}`];
+  const lines = [`## Tandem re-ran the verification (${v.ranAt}): ${v.verdict}`];
   for (const r of v.results) {
     const note =
       r.claimed !== r.result ? ` — the checkpoint said ${r.claimed.replace("_", " ")}` : "";

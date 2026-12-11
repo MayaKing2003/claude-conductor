@@ -84,7 +84,7 @@ describe("verifyTask", () => {
   });
 });
 
-describe("baton verify", () => {
+describe("tandem verify", () => {
   let repo: ReturnType<typeof tempRepo>;
   beforeEach(() => {
     repo = tempRepo();

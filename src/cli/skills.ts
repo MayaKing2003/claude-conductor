@@ -1,4 +1,4 @@
-// `baton skills`: list, add, edit, remove, and restore the skills agents can run.
+// `tandem skills`: list, add, edit, remove, and restore the skills agents can run.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Command } from "commander";
@@ -20,7 +20,7 @@ import { bold, dim, green, yellow } from "./style";
 const SOURCE_LABEL = { bundled: "bundled", yours: "yours", edited: "yours (edited)" } as const;
 
 function skillTable(skills: SkillInfo[], flows: Record<string, string[]>): string {
-  if (skills.length === 0) return "No skills. Create one with `baton skills new <name>`.";
+  if (skills.length === 0) return "No skills. Create one with `tandem skills new <name>`.";
   const width = Math.max(...skills.map((s) => s.name.length));
   const lines = skills.map((s) => {
     const state = s.enabled ? green("on ") : yellow("off");
@@ -32,11 +32,11 @@ function skillTable(skills: SkillInfo[], flows: Record<string, string[]>): strin
   return [
     ...lines,
     "",
-    dim("Flows (run in order by `baton flow`):"),
+    dim("Flows (run in order by `tandem flow`):"),
     ...flowLines,
     "",
     dim(
-      "In a Claude session started by Baton, type /baton:<skill>. Edit: baton skills edit <name>",
+      "In a Claude session started by Tandem, type /tandem:<skill>. Edit: tandem skills edit <name>",
     ),
   ].join("\n");
 }
@@ -101,7 +101,9 @@ export function registerSkillCommands(program: Command): void {
           [
             s.copied ? `Copied the bundled ${s.name} to your folder.` : "",
             s.opened ? `Saved ${s.name}.` : `Edit: ${join(s.path, "SKILL.md")}`,
-            dim(`Changes apply the next time the skill runs. Undo: baton skills restore ${s.name}`),
+            dim(
+              `Changes apply the next time the skill runs. Undo: tandem skills restore ${s.name}`,
+            ),
           ]
             .filter(Boolean)
             .join("\n"),
@@ -127,7 +129,7 @@ export function registerSkillCommands(program: Command): void {
                   `Still listed in flow ${r.inFlows.join(", ")}; those flows skip it while it's off.`,
                 )
               : "",
-            dim(`Undo: baton skills restore ${r.name}`),
+            dim(`Undo: tandem skills restore ${r.name}`),
           ]
             .filter(Boolean)
             .join("\n"),

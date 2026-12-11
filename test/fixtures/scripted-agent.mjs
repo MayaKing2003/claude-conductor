@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Stand-in for `claude` that behaves enough like it for step and flow tests. It reads the
-// --settings and --mcp-config files Baton passes, then:
+// --settings and --mcp-config files Tandem passes, then:
 //   - runs the SessionStart hook, and treats a prompt after `--` as the first message;
 //   - reads typed lines from the terminal; each one runs the UserPromptSubmit hook;
-//   - for a Baton step line (/baton:<skill> ...) calls finish_step through the real MCP
+//   - for a Tandem step line (/tandem:<skill> ...) calls finish_step through the real MCP
 //     server, then runs the Stop hook; a Stop reply {decision:"block", reason} becomes the
 //     next prompt, as in Claude Code.
 // Env: FAKE_LOG (append one JSON line per prompt), FAKE_DROP_FIRST_ENTER=1 (ignore the
@@ -15,7 +15,7 @@
 // Scripted work: "DO: EDIT <file> <text>; REPLACE <file> <old> <new>; WAIT <ms>; HANDOFF"
 // in a prompt (or in a delegated task's instructions, read with get_task_context at
 // kickoff). EDIT appends a line, REPLACE edits text (one word each side); both ask the
-// PreToolUse hook first, and if denied, the rest waits until Baton says it can write again.
+// PreToolUse hook first, and if denied, the rest waits until Tandem says it can write again.
 // RAW is REPLACE without asking (a shell write). Told its landing conflicts, it merges the
 // named branch keeping its own side and hands back again.
 import { execFileSync, execSync } from "node:child_process";
@@ -30,7 +30,7 @@ const arg = (name) => {
   return i === -1 ? undefined : argv[i + 1];
 };
 const settings = JSON.parse(readFileSync(arg("--settings"), "utf8"));
-const mcp = JSON.parse(readFileSync(arg("--mcp-config"), "utf8")).mcpServers.baton;
+const mcp = JSON.parse(readFileSync(arg("--mcp-config"), "utf8")).mcpServers.tandem;
 const sessionId = arg("--session-id") ?? arg("--resume");
 const dashdash = argv.indexOf("--");
 const firstPrompt = dashdash === -1 ? undefined : argv[dashdash + 1];
@@ -177,7 +177,7 @@ async function handle(prompt, continued = false) {
   if (!continued) hook("UserPromptSubmit", { prompt }); // not fired for a Stop continuation
   log({ prompt, continued });
   let commands = script(prompt);
-  if (!commands && prompt.startsWith("Start on your delegated baton task")) {
+  if (!commands && prompt.startsWith("Start on your delegated tandem task")) {
     const r = await callTool("get_task_context", {});
     commands = script(JSON.parse(r.content[0].text).task.instructions ?? "");
   }
@@ -209,8 +209,8 @@ async function handle(prompt, continued = false) {
     return;
   }
   const m =
-    /^\/baton:([a-z0-9-]+)\s*(.*)$/.exec(prompt.trim()) ??
-    /Baton skill "([a-z0-9-]+)"[\s\S]*?use: ([\s\S]*?) When it's done/.exec(prompt);
+    /^\/tandem:([a-z0-9-]+)\s*(.*)$/.exec(prompt.trim()) ??
+    /Tandem skill "([a-z0-9-]+)"[\s\S]*?use: ([\s\S]*?) When it's done/.exec(prompt);
   let message = `ok: ${prompt}`;
   if (/context is nearly full/.test(prompt)) {
     // a rollover: update the task's summary

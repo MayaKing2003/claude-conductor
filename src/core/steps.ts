@@ -1,6 +1,6 @@
-// Skill steps: one row per run of a skill on a task. A step is "sent" when Baton types it
+// Skill steps: one row per run of a skill on a task. A step is "sent" when Tandem types it
 // into the agent, "running" once the agent receives it (UserPromptSubmit), and done or
-// blocked when the agent calls finish_step. A person typing /baton:<skill> records one too.
+// blocked when the agent calls finish_step. A person typing /tandem:<skill> records one too.
 import type { Db } from "./db";
 import { TamError } from "./errors";
 import { getActiveSession, recordSessionStatus } from "./sessions";
@@ -137,20 +137,22 @@ function markRunning(db: Db, id: number, sessionId: string | null): void {
 }
 
 /**
- * The skill a prompt runs, if it is a Baton step line: `/baton:<skill> [input]` (Claude) or
- * `Use the Baton skill "<skill>": ... Input: <input>` (other agents).
+ * The skill a prompt runs, if it is a Tandem step line: `/tandem:<skill> [input]` (Claude) or
+ * `Use the Tandem skill "<skill>": ... Input: <input>` (other agents).
  */
 export function parseStepPrompt(prompt: string): { skill: string; input: string } | undefined {
   const text = prompt.trim();
   const slash = new RegExp(`^/${PLUGIN_NAME}:([a-z0-9][a-z0-9-]*)(?:\\s+([\\s\\S]*))?$`).exec(text);
   if (slash) return { skill: slash[1] as string, input: (slash[2] ?? "").trim() };
-  const plain = /^Use the Baton skill "([a-z0-9][a-z0-9-]*)":.*?(?: Input: ([\s\S]*))?$/.exec(text);
+  const plain = /^Use the Tandem skill "([a-z0-9][a-z0-9-]*)":.*?(?: Input: ([\s\S]*))?$/.exec(
+    text,
+  );
   if (plain) return { skill: plain[1] as string, input: (plain[2] ?? "").trim() };
   return undefined;
 }
 
 /**
- * UserPromptSubmit: a step line reached the agent. Confirms the step Baton sent, or
+ * UserPromptSubmit: a step line reached the agent. Confirms the step Tandem sent, or
  * records one the user typed. Returns the running step, or nothing for other prompts.
  */
 export function noteStepPrompt(
@@ -186,13 +188,13 @@ export interface FinishStepInput {
 export function finishStep(db: Db, f: FinishStepInput): Step {
   return db.transaction(() => {
     // the step in flight is the one finishing, whatever name the agent gives it (it may say
-    // "baton:plan" or "/baton:plan"); recording another would abandon a flow's step
+    // "tandem:plan" or "/tandem:plan"); recording another would abandon a flow's step
     let step = openStep(db, f.taskId);
     if (!step) {
       step = recordStep(db, {
         taskId: f.taskId,
         sessionId: f.sessionId,
-        skill: f.skill?.replace(/^\/?(?:baton:)?/, "") || "unknown",
+        skill: f.skill?.replace(/^\/?(?:tandem:)?/, "") || "unknown",
         status: "running",
       });
     }
@@ -257,7 +259,7 @@ export function sendStep(
     throw new TamError(
       "NOT_FOUND",
       `task #${taskId} has no live agent`,
-      `\`baton step ${taskId} ${skill}\` starts one`,
+      `\`tandem step ${taskId} ${skill}\` starts one`,
     );
   }
   const reports = task.agent === "claude"; // only Claude sessions have hooks today
@@ -326,7 +328,7 @@ export function checkStep(db: Db, taskId: number, skill: string): void {
       `task #${taskId}'s agent is ${session.status === "working" ? "busy" : "waiting for you"}`,
       session.status === "working"
         ? "wait until it finishes its turn, then run the step again"
-        : `answer it first (\`baton open ${taskId}\`)`,
+        : `answer it first (\`tandem open ${taskId}\`)`,
     );
   }
 }
@@ -338,7 +340,7 @@ export function checkSkill(name: string): void {
     throw new TamError(
       "INVALID_INPUT",
       `skill ${name} is turned off`,
-      `turn it back on with \`baton skills restore ${name}\``,
+      `turn it back on with \`tandem skills restore ${name}\``,
     );
   }
 }

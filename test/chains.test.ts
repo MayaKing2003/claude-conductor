@@ -74,7 +74,7 @@ describe("task chains", () => {
     const started = startReadyTasks(db, opts);
     expect(started).toEqual([{ taskId: c, sessionId: expect.any(String) }]);
     expect(launched[0]?.prompt).toMatch(
-      /^#1 "Schema", #2 "API" finished, so your baton task "Docs"/,
+      /^#1 "Schema", #2 "API" finished, so your tandem task "Docs"/,
     );
     expect(startReadyTasks(db, opts)).toEqual([]); // fired already
     expect(dependenciesOf(db, c).every((d) => d.done)).toBe(true);
@@ -91,11 +91,11 @@ describe("task chains", () => {
       childTaskId: a,
       outcome: "completed",
       summary: "parser in src/parse.ts",
-      git: { branch: "baton/2-parser", commit: "abcdef1234" },
+      git: { branch: "tandem/2-parser", commit: "abcdef1234" },
     });
     expect(readyTasks(db)).toEqual([b]);
     expect(getTaskContext(db, b).brief).toContain(
-      '## Started after\n- #2 "Parser" — completed (baton/2-parser @ abcdef1): parser in src/parse.ts',
+      '## Started after\n- #2 "Parser" — completed (tandem/2-parser @ abcdef1): parser in src/parse.ts',
     );
     const row = loadRows(db).find((r) => r.kind === "task" && r.task.id === b);
     expect(row).toMatchObject({ waitsFor: [] });
@@ -182,7 +182,7 @@ describe("chained subtasks (delegate_task after)", () => {
   });
 });
 
-describe("baton new --after / baton chain / baton done", () => {
+describe("tandem new --after / tandem chain / tandem done", () => {
   let repo: ReturnType<typeof tempRepo>;
   beforeEach(() => {
     repo = tempRepo();

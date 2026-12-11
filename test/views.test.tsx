@@ -114,7 +114,7 @@ describe("since you last looked", () => {
     expect(formatInbox([])).toBe("Nothing needs you. Inbox zero.");
   });
 
-  it("formats the catch-up for baton open", () => {
+  it("formats the catch-up for tandem open", () => {
     const now = "2026-12-09T12:00:00.000Z";
     const text = formatCatchUp(
       {
@@ -212,7 +212,7 @@ describe("<App> news", () => {
   });
 });
 
-describe("baton inbox", () => {
+describe("tandem inbox", () => {
   let repo: ReturnType<typeof tempRepo>;
   beforeEach(() => {
     repo = tempRepo();
@@ -228,6 +228,6 @@ describe("baton inbox", () => {
     db.close();
     const r = runTam(repo.dir, ["inbox"], { NO_COLOR: "1" });
     expect(r.code).toBe(0);
-    expect(r.stdout).toBe("• #1 Parser  1 new  baton open 1\n    latest: checkpoint: tokenizer\n");
+    expect(r.stdout).toBe("• #1 Parser  1 new  tandem open 1\n    latest: checkpoint: tokenizer\n");
   });
 });

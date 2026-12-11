@@ -352,7 +352,7 @@ function sendBack(db: Db, preview: LandingPreview): boolean {
   try {
     typeLine(
       session.tmuxPane,
-      `[baton] Your work can't land yet: it conflicts with work that landed first in ${preview.conflicts.join(", ")}. Merge ${into} into your branch (git merge ${into}), resolve each conflict keeping both sides' intent, run the project's checks, commit, and call submit_handoff again.`,
+      `[tandem] Your work can't land yet: it conflicts with work that landed first in ${preview.conflicts.join(", ")}. Merge ${into} into your branch (git merge ${into}), resolve each conflict keeping both sides' intent, run the project's checks, commit, and call submit_handoff again.`,
     );
     return true;
   } catch {
@@ -392,7 +392,7 @@ export function autoLand(
           kind: "needs-you",
           taskId: preview.parent.id,
           title: child.title,
-          message: `Subtask #${childId} couldn't land yet: ${preview.blockers.join("; ")}. When that's sorted, check it with baton land ${childId} and land it with baton land ${childId} --merge.`,
+          message: `Subtask #${childId} couldn't land yet: ${preview.blockers.join("; ")}. When that's sorted, check it with tandem land ${childId} and land it with tandem land ${childId} --merge.`,
         });
       } catch {
         // best effort

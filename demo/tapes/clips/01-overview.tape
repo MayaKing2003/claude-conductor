@@ -2,7 +2,7 @@
 Output demo/media/clips/01-overview.mp4
 Source demo/tapes/_setup.tape
 Show
-Type "baton"
+Type "tandem"
 Enter
 Sleep 4s
 Type "j"

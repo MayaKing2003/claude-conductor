@@ -1,15 +1,15 @@
 {
-  "name": "baton",
+  "name": "tandem",
   "private": true,
   "version": "1.0.0",
-  "description": "Baton: organizes your coding-agent sessions (Claude Code, Codex, Gemini) around tasks, with a tmux sidebar, checkpoints, handoffs between agents, and skills you can run step by step or as one chain.",
+  "description": "Tandem: organizes your coding-agent sessions (Claude Code, Codex, Gemini) around tasks, with a tmux sidebar, checkpoints, handoffs between agents, and skills you can run step by step or as one chain.",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/MayaKing2003/claude-conductor.git"
+    "url": "git+https://github.com/MayaKing2003/tandem.git"
   },
   "type": "module",
   "bin": {
-    "baton": "bin/tam.mjs",
+    "tandem": "bin/tam.mjs",
     "tam": "bin/tam.mjs"
   },
   "files": [
@@ -30,7 +30,7 @@
     "test": "vitest run",
     "check": "npm run lint && npm run typecheck && npm test",
     "coverage": "vitest run --coverage --coverage.include=src/core/**",
-    "baton": "node bin/tam.mjs"
+    "tandem": "node bin/tam.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

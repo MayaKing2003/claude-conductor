@@ -140,7 +140,7 @@ describe("skills library", () => {
     expect(
       JSON.parse(readFileSync(join(dir, ".claude-plugin", "plugin.json"), "utf8")),
     ).toMatchObject({
-      name: "baton",
+      name: "tandem",
       version: "9.9.9",
     });
     const linked = ["deploy", "plan", "research", "write"];
@@ -152,13 +152,13 @@ describe("skills library", () => {
     buildPlugin(dbPath, "9.9.9"); // rebuilding is safe
   });
 
-  it("types /baton:<skill> in Claude and a one-line pointer elsewhere", () => {
+  it("types /tandem:<skill> in Claude and a one-line pointer elsewhere", () => {
     expect(skillPrompt("claude", "write", "plans/3-x.md\nmode=auto")).toBe(
-      "/baton:write plans/3-x.md mode=auto",
+      "/tandem:write plans/3-x.md mode=auto",
     );
     const codex = skillPrompt("codex", "plan", "add search");
     expect(codex).toBe(
-      `Use the Baton skill "plan": read ${join(BUNDLED_SKILLS_DIR, "plan", "SKILL.md")} and follow it. Input: add search`,
+      `Use the Tandem skill "plan": read ${join(BUNDLED_SKILLS_DIR, "plan", "SKILL.md")} and follow it. Input: add search`,
     );
     expect(codex).not.toContain("\n");
   });
@@ -261,7 +261,7 @@ describe("skills library", () => {
   }, 30_000);
 });
 
-describe("baton skills (CLI)", () => {
+describe("tandem skills (CLI)", () => {
   const env = () => ({ TAM_CONFIG_DIR: cfg, EDITOR: "" });
   it("lists, creates, edits, removes and restores with --json", () => {
     const list = JSON.parse(runTam(repo.dir, ["skills", "--json"], env()).stdout);

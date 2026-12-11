@@ -58,7 +58,7 @@ describe("settings", () => {
     expect(readSettings()).toEqual({ bugs: false, history: true, rollover: 75 });
   });
 
-  it("baton toggle lists, flips, and rejects unknown settings", () => {
+  it("tandem toggle lists, flips, and rejects unknown settings", () => {
     const repo = tempRepo();
     try {
       expect(runTam(repo.dir, ["toggle"]).stdout).toMatch(/Bug log off[\s\S]*History on/);
@@ -86,13 +86,13 @@ describe("the bug log", () => {
   it("saves entries with where they came from, and caps long fields", () => {
     toggleSetting("bugs");
     const r = logBug(bug({ symptom: "x".repeat(900) }), {
-      repo: "baton",
+      repo: "tandem",
       taskId: 4,
       skill: "test",
     });
     expect(r.saved).toBe(true);
     const [b] = readBugs();
-    expect(b).toMatchObject({ repo: "baton", taskId: 4, skill: "test", attempts: 3 });
+    expect(b).toMatchObject({ repo: "tandem", taskId: 4, skill: "test", attempts: 3 });
     expect(b?.symptom.length).toBe(500);
     expect(() => logBug(bug({ attempts: 0 }), { repo: "r" })).toThrow();
   });
@@ -156,14 +156,14 @@ describe("the bug log", () => {
     expect(findPatterns([]).total).toBe(0);
   });
 
-  it("baton bugs and baton bugs patterns print them", () => {
+  it("tandem bugs and tandem bugs patterns print them", () => {
     toggleSetting("bugs");
-    logBug(bug(), { repo: "baton" });
+    logBug(bug(), { repo: "tandem" });
     const repo = tempRepo();
     try {
       expect(runTam(repo.dir, ["bugs"]).stdout).toMatch(/Lease never released[\s\S]*lesson:/);
       expect(runTam(repo.dir, ["bugs", "patterns"]).stdout).toMatch(
-        /1 bug since[\s\S]*concurrency 1[\s\S]*\/baton:research bugs/,
+        /1 bug since[\s\S]*concurrency 1[\s\S]*\/tandem:research bugs/,
       );
     } finally {
       repo.cleanup();

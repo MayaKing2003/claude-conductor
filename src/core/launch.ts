@@ -2,10 +2,10 @@
 //
 // Every launch is configured on the command line, so nothing is installed globally:
 //   claude --session-id <id>            (or --resume <id>)  — we know the id up front
-//          --settings <file>             hooks that report status back via `baton hook`
+//          --settings <file>             hooks that report status back via `tandem hook`
 //          --mcp-config <file>           the tam MCP server (agent-facing tools)
-//          --plugin-dir <dir>            Baton's skills, typed as /baton:<skill>
-//          --allowedTools mcp__baton     so those tools never prompt
+//          --plugin-dir <dir>            Tandem's skills, typed as /tandem:<skill>
+//          --allowedTools mcp__tandem     so those tools never prompt
 //          --append-system-prompt <...>  tells the agent which task it's on
 // The agent's environment carries TAM_TASK_ID / TAM_SESSION_ID / TAM_DB, which hooks and
 // the MCP server (child processes of the agent) inherit.
@@ -27,12 +27,12 @@ import { ensureSession, newHiddenPane, setPaneRole, shQuote, workspaceName } fro
 import type { Session, Task } from "./types";
 import { excludeTamDir } from "./worktree";
 
-/** Absolute path to the `baton` entry point, for hook and MCP commands. */
+/** Absolute path to the `tandem` entry point, for hook and MCP commands. */
 export const TAM_BIN = fileURLToPath(new URL("../../bin/tam.mjs", import.meta.url));
 const tamCommand = (...args: string[]) =>
   [process.execPath, TAM_BIN, ...args].map(shQuote).join(" ");
 
-/** Hook events we subscribe to; each runs `baton hook <Event>`. */
+/** Hook events we subscribe to; each runs `tandem hook <Event>`. */
 export const HOOK_EVENTS = [
   "SessionStart",
   "UserPromptSubmit",
@@ -95,7 +95,7 @@ export function pruneLaunchConfigs(db: Db, dbPath: string): number {
 }
 
 /**
- * Settings the agent's hooks and MCP server must share with Baton: which tmux server
+ * Settings the agent's hooks and MCP server must share with Tandem: which tmux server
  * (a landing started from an agent's tools kills and types into panes) and whether
  * finished subtasks land by themselves. MCP servers get only the env in their config.
  */
@@ -121,19 +121,19 @@ export function hookSettings(): object {
 export function mcpConfig(env: Record<string, string>): object {
   return {
     mcpServers: {
-      baton: { type: "stdio", command: process.execPath, args: [TAM_BIN, "mcp"], env },
+      tandem: { type: "stdio", command: process.execPath, args: [TAM_BIN, "mcp"], env },
     },
   };
 }
 
 export function systemPrompt(task: Task): string {
   return [
-    `You are working on baton task #${task.id}: "${task.title}".`,
-    "Baton keeps this task's saved context across sessions. Use the baton MCP tools:",
+    `You are working on tandem task #${task.id}: "${task.title}".`,
+    "Tandem keeps this task's saved context across sessions. Use the tandem MCP tools:",
     "get_task_context to recover instructions and progress,",
     readSettings().history
       ? "save_checkpoint to record progress before stopping,"
-      : "save_checkpoint when Baton asks for one,",
+      : "save_checkpoint when Tandem asks for one,",
     "and delegate_task to hand a well-scoped subtask to a child agent.",
   ].join(" ");
 }
@@ -209,11 +209,11 @@ export function launchSession(db: Db, taskId: number, opts: LaunchOptions): Laun
       "--plugin-dir",
       buildPlugin(opts.dbPath, VERSION),
       "--allowedTools",
-      "mcp__baton",
+      "mcp__tandem",
       "--append-system-prompt",
       systemPrompt(task),
       "-n",
-      `baton #${task.id} ${task.title}`,
+      `tandem #${task.id} ${task.title}`,
       ...(opts.initialPrompt ? ["--", opts.initialPrompt] : []),
     ];
     const agentArgs = other ? other.args : claudeArgs;

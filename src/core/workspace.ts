@@ -59,7 +59,7 @@ export function ensureWorkspace(
 ): string {
   const name = workspaceName(root);
   ensureSession(name, root, MAIN_WINDOW);
-  // A session created by `baton open --background` has a plain "main" window; adopt its pane as home.
+  // A session created by `tandem open --background` has a plain "main" window; adopt its pane as home.
   let panes = mainPanes(name);
   if (panes.length === 0) {
     tmux("new-window", "-d", "-t", `=${name}:`, "-n", MAIN_WINDOW, "-c", root);
@@ -175,7 +175,7 @@ export function focusSidebar(name: string): void {
   tmux("select-pane", "-t", sidebar.id);
 }
 
-/** Detach the terminal from the workspace (it keeps running; `baton` reattaches). */
+/** Detach the terminal from the workspace (it keeps running; `tandem` reattaches). */
 export function detachWorkspace(name: string): void {
   tmux("detach-client", "-s", `=${name}`);
 }

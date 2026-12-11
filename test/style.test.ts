@@ -71,7 +71,7 @@ describe("style guide", () => {
   it("switches documentation mode", () => {
     initStyle(repo.dir);
     expect(setDocMode(repo.dir, "agents").mode).toBe("agents");
-    expect(readFileSync(join(repo.dir, ".baton", "style.md"), "utf8")).toContain(
+    expect(readFileSync(join(repo.dir, ".tandem", "style.md"), "utf8")).toContain(
       "Documentation mode: agents",
     );
     expect(() => setDocMode(repo.dir, "robots" as never)).toThrow(
@@ -81,12 +81,12 @@ describe("style guide", () => {
 
   it("refuses a bad mode before creating anything", () => {
     expect(() => initStyle(repo.dir, "bogus" as never)).toThrow(/unknown documentation mode/);
-    expect(existsSync(join(repo.dir, ".baton", "style.md"))).toBe(false);
+    expect(existsSync(join(repo.dir, ".tandem", "style.md"))).toBe(false);
   });
 
   it("sets the mode in a guide with no title or no mode line", () => {
-    const file = join(repo.dir, ".baton", "style.md");
-    mkdirSync(join(repo.dir, ".baton"), { recursive: true });
+    const file = join(repo.dir, ".tandem", "style.md");
+    mkdirSync(join(repo.dir, ".tandem"), { recursive: true });
     writeFileSync(file, "## Naming\n- Short names.\n");
     expect(setDocMode(repo.dir, "agents").mode).toBe("agents");
     expect(readFileSync(file, "utf8")).toBe(
@@ -131,7 +131,7 @@ describe("style guide", () => {
       /may contradict/,
     );
     addGuideline(repo.dir, "Never prefer early returns over nested ifs.", { force: true });
-    const text = readFileSync(join(repo.dir, ".baton", "style.md"), "utf8");
+    const text = readFileSync(join(repo.dir, ".tandem", "style.md"), "utf8");
     const naming = text.slice(text.indexOf("## Naming"), text.indexOf("### Glossary"));
     expect(naming).toContain("- Name React hooks useX.");
     expect(checkStyle(repo.dir).issues.map((i) => i.kind)).toEqual(["conflict"]);
@@ -155,17 +155,17 @@ describe("style guide", () => {
       expect(getTaskContext(db, t.id).brief).not.toContain("Style guide");
       initStyle(repo.dir, "agents");
       expect(getTaskContext(db, t.id).brief).toContain(
-        "Style guide: .baton/style.md (documentation mode: agents); follow it when writing code.",
+        "Style guide: .tandem/style.md (documentation mode: agents); follow it when writing code.",
       );
     } finally {
       db.close();
     }
   });
 
-  it("baton style commands", () => {
+  it("tandem style commands", () => {
     expect(runTam(repo.dir, ["style"]).stdout).toContain("No style guide yet");
     expect(runTam(repo.dir, ["style", "init", "--docs", "agents"]).stdout).toContain("Created");
-    expect(existsSync(join(repo.dir, ".baton", "style.md"))).toBe(true);
+    expect(existsSync(join(repo.dir, ".tandem", "style.md"))).toBe(true);
     expect(
       runTam(repo.dir, ["style", "add", "Use", "zod", "for", "input", "validation."]).stdout,
     ).toContain("Added to Misc");

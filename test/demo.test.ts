@@ -1,4 +1,4 @@
-// `baton demo` builds four save points of a sample project.
+// `tandem demo` builds four save points of a sample project.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,7 +26,7 @@ afterEach(() => {
 
 const dbOf = (path: string) => openDb(join(path, ".git", "tam", "tam.db"));
 
-describe("baton demo", () => {
+describe("tandem demo", () => {
   it("builds just-started, halfway and finished projects", () => {
     const [start, half, done] = buildDemo({ dir });
     const s = dbOf(start?.path as string);
@@ -91,7 +91,7 @@ describe("baton demo", () => {
     const git = (...a: string[]) => execFileSync("git", a, { cwd: path, encoding: "utf8" });
     expect(git("tag").trim()).toBe("v1.1.0");
     expect(git("ls-remote", "--tags", "origin")).toContain("v1.1.0");
-    expect(git("ls-files")).toContain(".baton/deploy.md");
+    expect(git("ls-files")).toContain(".tandem/deploy.md");
     execFileSync("node", ["--test"], { cwd: path, stdio: "ignore" }); // the merged code passes
   });
 
@@ -114,7 +114,7 @@ describe("baton demo", () => {
     // Core 3: the subtask's result is waiting for the parent, and lands with one command
     expect(show).toContain("result from #7 (completed)");
     expect(tam(h, "history", "3")).toMatch(/handed off to #3: completed/);
-    expect(tam(h, "land", "7")).toContain("Ready to land: baton land 7 --merge");
+    expect(tam(h, "land", "7")).toContain("Ready to land: tandem land 7 --merge");
     expect(tam(h, "land", "7", "--merge")).toMatch(/Landed #7 into main/);
     // claims get checked: #5's checkpoint said its tests passed; they don't
     expect(tam(h, "verify", "5")).toContain("contradicted");
@@ -131,7 +131,7 @@ describe("baton demo", () => {
     mkdirSync(other);
     writeFileSync(join(other, "keep.txt"), "mine");
     expect(() => buildDemo({ dir, stages: [2], agents: false })).toThrow(
-      /wasn't made by baton demo/,
+      /wasn't made by tandem demo/,
     );
   });
 });

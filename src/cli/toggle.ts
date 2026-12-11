@@ -1,8 +1,7 @@
-// `baton toggle <setting>`: flip the bug log, history, or rollover. `baton bugs`: the bug
+// `tandem toggle <setting>`: flip the bug log, history, or rollover. `tandem bugs`: the bug
 // log and the patterns in it.
 import type { Command } from "commander";
 import {
-  type BatonConfig,
   bugLogPath,
   findPatterns,
   MAX_BUG_AGE_DAYS,
@@ -12,19 +11,20 @@ import {
   SETTINGS,
   type Setting,
   TamError,
+  type TandemConfig,
   toggleSetting,
 } from "../core";
 import { action, MORE, TASKS } from "./output";
 import { colorFor, dim } from "./style";
 
-type Settings = Pick<BatonConfig, Setting>;
+type Settings = Pick<TandemConfig, Setting>;
 
 const state = (on: boolean) => (on ? colorFor.green("on") : dim("off"));
 
 const describe: Record<Setting, (s: Settings) => string> = {
   bugs: (s) =>
     s.bugs
-      ? `Bug log ${state(true)}: the test skill logs bugs that took real work to ${bugLogPath()} (last ${MAX_BUG_AGE_DAYS} days, at most ${MAX_BUGS}). See them with baton bugs; patterns with baton bugs patterns.`
+      ? `Bug log ${state(true)}: the test skill logs bugs that took real work to ${bugLogPath()} (last ${MAX_BUG_AGE_DAYS} days, at most ${MAX_BUGS}). See them with tandem bugs; patterns with tandem bugs patterns.`
       : `Bug log ${state(false)}: nothing new is logged. What's there stays until it ages out.`,
   history: (s) =>
     s.history
@@ -65,7 +65,7 @@ export function registerToggleCommands(program: Command): void {
             ? describe[r.setting](r.settings)
             : [
                 ...SETTINGS.map((s) => describe[s](r.settings)),
-                dim("Flip one: baton toggle <setting>"),
+                dim("Flip one: tandem toggle <setting>"),
               ].join("\n"),
         { db: false },
       ),
@@ -86,7 +86,7 @@ export function registerToggleCommands(program: Command): void {
           if (!list.length) {
             return readSettings().bugs
               ? "No bugs logged yet."
-              : `No bugs logged. The bug log is off: baton toggle bugs`;
+              : `No bugs logged. The bug log is off: tandem toggle bugs`;
           }
           return list
             .map(
@@ -123,7 +123,7 @@ export function registerToggleCommands(program: Command): void {
                   `  ${l.count > 1 ? `${l.count}× ` : ""}${l.text} ${dim(`[${l.categories.join(", ")}]`)}`,
               ),
             "",
-            dim("To turn these into skill changes, run /baton:research bugs in an agent."),
+            dim("To turn these into skill changes, run /tandem:research bugs in an agent."),
           ].join("\n");
         },
         { db: false },
@@ -131,7 +131,7 @@ export function registerToggleCommands(program: Command): void {
     );
 }
 
-const readSettingsFrom = (c: BatonConfig): Settings => ({
+const readSettingsFrom = (c: TandemConfig): Settings => ({
   bugs: c.bugs,
   history: c.history,
   rollover: c.rollover,

@@ -1,4 +1,4 @@
-// `baton recap`: a task's whole record (every session's checkpoints, its subtasks' handoffs)
+// `tandem recap`: a task's whole record (every session's checkpoints, its subtasks' handoffs)
 // as Markdown, ready to paste into a PR description or a standup. Deterministic; no LLM.
 import type { Db } from "./db";
 import { agentTime, formatMs, getTaskHistory, type TaskHistory } from "./history";

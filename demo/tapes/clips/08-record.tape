@@ -6,13 +6,13 @@ Type "cd ../3-finished; clear"
 Enter
 Sleep 1s
 Show
-Type "baton history 3"
+Type "tandem history 3"
 Enter
 Sleep 6s
-Type "clear; baton recap 3 | head -45"
+Type "clear; tandem recap 3 | head -45"
 Enter
 Sleep 7s
-Type `clear; baton why src/search.js`
+Type `clear; tandem why src/search.js`
 Enter
 Sleep 6s
 Source demo/tapes/_end.tape

@@ -20,7 +20,7 @@ export interface AgentLaunchInput {
   initialPrompt?: string;
   /** TAM_* variables for the MCP server. */
   env: Record<string, string>;
-  /** How to run `baton mcp`. */
+  /** How to run `tandem mcp`. */
   mcp: { command: string; args: string[] };
 }
 
@@ -40,13 +40,13 @@ const tomlTable = (o: Record<string, string>) =>
 
 function firstMessage(input: AgentLaunchInput, tools: boolean): string {
   const how = tools
-    ? "Use the baton MCP tools: get_task_context for the latest record, save_checkpoint before you stop and after each meaningful piece of work."
-    : "Baton's tools aren't available in this agent. Commit your work as you go with clear messages: when you exit, Baton records your commits in the task's checkpoint.";
+    ? "Use the tandem MCP tools: get_task_context for the latest record, save_checkpoint before you stop and after each meaningful piece of work."
+    : "Tandem's tools aren't available in this agent. Commit your work as you go with clear messages: when you exit, Tandem records your commits in the task's checkpoint.";
   return [
     input.brief,
     "",
     "---",
-    `You are working on baton task #${input.task.id}: "${input.task.title}". ${how}`,
+    `You are working on tandem task #${input.task.id}: "${input.task.title}". ${how}`,
     "",
     input.initialPrompt ?? "Continue this task from the brief above.",
   ].join("\n");
@@ -60,11 +60,11 @@ export function otherAgentLaunch(
   if (agent === "codex") {
     const mcp = [
       "-c",
-      `mcp_servers.baton.command=${toml(input.mcp.command)}`,
+      `mcp_servers.tandem.command=${toml(input.mcp.command)}`,
       "-c",
-      `mcp_servers.baton.args=[${input.mcp.args.map(toml).join(",")}]`,
+      `mcp_servers.tandem.args=[${input.mcp.args.map(toml).join(",")}]`,
       "-c",
-      `mcp_servers.baton.env=${tomlTable(input.env)}`,
+      `mcp_servers.tandem.env=${tomlTable(input.env)}`,
     ];
     return { args: [...mcp, firstMessage(input, true)], hooks: false };
   }

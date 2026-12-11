@@ -128,7 +128,7 @@ export const chainKickoff = (task: Task, deps: Dependency[]) => {
     task.parentTaskId === null
       ? "save a checkpoint as you go."
       : "commit as you go, and call submit_handoff when done or blocked.";
-  return `${after} finished, so your baton task "${task.title}" can start now. What they produced is in the baton task brief above (Started after); build on it. Your instructions are there too; ${finish}`;
+  return `${after} finished, so your tandem task "${task.title}" can start now. What they produced is in the tandem task brief above (Started after); build on it. Your instructions are there too; ${finish}`;
 };
 
 /** The part of the kickoff a flow's first step needs (its own steps say when to hand off). */
@@ -151,7 +151,7 @@ export interface StartReadyOptions {
 /**
  * Start every task whose wait is over. Safe to call from several processes at once: a
  * task is claimed (fired_at) before it starts, so it starts once. A failure to start is
- * reported, not thrown; the task stays open for `baton open`.
+ * reported, not thrown; the task stays open for `tandem open`.
  */
 export function startReadyTasks(db: Db, opts: StartReadyOptions): ChainStart[] {
   const started: ChainStart[] = [];

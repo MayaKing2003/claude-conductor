@@ -41,7 +41,7 @@ describe("flows", () => {
     db = openDb(":memory:");
     goalId = createGoal(db, { title: "g" }).id;
     taskId = createTask(db, { goalId, title: "Login" }).id;
-    cwd = mkdtempSync(join(tmpdir(), "baton-flow-"));
+    cwd = mkdtempSync(join(tmpdir(), "tandem-flow-"));
     s = startSession(db, { taskId, cwd });
   });
   afterEach(() => {
@@ -78,7 +78,7 @@ describe("flows", () => {
     finish("done", "plan.md");
     const out = stop();
     expect(out?.decision).toBe("block");
-    expect(out?.reason).toContain('step 2 of 3: use the Baton skill "write"');
+    expect(out?.reason).toContain('step 2 of 3: use the Tandem skill "write"');
     expect(out?.reason).toContain("use: mode=auto add login (earlier steps wrote: plan.md)");
     expect(listSteps(db, taskId).at(-1)).toMatchObject({
       skill: "write",
@@ -124,7 +124,7 @@ describe("flows", () => {
 
     db.prepare("UPDATE flow_runs SET status = 'stopped'").run();
     const run2 = begin(["plan", "write"]);
-    handleHook(db, s.id, "UserPromptSubmit", { prompt: "/baton:test the redirect" });
+    handleHook(db, s.id, "UserPromptSubmit", { prompt: "/tandem:test the redirect" });
     expect(getRun(db, run2.id)).toMatchObject({
       status: "paused",
       reason: "you ran test by hand",
@@ -140,7 +140,7 @@ describe("flows", () => {
       sessionId: s.id,
       summary: "ok",
       outcome: "done",
-      skill: "baton:plan",
+      skill: "tandem:plan",
     });
     expect(stop()?.reason).toContain('"write"');
     expect(listSteps(db, taskId).map((x) => [x.skill, x.status])).toEqual([
@@ -157,9 +157,9 @@ describe("flows", () => {
     expect(getRun(db, run.id).status).toBe("running");
   });
 
-  it("Baton's own typed messages (wake-ups) don't pause a flow", () => {
+  it("Tandem's own typed messages (wake-ups) don't pause a flow", () => {
     const run = begin(["plan", "write"]);
-    handleHook(db, s.id, "UserPromptSubmit", { prompt: "[baton] It's your turn to change x.ts" });
+    handleHook(db, s.id, "UserPromptSubmit", { prompt: "[tandem] It's your turn to change x.ts" });
     expect(getRun(db, run.id).status).toBe("running");
   });
 
@@ -197,28 +197,28 @@ describe("flows", () => {
     setTaskAgent(db, taskId, "codex");
     const run = queueFlow(db, taskId, { skills: ["plan", "test"] });
     const line = flowKickoff(db, { ...run, id: taskId, agent: "codex" } as never, "fallback");
-    expect(line).toMatch(/^Use the Baton skill "plan"/);
+    expect(line).toMatch(/^Use the Tandem skill "plan"/);
     const client = await memoryClient({ db, dbPath: ":memory:", taskId, sessionId: s.id });
     const r = await call(client, "finish_step", { summary: "planned", outcome: "done" });
-    expect(r.data.next).toContain('use the Baton skill "test"');
+    expect(r.data.next).toContain('use the Tandem skill "test"');
     const r2 = await call(client, "finish_step", { summary: "tested", outcome: "done" });
     expect(r2.data.next).toBe("The flow is finished.");
     expect(activeRun(db, taskId)).toBeUndefined();
   });
 
-  it("/baton:flow starts the cycle in the same session (start_flow), then the Stop hook runs it", async () => {
-    handleHook(db, s.id, "UserPromptSubmit", { prompt: "/baton:flow add a login page" });
+  it("/tandem:flow starts the cycle in the same session (start_flow), then the Stop hook runs it", async () => {
+    handleHook(db, s.id, "UserPromptSubmit", { prompt: "/tandem:flow add a login page" });
     expect(listSteps(db, taskId)[0]).toMatchObject({ skill: "flow", status: "running" });
     const client = await memoryClient({ db, dbPath: ":memory:", taskId, sessionId: s.id });
     const r = await call(client, "start_flow", { input: "add a login page" });
     expect(r.data.skills).toEqual(["plan", "write", "test", "deploy"]);
-    expect(r.data.next).toContain('step 1 of 4: use the Baton skill "plan"');
+    expect(r.data.next).toContain('step 1 of 4: use the Tandem skill "plan"');
     expect(listSteps(db, taskId).map((x) => [x.skill, x.status])).toEqual([
       ["flow", "done"],
       ["plan", "running"],
     ]);
     finish();
-    expect(stop()?.reason).toContain('step 2 of 4: use the Baton skill "write"');
+    expect(stop()?.reason).toContain('step 2 of 4: use the Tandem skill "write"');
     expect(activeRun(db, taskId)?.status).toBe("running");
   });
 
@@ -250,7 +250,7 @@ async function waitFor<T>(fn: () => T | undefined | false, ms = 30_000): Promise
   }
 }
 
-describe("baton flow (end to end)", () => {
+describe("tandem flow (end to end)", () => {
   let repo: ReturnType<typeof tempRepo>;
   let socket: string;
   let saved: NodeJS.ProcessEnv;

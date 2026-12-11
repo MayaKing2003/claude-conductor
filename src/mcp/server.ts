@@ -43,7 +43,7 @@ export function contextFromEnv(env: NodeJS.ProcessEnv = process.env): Omit<ToolC
     throw new TamError(
       "INVALID_INPUT",
       "tam MCP server needs TAM_DB, TAM_TASK_ID and TAM_SESSION_ID",
-      "it is started by `baton open`; don't run it by hand",
+      "it is started by `tandem open`; don't run it by hand",
     );
   }
   return { dbPath, taskId, sessionId };
@@ -55,7 +55,7 @@ const text = (value: unknown) => ({
 });
 
 export function createServer(ctx: ToolContext): McpServer {
-  const server = new McpServer({ name: "baton", version: VERSION });
+  const server = new McpServer({ name: "tandem", version: VERSION });
   for (const t of tools) {
     server.registerTool(
       t.name,
@@ -72,7 +72,7 @@ export function createServer(ctx: ToolContext): McpServer {
   return server;
 }
 
-/** `baton mcp`: serve over stdio until the client disconnects. */
+/** `tandem mcp`: serve over stdio until the client disconnects. */
 export async function runMcpServer(): Promise<void> {
   const base = contextFromEnv();
   const db = openDb(base.dbPath);

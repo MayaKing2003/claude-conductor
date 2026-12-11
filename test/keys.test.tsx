@@ -105,7 +105,7 @@ describe("sidebar keys", () => {
     await tick();
     expect(lastFrame()).toContain("9 skill9");
     expect(lastFrame()).not.toContain("skill10");
-    expect(lastFrame()).toContain("+3 more: baton step 1 <skill>");
+    expect(lastFrame()).toContain("+3 more: tandem step 1 <skill>");
   });
 
   it("s shows why a step can't run", async () => {
@@ -360,7 +360,7 @@ describe("workspace keys and stopping agents (real tmux)", () => {
     expect(lines[0]).toContain("display-message");
   });
 
-  it("baton stop kills the agent's pane and keeps the task open", () => {
+  it("tandem stop kills the agent's pane and keeps the task open", () => {
     runTam(repo.dir, ["goal", "add", "g"]);
     runTam(repo.dir, ["task", "add", "t"]);
     expect(runTam(repo.dir, ["start", "1"], env).code).toBe(0);
@@ -394,7 +394,7 @@ describe("workspace keys and stopping agents (real tmux)", () => {
     expect(active()).toBe("1 0");
   });
 
-  it("baton done --force closes the agent's pane too", () => {
+  it("tandem done --force closes the agent's pane too", () => {
     runTam(repo.dir, ["goal", "add", "g"]);
     runTam(repo.dir, ["task", "add", "t"]);
     runTam(repo.dir, ["start", "1"], env);

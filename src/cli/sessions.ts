@@ -1,4 +1,4 @@
-// `baton open`, `baton history`, `baton sessions` (and the older start / switch / resume / session list).
+// `tandem open`, `tandem history`, `tandem sessions` (and the older start / switch / resume / session list).
 import type { Command } from "commander";
 import {
   agentTime,
@@ -58,7 +58,7 @@ const KIND_COLOR: Record<HistoryEntry["kind"], keyof typeof colorFor> = {
   flow: "cyan",
 };
 
-/** How a person reads a session status: the same words as the sidebar and `baton list`. */
+/** How a person reads a session status: the same words as the sidebar and `tandem list`. */
 export const statusWord = (s: Session["status"]) => statusBadge(s).word;
 
 function formatSessions(ss: (Session & { taskTitle: string | null })[]): string {
@@ -134,7 +134,7 @@ interface OpenOutcome {
   warning?: string;
 }
 
-/** Past this many running agents, `baton open` suggests reviewing first (TAM_AGENT_LIMIT). */
+/** Past this many running agents, `tandem open` suggests reviewing first (TAM_AGENT_LIMIT). */
 export function agentLimit(): number {
   const n = Number.parseInt(process.env.TAM_AGENT_LIMIT ?? "", 10);
   return Number.isFinite(n) && n > 0 ? n : 5;
@@ -151,12 +151,12 @@ function withNews(
   const running = listSessions(db, { live: true }).length;
   const warning =
     r.launched && running > agentLimit()
-      ? `${running} agents are running; most people can keep up with ${agentLimit()} at most. \`baton inbox\` shows what's waiting on you.`
+      ? `${running} agents are running; most people can keep up with ${agentLimit()} at most. \`tandem inbox\` shows what's waiting on you.`
       : undefined;
   return { ...r, news, ...(warning ? { warning } : {}) };
 }
 
-/** `baton open`: show the task's agent, starting one (continuing its last conversation) if needed. */
+/** `tandem open`: show the task's agent, starting one (continuing its last conversation) if needed. */
 function openCommand(db: Db, taskId: number, opts: OpenOpts): OpenOutcome {
   chooseAgent(db, taskId, opts.agent);
   const news = catchUp(db, taskId); // before anything new happens
@@ -188,7 +188,7 @@ function openText(r: OpenOutcome): string {
 
 function openLine(r: OpenOutcome): string {
   const id = r.session.taskId;
-  const where = r.shown ? "" : ` in the background; \`baton open ${id}\` to watch it`;
+  const where = r.shown ? "" : ` in the background; \`tandem open ${id}\` to watch it`;
   if (!r.launched) return `#${id} already has an agent running${r.shown ? "; showing it" : where}`;
   return r.resumed
     ? `Continued #${id}'s last conversation${where}`
@@ -217,7 +217,7 @@ export function registerSessionCommands(program: Command): void {
   program
     .command("start <task>", { hidden: true })
     .description(
-      "Start a new agent for a task without showing it (now: baton open --background --fresh)",
+      "Start a new agent for a task without showing it (now: tandem open --background --fresh)",
     )
     .action(
       action(
@@ -232,14 +232,14 @@ export function registerSessionCommands(program: Command): void {
         (r) =>
           [
             `Started session ${r.session.id} for task #${r.task.id} (pane ${r.paneId})`,
-            `  view it: baton open ${r.task.id}`,
+            `  view it: tandem open ${r.task.id}`,
           ].join("\n"),
       ),
     );
 
   program
     .command("switch <task>", { hidden: true })
-    .description("Bring a task's agent into view (now: baton open)")
+    .description("Bring a task's agent into view (now: tandem open)")
     .option("-s, --start", "if it has no agent, resume its last conversation or start one")
     .action(function (this: Command, taskArg: string, opts: { start?: boolean }) {
       return action(
@@ -255,7 +255,7 @@ export function registerSessionCommands(program: Command): void {
 
   program
     .command("resume <task>", { hidden: true })
-    .description("Continue a task's last conversation, or --new from its brief (now: baton open)")
+    .description("Continue a task's last conversation, or --new from its brief (now: tandem open)")
     .option("-n, --new", "start a new conversation seeded with the task brief")
     .action(function (this: Command, taskArg: string, opts: { new?: boolean }) {
       return action(
@@ -332,7 +332,7 @@ export function registerSessionCommands(program: Command): void {
     .command("notify [url]")
     .helpGroup(MORE)
     .description(
-      "Ping your phone when an agent needs you or a subtask hands back: baton notify https://ntfy.sh/<topic> (--off, --test)",
+      "Ping your phone when an agent needs you or a subtask hands back: tandem notify https://ntfy.sh/<topic> (--off, --test)",
     )
     .option("--off", "stop sending pings")
     .option("--test", "send a test ping")
@@ -346,14 +346,14 @@ export function registerSessionCommands(program: Command): void {
                 kind: "test",
                 taskId: 0,
                 title: "test",
-                message: "Pings from Baton work.",
+                message: "Pings from Tandem work.",
               })
             : false;
           return { url: notifyUrl(db) ?? null, sent };
         },
         (r) =>
           [
-            r.url ? `Pings go to ${r.url}` : "Pings are off (baton notify <url> to turn them on)",
+            r.url ? `Pings go to ${r.url}` : "Pings are off (tandem notify <url> to turn them on)",
             r.sent ? "Sent a test ping" : "",
           ]
             .filter(Boolean)
@@ -404,9 +404,9 @@ export function registerSessionCommands(program: Command): void {
   );
   const session = program
     .command("session", { hidden: true })
-    .description("Agent sessions (see baton sessions)");
+    .description("Agent sessions (see tandem sessions)");
   listSessionsCommand(
-    session.command("list").description("List sessions (same as baton sessions)"),
+    session.command("list").description("List sessions (same as tandem sessions)"),
   );
 
   // Internal: run in the pane after the agent process exits, however it exits.
@@ -481,7 +481,7 @@ export function formatCatchUp(c: CatchUp, now = new Date().toISOString()): strin
     );
   const more =
     c.entries.length > 12
-      ? [dim(`  … ${c.entries.length - 12} earlier (baton history ${c.taskId})`)]
+      ? [dim(`  … ${c.entries.length - 12} earlier (tandem history ${c.taskId})`)]
       : [];
   return [bold(`#${c.taskId}: ${c.entries.length} new ${when}`), ...more, ...lines].join("\n");
 }
@@ -506,16 +506,16 @@ export function formatInbox(
       const head = `#${i.taskId} ${i.title}`;
       if (i.reason === "needs-you") {
         const wait = i.waitingSince ? ` for ${formatDuration(i.waitingSince, now)}` : "";
-        return `${colorFor.red("!")} ${bold(head)}  ${colorFor.red(`needs you${wait}`)}  ${dim(`baton open ${i.taskId}`)}`;
+        return `${colorFor.red("!")} ${bold(head)}  ${colorFor.red(`needs you${wait}`)}  ${dim(`tandem open ${i.taskId}`)}`;
       }
       if (i.reason === "land") {
-        return `${colorFor.green("⇡")} ${bold(head)}  ${colorFor.green("ready to land")}  ${dim(`baton land ${i.taskId}`)}`;
+        return `${colorFor.green("⇡")} ${bold(head)}  ${colorFor.green("ready to land")}  ${dim(`tandem land ${i.taskId}`)}`;
       }
       if (i.reason === "checks-fail") {
-        return `${colorFor.red("✗")} ${bold(head)}  ${colorFor.red("checks fail")}  ${dim(`baton verify ${i.taskId}`)}`;
+        return `${colorFor.red("✗")} ${bold(head)}  ${colorFor.red("checks fail")}  ${dim(`tandem verify ${i.taskId}`)}`;
       }
       const latest = i.latest ? `\n    ${dim(`latest: ${i.latest.text}`)}` : "";
-      return `${colorFor.cyan("•")} ${bold(head)}  ${colorFor.cyan(`${i.unseen} new`)}  ${dim(`baton open ${i.taskId}`)}${latest}`;
+      return `${colorFor.cyan("•")} ${bold(head)}  ${colorFor.cyan(`${i.unseen} new`)}  ${dim(`tandem open ${i.taskId}`)}${latest}`;
     })
     .join("\n");
 }
