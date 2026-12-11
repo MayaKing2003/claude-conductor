@@ -1,4 +1,5 @@
 // `tandem new / list / show / recap / done`, `tandem goal ...`, and `tandem task ...`.
+import { basename } from "node:path";
 import { type Command, InvalidArgumentError, Option } from "commander";
 import {
   activeLeases,
@@ -41,9 +42,10 @@ import {
   TamError,
   type Task,
   type TaskLifecycle,
+  unmetDependencies,
   writeWaits,
 } from "../core";
-import { action, EVERYDAY, MORE, parseId, TASKS } from "./output";
+import { action, EVERYDAY, MORE, parseId, parsePositive, TASKS } from "./output";
 import { blue, bold, colorFor, dim } from "./style";
 
 /** "3,5" or "#3 #5" → [3, 5]. */
@@ -76,15 +78,21 @@ const idArg = (v: string) => {
   }
 };
 
-/** `--goal` if given; otherwise the only goal, if there is exactly one. */
+/**
+ * `--goal` if given; otherwise the only goal, if there is exactly one. A repo with no goals
+ * gets one named after its folder, so the first `tandem plan` or `tandem new` just works.
+ */
 export function resolveGoalId(db: Db, goal: number | undefined): number {
   if (goal !== undefined) return goal;
   const goals = listGoals(db);
   if (goals.length === 1) return (goals[0] as Goal).id;
+  if (goals.length === 0) {
+    return createGoal(db, { title: basename(mainRepoRoot(process.cwd())) }).id;
+  }
   throw new TamError(
     "INVALID_INPUT",
-    goals.length === 0 ? "no goals yet" : `${goals.length} goals exist; say which one`,
-    goals.length === 0 ? 'create one with `tandem goal new "<title>"`' : "pass --goal <id>",
+    `${goals.length} goals exist; say which one`,
+    "pass --goal <id> (`tandem goal list` shows them)",
   );
 }
 
@@ -92,6 +100,10 @@ export interface TaskView extends Task {
   session: Pick<Session, "id" | "status" | "tmuxPane"> | null;
   /** A subtask whose agent finished and handed back a completed result: `tandem land` it. */
   readyToLand: boolean;
+  /** Tasks it waits for in a chain (it starts when they hand back). */
+  waitsFor: number[];
+  /** Why it was told to wait its turn to write, if it was. */
+  writeWait: string | null;
 }
 
 function withSession(db: Db, task: Task): TaskView {
@@ -106,13 +118,22 @@ function withSession(db: Db, task: Task): TaskView {
     ...task,
     session: s ? { id: s.id, status: s.status, tmuxPane: s.tmuxPane } : null,
     readyToLand,
+    waitsFor: unmetDependencies(db).get(task.id) ?? [],
+    writeWait: writeWaits(db).get(task.id) ?? null,
   };
 }
 
 const taskLine = (t: TaskView, lead = "") => {
-  const b = t.readyToLand
-    ? { text: "⇡ ready to land", color: "green" as const }
-    : statusBadge(t.session?.status ?? null, t.lifecycle);
+  // the same badge the sidebar shows (App.tsx rowBadge)
+  const s = t.session?.status ?? null;
+  const b =
+    !s && t.lifecycle === "open" && t.waitsFor.length
+      ? { text: `⧗ after ${t.waitsFor.map((id) => `#${id}`).join(" ")}`, color: "gray" as const }
+      : !s && t.readyToLand
+        ? { text: "⇡ ready to land", color: "green" as const }
+        : s === "idle" && t.writeWait && !t.writeWait.startsWith("ready:")
+          ? { text: "⧗ waiting", color: "yellow" as const }
+          : statusBadge(s, t.lifecycle);
   const title = t.lifecycle === "open" ? t.title : dim(t.title);
   return `${dim(lead)}${dim(`#${t.id}`)}  ${title}  ${colorFor[b.color](b.text)}`;
 };
@@ -225,16 +246,18 @@ export function registerTaskCommands(program: Command): void {
               opts.parent !== undefined && opts.goal === undefined
                 ? getTask(db, opts.parent).goalId
                 : resolveGoalId(db, opts.goal);
-            const t = db.transaction(() => {
-              const created = createTask(db, {
-                goalId,
-                title,
-                instructions: opts.instructions,
-                parentTaskId: opts.parent,
-              });
-              for (const id of opts.after ?? []) addDependency(db, created.id, id);
-              return opts.agent ? setTaskAgent(db, created.id, opts.agent) : created;
-            })();
+            const t = db
+              .transaction(() => {
+                const created = createTask(db, {
+                  goalId,
+                  title,
+                  instructions: opts.instructions,
+                  parentTaskId: opts.parent,
+                });
+                for (const id of opts.after ?? []) addDependency(db, created.id, id);
+                return opts.agent ? setTaskAgent(db, created.id, opts.agent) : created;
+              })
+              .immediate();
             const started = opts.after?.length ? startedNow(db) : [];
             return { ...t, after: opts.after ?? [], started };
           },
@@ -376,7 +399,7 @@ export function registerTaskCommands(program: Command): void {
             goalId,
             label: opts.label,
             search: opts.search,
-            limit: Math.max(1, Number.parseInt(opts.limit, 10) || 30),
+            limit: parsePositive(opts.limit, "--limit"),
           });
         },
         (r) =>

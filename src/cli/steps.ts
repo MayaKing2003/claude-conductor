@@ -10,7 +10,7 @@ import {
   type Step,
   shortTime,
 } from "../core";
-import { action, EVERYDAY, parseId, TASKS } from "./output";
+import { action, EVERYDAY, parseId, parseTask, TASKS } from "./output";
 import { colorFor, dim } from "./style";
 import { resolveGoalId } from "./tasks";
 
@@ -104,7 +104,7 @@ export function registerStepCommands(program: Command): void {
     .description("The skill steps run on a task, oldest first")
     .action(
       action(
-        ({ db }, taskArg: string) => listSteps(db, parseId(taskArg)),
+        ({ db }, taskArg: string) => listSteps(db, parseTask(db, taskArg)),
         (steps) =>
           steps.length
             ? steps.map(stepLine).join("\n")

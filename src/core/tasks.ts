@@ -1,7 +1,7 @@
 // Goals and tasks.
 import type { Db } from "./db";
 import { TamError } from "./errors";
-import { releaseLeases } from "./leases";
+import { releaseLeases, wakeWaiting } from "./leases";
 import { endSession, getActiveSession } from "./sessions";
 import { NOW, notFound } from "./sql";
 import {
@@ -77,24 +77,26 @@ export function listGoals(db: Db): Goal[] {
 
 export function createTask(db: Db, input: CreateTaskInput): Task {
   const t = CreateTaskInput.parse(input);
-  return db.transaction(() => {
-    getGoal(db, t.goalId);
-    if (t.parentTaskId !== undefined) {
-      const parent = getTask(db, t.parentTaskId);
-      if (parent.goalId !== t.goalId) {
-        throw new TamError(
-          "INVALID_INPUT",
-          `parent task ${parent.id} belongs to goal ${parent.goalId}, not ${t.goalId}`,
-        );
+  return db
+    .transaction(() => {
+      getGoal(db, t.goalId);
+      if (t.parentTaskId !== undefined) {
+        const parent = getTask(db, t.parentTaskId);
+        if (parent.goalId !== t.goalId) {
+          throw new TamError(
+            "INVALID_INPUT",
+            `parent task ${parent.id} belongs to goal ${parent.goalId}, not ${t.goalId}`,
+          );
+        }
       }
-    }
-    const row = db
-      .prepare(
-        "INSERT INTO tasks (goal_id, parent_task_id, title, instructions) VALUES (?, ?, ?, ?) RETURNING *",
-      )
-      .get(t.goalId, t.parentTaskId ?? null, t.title, t.instructions) as TaskRow;
-    return toTask(row);
-  })();
+      const row = db
+        .prepare(
+          "INSERT INTO tasks (goal_id, parent_task_id, title, instructions) VALUES (?, ?, ?, ?) RETURNING *",
+        )
+        .get(t.goalId, t.parentTaskId ?? null, t.title, t.instructions) as TaskRow;
+      return toTask(row);
+    })
+    .immediate();
 }
 
 export function findTask(db: Db, id: number): Task | undefined {
@@ -151,27 +153,29 @@ export function setTaskLifecycle(
   lifecycle: TaskLifecycle,
   opts: ForceOption = {},
 ): Task {
-  const updated = db.transaction(() => {
-    const task = getTask(db, taskId);
-    if (lifecycle !== "open") {
-      const live = getActiveSession(db, taskId);
-      if (live) {
-        if (!opts.force) {
-          throw new TamError(
-            "CONFLICT",
-            `task ${taskId} has a live session (${live.id}, ${live.status})`,
-            "save a checkpoint and stop the session first, or pass --force",
-          );
+  const updated = db
+    .transaction(() => {
+      const task = getTask(db, taskId);
+      if (lifecycle !== "open") {
+        const live = getActiveSession(db, taskId);
+        if (live) {
+          if (!opts.force) {
+            throw new TamError(
+              "CONFLICT",
+              `task ${taskId} has a live session (${live.id}, ${live.status})`,
+              "save a checkpoint and stop the session first, or pass --force",
+            );
+          }
+          endSession(db, live.id, `task ${lifecycle}`);
         }
-        endSession(db, live.id, `task ${lifecycle}`);
       }
-    }
-    if (task.lifecycle === lifecycle) return task;
-    const row = db
-      .prepare(`UPDATE tasks SET lifecycle = ?, updated_at = ${NOW} WHERE id = ? RETURNING *`)
-      .get(lifecycle, taskId) as TaskRow;
-    return toTask(row);
-  })();
+      if (task.lifecycle === lifecycle) return task;
+      const row = db
+        .prepare(`UPDATE tasks SET lifecycle = ?, updated_at = ${NOW} WHERE id = ? RETURNING *`)
+        .get(lifecycle, taskId) as TaskRow;
+      return toTask(row);
+    })
+    .immediate();
   if (lifecycle !== "open") releaseLeases(db, taskId); // also wakes whoever waited
   return updated;
 }
@@ -217,7 +221,13 @@ export function deleteTask(db: Db, taskId: number, opts: ForceOption = {}): void
       );
     }
     db.prepare("DELETE FROM tasks WHERE id = ?").run(taskId);
-  })();
+  }).immediate();
+  // its leases went with it (ON DELETE CASCADE): whoever waited on them can write now
+  try {
+    wakeWaiting(db, "released");
+  } catch {
+    // best effort: waiting agents are also told on their next Stop or retry
+  }
 }
 
 /** Choose the coding agent a task runs (the next session uses it; the record carries over). */

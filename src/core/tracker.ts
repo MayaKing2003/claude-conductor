@@ -91,7 +91,7 @@ export function importIssues(
       setLink(db, t.id, "issue", i.url);
       result.created.push({ id: t.id, title: t.title });
     }
-  })();
+  }).immediate();
   return result;
 }
 

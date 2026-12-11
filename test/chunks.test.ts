@@ -77,8 +77,13 @@ describe("chunkOfEdit", () => {
     expect(chunkOfEdit(ts, "  c,\n")).toBe("imports");
   });
 
+  it("claims nothing for an edit the agent's editor will refuse", () => {
+    expect(chunkOfEdit(ts, "add")).toBeNull(); // found more than once, no replace_all
+    expect(chunkOfEdit(ts, "not in this file")).toBeNull();
+  });
+
   it("falls back to the whole file when it can't be sure", () => {
-    expect(chunkOfEdit(ts, "add")).toBe(WHOLE_FILE); // found more than once
+    expect(chunkOfEdit(ts, "add", true)).toBe(WHOLE_FILE); // found more than once, replace_all
     expect(chunkOfEdit(ts, "return x + y;", true)).toBe(WHOLE_FILE); // replace_all
     expect(chunkOfEdit(ts, "}\n\nexport class Box")).toBe(WHOLE_FILE); // spans two
     expect(chunkOfEdit(ts, "main();")).toBe(WHOLE_FILE); // loose top-level code

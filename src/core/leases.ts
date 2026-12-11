@@ -191,6 +191,21 @@ function reaches(edges: Map<number, Set<number>>, from: number, to: number): boo
 function waitGraph(db: Db): WaitGraph {
   const leases = activeLeases(db);
   const byId = new Map(leases.map((l) => [l.id, l]));
+  // a task never waits on its own ancestor's or descendant's lease: the ancestor's writes
+  // are paused while the subtask writes, and the subtask's work lands into it
+  const parentOf = new Map(
+    (
+      db.prepare("SELECT id, parent_task_id FROM tasks").all() as {
+        id: number;
+        parent_task_id: number | null;
+      }[]
+    ).map((t) => [t.id, t.parent_task_id]),
+  );
+  const above = (a: number, b: number) => {
+    for (let p = parentOf.get(a); p != null; p = parentOf.get(p)) if (p === b) return true;
+    return false;
+  };
+  const lineage = (a: number, b: number) => above(a, b) || above(b, a);
   const raw = new Map(
     leases
       .filter((l) => l.grantedAt === null)
@@ -199,6 +214,7 @@ function waitGraph(db: Db): WaitGraph {
         leases.filter(
           (o) =>
             o.taskId !== l.taskId &&
+            !lineage(o.taskId, l.taskId) &&
             o.path === l.path &&
             chunksConflict(o.chunk, l.chunk) &&
             (o.grantedAt !== null || o.id < l.id),
@@ -331,6 +347,12 @@ export function checkWrite(
         setWait(db, taskId, b.label);
         return { allow: false, ...b };
       }
+      // a subtask with subtasks of its own is paused like any parent while they write
+      const paused = blocker(db, task);
+      if (paused) {
+        setWait(db, taskId, paused.label);
+        return { allow: false, ...paused };
+      }
       const held = activeLeases(db, { taskId, path });
       // chunks it already holds (the whole file covers every chunk)
       const granted = new Set(
@@ -383,13 +405,15 @@ export function releaseLeases(
   taskId: number,
   reason: Exclude<WakeReason, "turn"> = "released",
 ): { freed: string[]; woke: Wake[] } {
-  const freed = db.transaction(() => {
-    const paths = [...new Set(activeLeases(db, { taskId }).map((l) => l.path))];
-    db.prepare(
-      `UPDATE leases SET released_at = ${NOW} WHERE task_id = ? AND released_at IS NULL`,
-    ).run(taskId);
-    return paths;
-  })();
+  const freed = db
+    .transaction(() => {
+      const paths = [...new Set(activeLeases(db, { taskId }).map((l) => l.path))];
+      db.prepare(
+        `UPDATE leases SET released_at = ${NOW} WHERE task_id = ? AND released_at IS NULL`,
+      ).run(taskId);
+      return paths;
+    })
+    .immediate();
   let woke: Wake[] = [];
   if (freed.length) {
     try {

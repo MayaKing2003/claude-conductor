@@ -52,6 +52,17 @@ describe("settings", () => {
     expect(readConfig().disabled).toEqual(["deploy"]);
   });
 
+  it("keeps keys it doesn't know, and reads an empty or null file as the defaults", () => {
+    const file = join(configDir(), "config.json");
+    writeFileSync(file, JSON.stringify({ editor: "vim" }));
+    toggleSetting("bugs");
+    expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ editor: "vim", bugs: true });
+    for (const text of ["", "  \n", "null"]) {
+      writeFileSync(file, text);
+      expect(readConfig().rollover).toBe(75);
+    }
+  });
+
   it("hooks and tools get the defaults when the config file is broken", () => {
     writeFileSync(join(configDir(), "config.json"), "{ not json");
     expect(() => readConfig()).toThrow();
@@ -123,8 +134,12 @@ describe("the bug log", () => {
 
   it("skips lines that aren't bug entries instead of failing", () => {
     toggleSetting("bugs");
-    writeFileSync(bugLogPath(), 'null\n42\n"text"\n{}\n');
+    writeFileSync(
+      bugLogPath(),
+      'null\n42\n"text"\n{}\n{"at":"2026-12-10T00:00:00Z","title":"hand-edited"}\n',
+    );
     expect(readBugs()).toEqual([]);
+    expect(findPatterns(readBugs()).total).toBe(0);
     expect(logBug(bug(), { repo: "r" }).saved).toBe(true);
     expect(readBugs()).toHaveLength(1);
   });

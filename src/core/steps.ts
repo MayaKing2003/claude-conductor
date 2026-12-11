@@ -76,28 +76,30 @@ export interface RecordStepInput {
 
 /** Record a new step. Any step still in flight on the task is marked abandoned. */
 export function recordStep(db: Db, s: RecordStepInput): Step {
-  return db.transaction(() => {
-    db.prepare(
-      `UPDATE steps SET status = 'abandoned', finished_at = ${NOW} WHERE task_id = ? AND ${OPEN}`,
-    ).run(s.taskId);
-    return toStep(
-      db
-        .prepare(
-          `INSERT INTO steps (task_id, session_id, run_id, skill, input, mode, status, started_at)
+  return db
+    .transaction(() => {
+      db.prepare(
+        `UPDATE steps SET status = 'abandoned', finished_at = ${NOW} WHERE task_id = ? AND ${OPEN}`,
+      ).run(s.taskId);
+      return toStep(
+        db
+          .prepare(
+            `INSERT INTO steps (task_id, session_id, run_id, skill, input, mode, status, started_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 'running' THEN ${NOW} END) RETURNING *`,
-        )
-        .get(
-          s.taskId,
-          s.sessionId ?? null,
-          s.runId ?? null,
-          s.skill,
-          s.input ?? "",
-          s.mode ?? "step",
-          s.status,
-          s.status,
-        ) as StepRow,
-    );
-  })();
+          )
+          .get(
+            s.taskId,
+            s.sessionId ?? null,
+            s.runId ?? null,
+            s.skill,
+            s.input ?? "",
+            s.mode ?? "step",
+            s.status,
+            s.status,
+          ) as StepRow,
+      );
+    })
+    .immediate();
 }
 
 export function getStep(db: Db, id: number): Step {
@@ -163,15 +165,24 @@ export function noteStepPrompt(
 ): Step | undefined {
   const parsed = parseStepPrompt(prompt);
   if (!parsed) return undefined;
-  const sent = openStep(db, taskId);
-  if (sent?.status === "sent" && sent.skill === parsed.skill) {
-    markRunning(db, sent.id, sessionId);
-    return getStep(db, sent.id);
-  }
-  if (sent?.status === "running" && sent.skill === parsed.skill && sent.sessionId === sessionId) {
-    return sent; // the same prompt submitted twice
-  }
-  return recordStep(db, { taskId, sessionId, ...parsed, status: "running" });
+  // read and write as one: another hook can record a step between the two
+  return db
+    .transaction(() => {
+      const sent = openStep(db, taskId);
+      if (sent?.status === "sent" && sent.skill === parsed.skill) {
+        markRunning(db, sent.id, sessionId);
+        return getStep(db, sent.id);
+      }
+      if (
+        sent?.status === "running" &&
+        sent.skill === parsed.skill &&
+        sent.sessionId === sessionId
+      ) {
+        return sent; // the same prompt submitted twice
+      }
+      return recordStep(db, { taskId, sessionId, ...parsed, status: "running" });
+    })
+    .immediate();
 }
 
 export interface FinishStepInput {
@@ -186,25 +197,27 @@ export interface FinishStepInput {
 
 /** finish_step: close the task's step in flight, recording one first if there is none. */
 export function finishStep(db: Db, f: FinishStepInput): Step {
-  return db.transaction(() => {
-    // the step in flight is the one finishing, whatever name the agent gives it (it may say
-    // "tandem:plan" or "/tandem:plan"); recording another would abandon a flow's step
-    let step = openStep(db, f.taskId);
-    if (!step) {
-      step = recordStep(db, {
-        taskId: f.taskId,
-        sessionId: f.sessionId,
-        skill: f.skill?.replace(/^\/?(?:tandem:)?/, "") || "unknown",
-        status: "running",
-      });
-    }
-    db.prepare(
-      `UPDATE steps SET status = ?, summary = ?, output = ?, finished_at = ${NOW},
+  return db
+    .transaction(() => {
+      // the step in flight is the one finishing, whatever name the agent gives it (it may say
+      // "tandem:plan" or "/tandem:plan"); recording another would abandon a flow's step
+      let step = openStep(db, f.taskId);
+      if (!step) {
+        step = recordStep(db, {
+          taskId: f.taskId,
+          sessionId: f.sessionId,
+          skill: f.skill?.replace(/^\/?(?:tandem:)?/, "") || "unknown",
+          status: "running",
+        });
+      }
+      db.prepare(
+        `UPDATE steps SET status = ?, summary = ?, output = ?, finished_at = ${NOW},
          started_at = COALESCE(started_at, ${NOW}), session_id = COALESCE(session_id, ?)
        WHERE id = ?`,
-    ).run(f.outcome, f.summary, f.output ?? null, f.sessionId, step.id);
-    return getStep(db, step.id);
-  })();
+      ).run(f.outcome, f.summary, f.output ?? null, f.sessionId, step.id);
+      return getStep(db, step.id);
+    })
+    .immediate();
 }
 
 // ---- typing a step into a running agent ----
@@ -219,7 +232,9 @@ export function sleepSync(ms: number): void {
  * then Enter on its own (sent together, a TUI can take the Enter as part of a paste).
  */
 export function typeLine(paneId: string, line: string): void {
-  tmux("send-keys", "-t", paneId, "-l", line.replace(/[\r\n]+/g, " "));
+  // tmux reads an argument ending in ";" as a command separator (and "\\;" as ";")
+  const text = line.replace(/[\r\n]+/g, " ").replace(/;$/, "; ");
+  tmux("send-keys", "-t", paneId, "-l", text);
   sleepSync(150);
   tmux("send-keys", "-t", paneId, "Enter");
 }

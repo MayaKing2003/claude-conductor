@@ -15,7 +15,7 @@ import { wakeOnStop } from "./leases";
 import { endSession, findSession, getSession } from "./sessions";
 import { skillPrompt } from "./skills";
 import { NOW } from "./sql";
-import { sleepSync } from "./steps";
+import { sleepSync, typeLine } from "./steps";
 import { startTask } from "./switch";
 import { getTask } from "./tasks";
 import { killPane, workspaceName } from "./tmux";
@@ -37,7 +37,7 @@ export const SUMMARY_GUIDE = [
 export const ROLLOVER_REQUEST = `[tandem] This session's context is nearly full, so Tandem will continue the task in a fresh session. Before that, update the task's summary: call save_checkpoint with requests, current, completed, decisions, tried, files, verification, blockers and nextSteps. ${SUMMARY_GUIDE} Then end your turn; don't start new work.`;
 
 export interface ContextUse {
-  /** Percent of the context used before Claude would compact (0-100). */
+  /** Percent of the context window used, as Claude reports it (0-100). */
   pct: number | null;
   tokens: number | null;
   size: number | null;
@@ -178,7 +178,15 @@ export function rollSession(
   const deadline = Date.now() + (opts.idleWaitMs ?? 60_000);
   const busy = (s: Session) => s.status === "working" || s.status === "waiting";
   while (Date.now() < deadline && busy(getSession(db, sessionId))) sleepSync(250);
-  const old = getSession(db, sessionId);
+  // read and mark as one: a Stop landing in between would see "rolling" and do nothing,
+  // and the rollover would then wait for a turn that already ended
+  const old = db
+    .transaction(() => {
+      const s = getSession(db, sessionId);
+      if (busy(s)) db.prepare("UPDATE sessions SET rollover = 'asked' WHERE id = ?").run(s.id);
+      return s;
+    })
+    .immediate();
   if (old.status === "stopped") {
     // the person closed it meanwhile; the summary is saved, the next start is fresh
     setState(db, old.id, "done");
@@ -187,13 +195,14 @@ export function rollSession(
   if (busy(old)) {
     // the person (or a permission prompt) has it busy: never cut a turn short; roll at the
     // end of this one instead (the summary is already saved, so it won't be asked again)
-    db.prepare("UPDATE sessions SET rollover = 'asked' WHERE id = ?").run(old.id);
     return { from: old.id, skipped: "the agent is busy; it rolls over when this turn ends" };
   }
   let to: Session;
   let flowStep: string | undefined;
   let inView = false;
   let ws = "";
+  let held: string | null = null;
+  let resent: { id: number; status: string; session_id: string | null } | undefined;
   try {
     const root = mainRepoRoot(old.cwd);
     ws = workspaceName(root);
@@ -203,15 +212,20 @@ export function rollSession(
       // no workspace
     }
     const task = getTask(db, old.taskId);
-    const held = db.prepare("SELECT rollover_next FROM sessions WHERE id = ?").get(old.id) as {
-      rollover_next: string | null;
-    };
+    held = (
+      db.prepare("SELECT rollover_next FROM sessions WHERE id = ?").get(old.id) as {
+        rollover_next: string | null;
+      }
+    ).rollover_next;
     endSession(db, old.id, "rolled over");
-    let initialPrompt = held.rollover_next ?? undefined;
+    let initialPrompt = held ?? undefined;
     const run = activeRun(db, old.taskId);
     const last = run?.status === "running" ? lastRunStep(db, run) : undefined;
     if (last && (last.status === "sent" || last.status === "running")) {
       // the step goes on in the fresh session: send its line again, confirmed as it starts
+      resent = db
+        .prepare("SELECT id, status, session_id FROM steps WHERE id = ?")
+        .get(last.id) as typeof resent;
       db.prepare("UPDATE steps SET status = 'sent', session_id = NULL WHERE id = ?").run(last.id);
       initialPrompt = skillPrompt(task.agent, last.skill, last.input);
       flowStep = last.skill;
@@ -231,10 +245,30 @@ export function rollSession(
       `UPDATE sessions SET status = 'idle', exit_reason = NULL, ended_at = NULL, rollover = NULL,
          rollover_at = ${NOW} WHERE id = ?`,
     ).run(old.id);
+    // and undo what was moved to the new session: the flow step goes back to the old one,
+    // and what it would have been told next is told now (it's idle, so typing is safe)
+    if (resent) {
+      db.prepare("UPDATE steps SET status = ?, session_id = ? WHERE id = ?").run(
+        resent.status,
+        resent.session_id,
+        resent.id,
+      );
+    }
+    if (held && old.tmuxPane) {
+      try {
+        typeLine(old.tmuxPane, held);
+      } catch {
+        // its pane is gone too; the next session starts from the saved summary
+      }
+    }
     throw err;
   }
   if (inView && to.tmuxPane) {
-    showPane(ws, to.tmuxPane, () => `a${old.taskId}`);
+    try {
+      showPane(ws, to.tmuxPane, () => `a${old.taskId}`);
+    } catch {
+      // the window moved or closed; the new agent runs either way, and the old one must end
+    }
   }
   if (old.tmuxPane) killPane(old.tmuxPane);
   setState(db, old.id, "done");

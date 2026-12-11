@@ -36,7 +36,8 @@ or package scripts; for example `npm run check`).
 
 ## Several connected tasks
 With `group`, the group is this task plus its subtasks and the tasks chained to it that
-aren't closed yet (`tandem show <id>` lists subtasks; `tandem list` shows `⧗ after #n`).
+aren't closed yet (`tandem list` shows subtasks under their parent, and `⧗ after #n` on a
+task chained to #n).
 With task ids, it's exactly those. Then:
 1. Order them so a task comes after any it waits for or builds on.
 2. For each, in that order, run steps 1-5 on its own branch (`tandem show <id>` names it).

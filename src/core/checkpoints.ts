@@ -59,49 +59,51 @@ const toCheckpoint = (r: CheckpointRow): Checkpoint => ({
 
 export function saveCheckpoint(db: Db, input: SaveCheckpointInput): Checkpoint {
   const c = SaveCheckpointInput.parse(input);
-  return db.transaction(() => {
-    getTask(db, c.taskId);
-    if (c.sessionId !== undefined) {
-      const s = getSession(db, c.sessionId);
-      if (s.taskId !== c.taskId) {
-        throw new TamError(
-          "INVALID_INPUT",
-          `session ${s.id} belongs to task ${s.taskId}, not ${c.taskId}`,
-        );
+  return db
+    .transaction(() => {
+      getTask(db, c.taskId);
+      if (c.sessionId !== undefined) {
+        const s = getSession(db, c.sessionId);
+        if (s.taskId !== c.taskId) {
+          throw new TamError(
+            "INVALID_INPUT",
+            `session ${s.id} belongs to task ${s.taskId}, not ${c.taskId}`,
+          );
+        }
       }
-    }
-    const dirty = c.git?.dirty;
-    const row = db
-      .prepare(
-        `INSERT INTO checkpoints
+      const dirty = c.git?.dirty;
+      const row = db
+        .prepare(
+          `INSERT INTO checkpoints
            (task_id, session_id, kind, completed, decisions, verification, blockers, next_steps,
             requests, current, tried, files, notes, git_branch, git_commit, git_dirty)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
-      )
-      .get(
-        c.taskId,
-        c.sessionId ?? null,
-        c.kind,
-        JSON.stringify(c.completed),
-        JSON.stringify(c.decisions),
-        JSON.stringify(c.verification),
-        JSON.stringify(c.blockers),
-        JSON.stringify(c.nextSteps),
-        JSON.stringify(c.requests),
-        c.current ?? null,
-        JSON.stringify(c.tried),
-        JSON.stringify(c.files),
-        c.notes ?? null,
-        c.git?.branch ?? null,
-        c.git?.commit ?? null,
-        dirty === undefined || dirty === null ? null : dirty ? 1 : 0,
-      ) as CheckpointRow;
-    // history off: the latest summary is all a task keeps
-    if (!readSettings().history) {
-      db.prepare("DELETE FROM checkpoints WHERE task_id = ? AND id < ?").run(c.taskId, row.id);
-    }
-    return toCheckpoint(row);
-  })();
+        )
+        .get(
+          c.taskId,
+          c.sessionId ?? null,
+          c.kind,
+          JSON.stringify(c.completed),
+          JSON.stringify(c.decisions),
+          JSON.stringify(c.verification),
+          JSON.stringify(c.blockers),
+          JSON.stringify(c.nextSteps),
+          JSON.stringify(c.requests),
+          c.current ?? null,
+          JSON.stringify(c.tried),
+          JSON.stringify(c.files),
+          c.notes ?? null,
+          c.git?.branch ?? null,
+          c.git?.commit ?? null,
+          dirty === undefined || dirty === null ? null : dirty ? 1 : 0,
+        ) as CheckpointRow;
+      // history off: the latest summary is all a task keeps
+      if (!readSettings().history) {
+        db.prepare("DELETE FROM checkpoints WHERE task_id = ? AND id < ?").run(c.taskId, row.id);
+      }
+      return toCheckpoint(row);
+    })
+    .immediate();
 }
 
 export function getLatestCheckpoint(

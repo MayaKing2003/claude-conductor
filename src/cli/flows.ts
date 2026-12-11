@@ -13,7 +13,7 @@ import {
   startFlow,
   stopFlow,
 } from "../core";
-import { action, EVERYDAY, parseId } from "./output";
+import { action, EVERYDAY, parseId, parseTask } from "./output";
 import { stepLine } from "./steps";
 import { colorFor, dim } from "./style";
 
@@ -98,7 +98,7 @@ export function registerFlowCommands(program: Command): void {
     .action(
       action(
         ({ db }, taskArg: string) => {
-          const s = statusOf(db, parseId(taskArg));
+          const s = statusOf(db, parseTask(db, taskArg));
           return { ...s, text: s.run ? runSummary(db, s.run) : null };
         },
         (s) =>

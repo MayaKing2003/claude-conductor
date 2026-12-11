@@ -43,7 +43,7 @@ import {
   verifyTask,
 } from "../core";
 import { type InboxItem, inboxQueue, loadRows } from "../sidebar/model";
-import { action, EVERYDAY, MORE, parseId } from "./output";
+import { action, EVERYDAY, MORE, parseId, parsePositive, parseTask } from "./output";
 import { bold, colorFor, dim } from "./style";
 
 const KIND_COLOR: Record<HistoryEntry["kind"], keyof typeof colorFor> = {
@@ -303,7 +303,7 @@ export function registerSessionCommands(program: Command): void {
     .action(
       action(
         ({ db }, terms: string[], opts: { limit: string }) => ({
-          hits: searchRecord(db, terms, Math.max(1, Number.parseInt(opts.limit, 10) || 20)),
+          hits: searchRecord(db, terms, parsePositive(opts.limit, "--limit")),
         }),
         (r) => formatHits(r.hits),
       ),
@@ -372,14 +372,13 @@ export function registerSessionCommands(program: Command): void {
     .action(
       action(
         ({ db, json }, taskArg: string, opts: { timeout: string; dryRun?: boolean }) => {
-          const taskId = parseId(taskArg);
+          const taskId = parseTask(db, taskArg);
           if (opts.dryRun) {
             const cp = getLatestCheckpoint(db, taskId);
             return { dryRun: true as const, commands: cp ? commandsToVerify(cp) : [] };
           }
-          const seconds = Number.parseFloat(opts.timeout);
           const v = verifyTask(db, taskId, {
-            timeoutMs: (Number.isFinite(seconds) && seconds > 0 ? seconds : 300) * 1000,
+            timeoutMs: parsePositive(opts.timeout, "--timeout", false) * 1000,
             onStart: json
               ? undefined
               : (item, i, n) => process.stderr.write(dim(`[${i + 1}/${n}] ${item.command}\n`)),

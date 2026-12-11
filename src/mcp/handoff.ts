@@ -35,34 +35,36 @@ export const submitHandoffTool = defineTool({
   run: (ctx, { outcome, summary, checkpoint }) => {
     const session = getSession(ctx.db, ctx.sessionId);
     const git = gitState(session.cwd);
-    const result = ctx.db.transaction(() => {
-      const cp = checkpoint
-        ? saveCheckpoint(ctx.db, {
-            ...checkpoint,
-            taskId: ctx.taskId,
-            sessionId: ctx.sessionId,
-            git,
-          })
-        : undefined;
-      const h = submitHandoff(ctx.db, {
-        childTaskId: ctx.taskId,
-        outcome,
-        summary,
-        checkpointId: cp?.id,
-        git: { branch: git.branch, commit: git.commit },
-      });
-      const warnings =
-        outcome === "completed" && git.dirty
-          ? ["your worktree has uncommitted changes; the parent only sees committed work"]
-          : [];
-      return {
-        handoffId: h.id,
-        checkpointId: cp?.id ?? null,
-        branch: h.gitBranch,
-        commit: h.gitCommit,
-        warnings,
-      };
-    })();
+    const result = ctx.db
+      .transaction(() => {
+        const cp = checkpoint
+          ? saveCheckpoint(ctx.db, {
+              ...checkpoint,
+              taskId: ctx.taskId,
+              sessionId: ctx.sessionId,
+              git,
+            })
+          : undefined;
+        const h = submitHandoff(ctx.db, {
+          childTaskId: ctx.taskId,
+          outcome,
+          summary,
+          checkpointId: cp?.id,
+          git: { branch: git.branch, commit: git.commit },
+        });
+        const warnings =
+          outcome === "completed" && git.dirty
+            ? ["your worktree has uncommitted changes; the parent only sees committed work"]
+            : [];
+        return {
+          handoffId: h.id,
+          checkpointId: cp?.id ?? null,
+          branch: h.gitBranch,
+          commit: h.gitCommit,
+          warnings,
+        };
+      })
+      .immediate();
     try {
       const child = getTask(ctx.db, ctx.taskId);
       sendPing(ctx.db, {
@@ -77,11 +79,14 @@ export const submitHandoffTool = defineTool({
     if (outcome === "completed") {
       // land it once this turn ends (its own process: landing stops this agent)
       if (process.env.TAM_AUTO_LAND !== "0") {
-        spawn(process.execPath, [TAM_BIN, "land", String(ctx.taskId), "--auto"], {
+        const lander = spawn(process.execPath, [TAM_BIN, "land", String(ctx.taskId), "--auto"], {
           cwd: session.cwd,
           detached: true,
           stdio: "ignore",
-        }).unref();
+        });
+        // a missing cwd fails the spawn asynchronously; unhandled, it would kill this server
+        lander.on("error", () => {});
+        lander.unref();
       }
     } else {
       // it won't land, so its claims on files end here
