@@ -7,6 +7,32 @@ status, any new agent picks up from the record, and agents can hand subtasks to 
 agents in their own git worktrees. It runs on your machine only: no server, no API key,
 no global install of hooks.
 
+## Where Tandem fits
+
+```
+  you ── terminal (tmux) ──┬── Tandem sidebar: tasks, live status, "needs you"
+                           │
+                           └── agent panes: Claude Code (or Codex, Gemini)
+                                  │   ▲
+                 hooks + MCP tools│   │brief, handoffs, next skill step
+                                  ▼   │
+                           Tandem record (SQLite in .git/)
+                                  │
+                           git worktrees for subtasks → land into the parent
+```
+
+Tandem is an add-on, not a new place to work. You keep your editor, your terminal and your
+agent's own login; Tandem never calls a model API. It sits between you and the agents and
+automates what kept being re-typed: re-explaining the task to a new session, asking for a
+plan, a test pass, a PR, copying a subtask's result back. Your IDE is untouched; open the
+same repo in it as usual.
+
+| Agent | What it gets |
+|---|---|
+| Claude Code | everything: live status and "needs you", brief at start, checkpoints, handoffs, skills and flows, write turns, rollover |
+| Codex | the brief and MCP tools (checkpoints, delegation, handoffs); no live status, no automatic flow steps, no write turns, no rollover |
+| Gemini | the brief only |
+
 ## Setup (from nothing)
 
 You need four things: Node 22 or newer, git, tmux, and Claude Code.
@@ -119,14 +145,28 @@ Run them two ways:
 
 ## How Tandem is different
 
-| | Typical agent manager | Tandem |
-|---|---|---|
-| Unit of work | a session / pane | a task, across any number of sessions |
-| When an agent exits | its context is gone | the next one starts from the last checkpoint |
-| Subtasks | you split work and copy results back | the agent delegates; the handoff arrives in its next prompt |
-| Looking back | scrollback | `tandem history` timeline and `tandem recap` summary |
-| "Tests pass," says the agent | you take its word | `tandem verify` re-runs them and records the result |
-| "Why is it like this?" | git blame, then guess | `tandem why <file or words>` finds the decision |
+Tandem is deliberately smaller than the multiplexers and desktop apps. It's quick to try
+and fits the workflow you already have. It borrows openly:
+
+- **herdr and Claude Squad:** the tmux status sidebar and worktree per agent. Where Tandem
+  differs: it stays on top of your tmux rather than replacing it, and reads status from
+  Claude's hooks rather than the screen.
+- **Backlog.md:** "one task, one context".
+- **Gas Town and Beads:** work state that outlives sessions, and handoffs.
+- **Superpowers and Sculptor:** bundled workflow skills.
+
+| | herdr / Claude Squad | Claude Code agent view / teams | Tandem |
+|---|---|---|---|
+| Install | replaces tmux / brew; edits global agent config | built in | `npm install -g`; nothing global, configured per launch |
+| Unit of work | pane / session | session / team task | a task, across any number of sessions |
+| A new session starts from | scrollback, native resume | `/resume`, auto memory | the task's last checkpoint (requests, decisions, what failed) |
+| Context fills up | not handled | `/compact` | rolls over to a fresh session at 75%, from a summary |
+| Subtask results | read the other pane | subagent returns in-process | handoff arrives in the parent's next prompt |
+| Two agents, one file | partition files yourself | partition files yourself | take turns per function; finished work lands by itself |
+| "Tests pass," says the agent | take its word | take its word | `tandem verify` re-runs them |
+
+What Tandem doesn't do, on purpose: a GUI, mobile, several machines, dozens of agents.
+Those are herdr's and the desktop apps' strengths; leaving them out keeps setup to one line.
 
 No background server and no API key: state lives in SQLite inside the repo's git
 directory, and only Claude Code talks to the model. The earlier web-dashboard prototype
@@ -355,3 +395,6 @@ The DB is `<git common dir>/tam/tam.db`, shared by every worktree.
 npm run check      # Biome lint + tsc + Vitest
 npm run coverage   # src/core coverage
 ```
+
+Coverage of `src/core` at 1.1.0: 84% of statements, 76% of branches, 92% of functions
+(350 tests). CI runs the check on Ubuntu (Node 22 and 24) and macOS (Node 24).
