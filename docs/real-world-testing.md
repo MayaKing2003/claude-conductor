@@ -1,4 +1,4 @@
-# Testing tam with the real programs
+# Testing Tandem with the real programs
 
 The automated tests use stand-ins (a fake agent, a fake `gh`, a local HTTP server).
 This is the checklist for the real thing.
@@ -20,9 +20,9 @@ sandbox blocked downloading them), ntfy, and the commands that write to GitHub
 
 ```sh
 cd <your tandem clone>
-git checkout 8.8-tracker-bridge     # has every feature
+git checkout main
 npm install
-npm link                            # puts `tam` on your PATH
+npm link                            # puts `tandem` (and `tam`) on your PATH
 claude auth login                   # your sign-in expires Dec 14–17; renew it first
 ```
 

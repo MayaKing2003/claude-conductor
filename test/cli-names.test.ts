@@ -30,6 +30,40 @@ describe("everyday command names", () => {
     expect(runTam(repo.dir, ["list"]).stdout).toMatch(/#1 {2}Login page {2}· no agent/);
   });
 
+  it("the first task in a fresh repo gets a goal named after the folder", () => {
+    expect(runTam(repo.dir, ["new", "First"]).code).toBe(0);
+    const goals = tamJson(repo.dir, ["goal", "list"]).data;
+    expect(goals).toHaveLength(1);
+    expect(goals[0].title).toBe(repo.dir.split("/").pop());
+    expect(runTam(repo.dir, ["new", "Second"]).code).toBe(0); // the one goal, not a new one
+    expect(tamJson(repo.dir, ["goal", "list"]).data).toHaveLength(1);
+  });
+
+  it("usage errors come back as JSON with --json", () => {
+    for (const args of [
+      ["new", "--json"],
+      ["list", "--bogus", "--json"],
+    ]) {
+      const r = runTam(repo.dir, args);
+      expect(r.code).toBe(1);
+      expect(JSON.parse(r.stdout).error).toMatchObject({ code: "INVALID_INPUT" });
+    }
+    expect(runTam(repo.dir, ["new"]).stderr).toContain("missing required argument 'title'");
+  });
+
+  it("a missing task is NOT_FOUND and a bad number is named, not replaced", () => {
+    for (const args of [
+      ["steps", "999"],
+      ["flow", "status", "999"],
+      ["verify", "999"],
+    ]) {
+      expect(tamJson(repo.dir, args).data.error).toMatchObject({ code: "NOT_FOUND" });
+    }
+    expect(tamJson(repo.dir, ["why", "x", "-n", "abc"]).data.error.message).toMatch(/--limit/);
+    runTam(repo.dir, ["new", "t"]);
+    expect(tamJson(repo.dir, ["verify", "1", "-t", "0"]).data.error.code).toBe("INVALID_INPUT");
+  });
+
   it("tandem sessions is session list", () => {
     runTam(repo.dir, ["goal", "new", "g"]);
     expect(tamJson(repo.dir, ["sessions", "--all"]).data).toEqual([]);

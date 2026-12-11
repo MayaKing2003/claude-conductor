@@ -1,7 +1,14 @@
 // The bug log: the bigger bugs the test skill fixed (or gave up on), saved when the `bugs`
 // setting is on, so patterns across them can improve the skills. One JSON line per bug in
 // the user's config folder, across repos, pruned to a 90-day, 200-entry window.
-import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { configDir, readSettings } from "./config";
@@ -65,7 +72,8 @@ function readAll(file: string): { bugs: Bug[]; lines: number } {
   for (const line of lines) {
     try {
       const r = JSON.parse(line) as unknown;
-      if (r && typeof r === "object" && typeof (r as Bug).at === "string") bugs.push(r as Bug);
+      // a line must be a whole entry: a hand-edited one missing fields would break patterns
+      if (BugInput.safeParse(r).success && typeof (r as Bug).at === "string") bugs.push(r as Bug);
     } catch {
       // skip it
     }
@@ -86,12 +94,16 @@ export function readBugs(now = Date.now()): Bug[] {
  */
 function prune(now: number): void {
   const file = bugLogPath();
+  const size = statSync(file).size;
   const { bugs, lines } = readAll(file);
   const aged = bugs.length > 0 && !inWindow(bugs[0] as Bug, now);
   if (!aged && lines <= MAX_BUGS + PRUNE_SLACK) return;
   const kept = bugs.filter((r) => inWindow(r, now)).slice(-MAX_BUGS);
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, kept.map((r) => `${JSON.stringify(r)}\n`).join(""));
+  // another agent may have appended since the read: carry its lines over before replacing
+  const added = readFileSync(file).subarray(size);
+  if (added.length) appendFileSync(tmp, added);
   renameSync(tmp, file);
 }
 

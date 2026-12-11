@@ -62,7 +62,7 @@ export function addDependency(
     db.prepare(
       "INSERT OR IGNORE INTO task_deps (task_id, after_task_id, worktree) VALUES (?, ?, ?)",
     ).run(taskId, afterId, opts.worktree ? 1 : 0);
-  })();
+  }).immediate();
 }
 
 /** Stop `taskId` waiting (for `afterId`, or for anything). */

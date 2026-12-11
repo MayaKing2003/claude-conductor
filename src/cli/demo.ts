@@ -1,5 +1,6 @@
 // `tandem demo`: build the sample project at four save points for a quick demo.
 import type { Command } from "commander";
+import { TamError } from "../core";
 import { buildDemo, defaultDemoDir, STAGES, type Stage } from "../demo/build";
 import { action, MORE } from "./output";
 import { bold, dim } from "./style";
@@ -19,7 +20,7 @@ export function registerDemoCommand(program: Command): void {
         () => {
           const stage = opts.stage === undefined ? undefined : Number(opts.stage);
           if (stage !== undefined && ![1, 2, 3, 4].includes(stage)) {
-            throw new Error(`--stage must be 1-4, not ${opts.stage}`);
+            throw new TamError("INVALID_INPUT", `--stage must be 1-4, not ${opts.stage}`);
           }
           return buildDemo({
             dir: opts.dir,

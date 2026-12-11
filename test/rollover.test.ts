@@ -14,6 +14,7 @@ import {
   finishStep,
   flowKickoff,
   getRun,
+  getSession,
   getTask,
   getTaskContext,
   listAllCheckpoints,
@@ -148,6 +149,27 @@ describe("rollover", () => {
     noteContext(db, s2.id, { pct: 80, tokens: 1, size: 2 });
     handleHook(db, s2.id, "Stop", {});
     expect(getRun(db, run.id).status).toBe("blocked");
+  });
+
+  it("a rollover that can't start a new session gives the flow step back to the old one", () => {
+    const t = createTask(db, { goalId: 1, title: "t" }).id;
+    const repo = tempRepo();
+    const s = startSession(db, { taskId: t, cwd: repo.dir }); // a real repo: the start itself fails
+    queueFlow(db, t, { skills: ["plan", "write"] });
+    handleHook(db, s.id, "UserPromptSubmit", { prompt: flowKickoff(db, getTask(db, t), "x") });
+    finishStep(db, { taskId: t, sessionId: s.id, summary: "ok", outcome: "done" });
+    noteContext(db, s.id, { pct: 80, tokens: 1, size: 2 });
+    handleHook(db, s.id, "Stop", {}); // due: write is next, held back
+    rolloverOnStop(db, getSession(db, s.id), () => {}); // rolling
+    db.prepare("UPDATE tasks SET lifecycle = 'closed' WHERE id = ?").run(t); // the start fails
+    db.prepare("UPDATE sessions SET status = 'idle' WHERE id = ?").run(s.id); // its turn ended
+    expect(() => rollSession(db, s.id, { dbPath: ":memory:", idleWaitMs: 0 })).toThrow();
+    const write = db
+      .prepare("SELECT status, session_id FROM steps WHERE task_id = ? AND skill = 'write'")
+      .get(t);
+    expect(write).toEqual({ status: "running", session_id: s.id });
+    expect(getSession(db, s.id).status).toBe("idle");
+    repo.cleanup();
   });
 
   it("never cuts a busy agent's turn short, and skips a session that already ended", () => {

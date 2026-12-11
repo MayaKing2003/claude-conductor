@@ -94,6 +94,11 @@ export function listSkills(): SkillInfo[] {
   });
 }
 
+/** Whether a skill exists and is turned on. A removed skill counts as off, not an error. */
+export function skillOn(name: string): boolean {
+  return listSkills().some((s) => s.name === name && s.enabled);
+}
+
 export function resolveSkill(name: string): SkillInfo {
   const skill = listSkills().find((s) => s.name === name);
   if (!skill) {

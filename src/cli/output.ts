@@ -1,7 +1,7 @@
 // Shared plumbing for CLI commands: open the DB, print results as text or JSON, and
 // turn failures into `{code, message, hint}` errors with a non-zero exit code.
 import type { Command } from "commander";
-import { type Db, openRepoDb, TamError, toTamError } from "../core";
+import { type Db, getTask, openRepoDb, TamError, toTamError } from "../core";
 
 export interface Ctx {
   db: Db;
@@ -48,6 +48,23 @@ export function parseId(value: string): number {
   const n = Number(value);
   if (!Number.isInteger(n) || n <= 0) {
     throw new TamError("INVALID_INPUT", `invalid id: ${value}`, "ids are positive integers");
+  }
+  return n;
+}
+
+/** Parse a task id argument and check the task exists (NOT_FOUND otherwise). */
+export function parseTask(db: Db, value: string): number {
+  return getTask(db, parseId(value)).id;
+}
+
+/** Parse a positive number option such as `--limit` or `--timeout`, naming it if it's bad. */
+export function parsePositive(value: string, option: string, integer = true): number {
+  const n = Number(value);
+  if (!(n > 0) || !Number.isFinite(n) || (integer && !Number.isInteger(n))) {
+    throw new TamError(
+      "INVALID_INPUT",
+      `${option} must be a positive ${integer ? "whole number" : "number"}, not ${value}`,
+    );
   }
   return n;
 }

@@ -34,40 +34,42 @@ const toHandoff = (r: HandoffRow): Handoff => ({
 
 export function submitHandoff(db: Db, input: SubmitHandoffInput): Handoff {
   const h = SubmitHandoffInput.parse(input);
-  return db.transaction(() => {
-    const child = getTask(db, h.childTaskId);
-    if (child.parentTaskId === null) {
-      throw new TamError(
-        "NO_PARENT",
-        `task ${child.id} is not a delegated child task`,
-        "save a checkpoint instead",
-      );
-    }
-    if (h.checkpointId !== undefined) {
-      const cp = getCheckpoint(db, h.checkpointId);
-      if (!cp || cp.taskId !== child.id) {
+  return db
+    .transaction(() => {
+      const child = getTask(db, h.childTaskId);
+      if (child.parentTaskId === null) {
         throw new TamError(
-          "INVALID_INPUT",
-          `checkpoint ${h.checkpointId} does not belong to task ${child.id}`,
+          "NO_PARENT",
+          `task ${child.id} is not a delegated child task`,
+          "save a checkpoint instead",
         );
       }
-    }
-    const row = db
-      .prepare(
-        `INSERT INTO handoffs (child_task_id, parent_task_id, outcome, summary, checkpoint_id, git_branch, git_commit)
+      if (h.checkpointId !== undefined) {
+        const cp = getCheckpoint(db, h.checkpointId);
+        if (!cp || cp.taskId !== child.id) {
+          throw new TamError(
+            "INVALID_INPUT",
+            `checkpoint ${h.checkpointId} does not belong to task ${child.id}`,
+          );
+        }
+      }
+      const row = db
+        .prepare(
+          `INSERT INTO handoffs (child_task_id, parent_task_id, outcome, summary, checkpoint_id, git_branch, git_commit)
          VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *`,
-      )
-      .get(
-        child.id,
-        child.parentTaskId,
-        h.outcome,
-        h.summary,
-        h.checkpointId ?? null,
-        h.git?.branch ?? child.branch,
-        h.git?.commit ?? null,
-      ) as HandoffRow;
-    return toHandoff(row);
-  })();
+        )
+        .get(
+          child.id,
+          child.parentTaskId,
+          h.outcome,
+          h.summary,
+          h.checkpointId ?? null,
+          h.git?.branch ?? child.branch,
+          h.git?.commit ?? null,
+        ) as HandoffRow;
+      return toHandoff(row);
+    })
+    .immediate();
 }
 
 /** Handoffs for a parent task. Reading does not mark them delivered. */
@@ -90,15 +92,17 @@ export function listHandoffs(
  * injecting results into the parent's next prompt, so each is delivered exactly once.
  */
 export function takeUndeliveredHandoffs(db: Db, parentTaskId: number): Handoff[] {
-  return db.transaction(() => {
-    const rows = db
-      .prepare(
-        `UPDATE handoffs SET delivered_at = ${NOW}
+  return db
+    .transaction(() => {
+      const rows = db
+        .prepare(
+          `UPDATE handoffs SET delivered_at = ${NOW}
          WHERE parent_task_id = ? AND delivered_at IS NULL RETURNING *`,
-      )
-      .all(parentTaskId) as HandoffRow[];
-    return rows.map(toHandoff).sort((a, b) => a.id - b.id);
-  })();
+        )
+        .all(parentTaskId) as HandoffRow[];
+      return rows.map(toHandoff).sort((a, b) => a.id - b.id);
+    })
+    .immediate();
 }
 
 /** Handoffs a child task submitted to its parent, oldest first. */

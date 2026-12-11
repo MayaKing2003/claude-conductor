@@ -8,7 +8,7 @@ import { configPath, readConfig } from "./config";
 import type { Db } from "./db";
 import { TamError } from "./errors";
 import { sendPing } from "./notify";
-import { resolveSkill, skillPrompt } from "./skills";
+import { resolveSkill, skillOn, skillPrompt } from "./skills";
 import { NOW, parseJsonArray } from "./sql";
 import { checkSkill, listSteps, recordStep, type Step } from "./steps";
 import { runStep } from "./switch";
@@ -149,7 +149,7 @@ function resolveFlowSkills(name?: string, skills?: string[]): { name: string; sk
     );
   }
   // a skill you turned off is skipped (that's what \`tandem skills rm\` promises)
-  const on = list.filter((s) => resolveSkill(s).enabled);
+  const on = list.filter(skillOn);
   if (!on.length) {
     throw new TamError(
       "INVALID_INPUT",
@@ -437,7 +437,9 @@ function advance(db: Db, run: FlowRun, cwd: string, after: "stop" | "finish"): A
     halt(db, run, "blocked", `${step.skill} named ${step.output}, which doesn't exist`);
     return { kind: "halted" };
   }
-  const next = run.position + 1;
+  // a skill turned off or removed since the flow started is skipped, as it is at the start
+  let next = run.position + 1;
+  while (next < run.skills.length && !skillOn(run.skills[next] as string)) next++;
   if (next >= run.skills.length) {
     setRun(db, run.id, { status: "done", reason: null });
     const task = getTask(db, run.taskId);

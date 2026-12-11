@@ -125,6 +125,14 @@ export function previewLanding(
   const conflicts = merge.ok ? [] : merge.out.split("\n").slice(1).filter(Boolean);
 
   if (child.lifecycle !== "open") blockers.push(`#${child.id} is already ${child.lifecycle}`);
+  const openKids = db
+    .prepare("SELECT id FROM tasks WHERE parent_task_id = ? AND lifecycle = 'open'")
+    .all(child.id) as { id: number }[];
+  if (openKids.length) {
+    blockers.push(
+      `its own subtask${openKids.length > 1 ? "s" : ""} ${openKids.map((k) => `#${k.id}`).join(", ")} ${openKids.length > 1 ? "are" : "is"} still open: land or close ${openKids.length > 1 ? "them" : "it"} first`,
+    );
+  }
   if (commits.length === 0)
     blockers.push(`${branch} has no commits that ${into.branch ?? "HEAD"} lacks`);
   if (conflicts.length)

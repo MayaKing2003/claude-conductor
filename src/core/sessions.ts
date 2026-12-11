@@ -54,42 +54,44 @@ export interface StartSessionInput {
  * Fails with CONFLICT if the task already has a live session.
  */
 export function startSession(db: Db, input: StartSessionInput): Session {
-  return db.transaction(() => {
-    const task = getTask(db, input.taskId);
-    if (task.lifecycle !== "open") {
-      throw new TamError(
-        "NOT_OPEN",
-        `task ${task.id} is ${task.lifecycle}`,
-        `reopen it with \`tandem task reopen ${task.id}\``,
-      );
-    }
-    try {
-      const row = db
-        .prepare(
-          `INSERT INTO sessions (id, task_id, agent, claude_session_id, tmux_pane, cwd, status_changed_at)
-           VALUES (?, ?, ?, ?, ?, ?, ${NOW}) RETURNING *`,
-        )
-        .get(
-          randomUUID(),
-          task.id,
-          input.agent ?? "claude",
-          input.claudeSessionId ?? randomUUID(),
-          input.tmuxPane ?? null,
-          input.cwd,
-        ) as SessionRow;
-      return toSession(row);
-    } catch (err) {
-      if (sqliteCode(err) === "SQLITE_CONSTRAINT_UNIQUE") {
-        const live = getActiveSession(db, task.id);
+  return db
+    .transaction(() => {
+      const task = getTask(db, input.taskId);
+      if (task.lifecycle !== "open") {
         throw new TamError(
-          "CONFLICT",
-          `task ${task.id} already has a live session${live ? ` (${live.id}, ${live.status})` : ""}`,
-          "switch to it, or stop it before starting another",
+          "NOT_OPEN",
+          `task ${task.id} is ${task.lifecycle}`,
+          `reopen it with \`tandem task reopen ${task.id}\``,
         );
       }
-      throw err;
-    }
-  })();
+      try {
+        const row = db
+          .prepare(
+            `INSERT INTO sessions (id, task_id, agent, claude_session_id, tmux_pane, cwd, status_changed_at)
+           VALUES (?, ?, ?, ?, ?, ?, ${NOW}) RETURNING *`,
+          )
+          .get(
+            randomUUID(),
+            task.id,
+            input.agent ?? "claude",
+            input.claudeSessionId ?? randomUUID(),
+            input.tmuxPane ?? null,
+            input.cwd,
+          ) as SessionRow;
+        return toSession(row);
+      } catch (err) {
+        if (sqliteCode(err) === "SQLITE_CONSTRAINT_UNIQUE") {
+          const live = getActiveSession(db, task.id);
+          throw new TamError(
+            "CONFLICT",
+            `task ${task.id} already has a live session${live ? ` (${live.id}, ${live.status})` : ""}`,
+            "switch to it, or stop it before starting another",
+          );
+        }
+        throw err;
+      }
+    })
+    .immediate();
 }
 
 export function findSession(db: Db, id: string): Session | undefined {

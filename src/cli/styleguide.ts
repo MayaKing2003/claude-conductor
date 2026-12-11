@@ -1,4 +1,5 @@
 // `tandem style`: the repo's style guide that the write skill follows.
+import { execFileSync } from "node:child_process";
 import type { Command } from "commander";
 import {
   addGuideline,
@@ -16,7 +17,12 @@ import { openEditor } from "./editor";
 import { action, parseId, TASKS } from "./output";
 import { colorFor, dim } from "./style";
 
-const root = () => mainRepoRoot(process.cwd());
+/** The checkout you're in: a task's worktree has its own guide, the one its brief reads. */
+function root(): string {
+  const cwd = process.cwd();
+  mainRepoRoot(cwd); // NOT_A_REPO outside git
+  return execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8" }).trim();
+}
 
 function checkText(c: StyleCheck): string {
   const lines = [

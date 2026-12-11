@@ -122,8 +122,9 @@ export function splitChunk(chunk: string): string[] {
 const straightQuotes = (s: string) => s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
 
 /**
- * The chunk an edit of `oldText` (found in `text`) falls in, or null when the text isn't in
- * the file: the edit will fail, so it needs no lease.
+ * The chunk an edit of `oldText` (found in `text`) falls in, or null when the edit will
+ * fail (the text isn't in the file, or is there more than once without `replaceAll`), so
+ * it needs no lease.
  *
  * An edit that touches a block's first or last line can add code in the blank gap next to
  * it, and git conflicts when two branches add lines to the same gap, so such an edit also
@@ -138,7 +139,9 @@ export function chunkOfEdit(text: string, oldText: string, replaceAll = false): 
     // the agent's editor may still match it with straightened quotes
     return straightQuotes(body).includes(straightQuotes(old)) ? WHOLE_FILE : null;
   }
-  if (replaceAll || body.indexOf(old, at + 1) !== -1) return WHOLE_FILE;
+  if (replaceAll) return WHOLE_FILE;
+  // found twice without replace_all: the agent's editor refuses the edit, so no lease
+  if (body.indexOf(old, at + 1) !== -1) return null;
   const first = body.slice(0, at).split("\n").length - 1;
   const last = first + old.replace(/\n$/, "").split("\n").length - 1;
   const lines = body.split("\n");

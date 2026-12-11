@@ -68,6 +68,9 @@ npm install -g github:MayaKing2003/tandem
 tandem --version
 ```
 
+Upgrading from a build named `claude-conductor`? Run `npm rm -g claude-conductor` first,
+or npm stops with `EEXIST` on the `tam` command.
+
 If `tandem` isn't found, npm's global folder isn't on your PATH: add the folder printed
 by `npm prefix -g` followed by `/bin`. If the install fails building `better-sqlite3`,
 install a C compiler (`xcode-select --install` on macOS, `build-essential` on Linux) and
@@ -236,7 +239,7 @@ suggests reviewing first, default 5).
 | `tandem bugs` / `tandem bugs patterns` | The bug log, and what its bugs have in common |
 
 In the sidebar, `n` walks your inbox: tasks waiting on you (longest wait first), then
-checkpoints whose checks failed, then tasks with news. A cyan • marks a task with news
+checkpoints whose checks failed, then subtasks ready to land, then tasks with news. A cyan • marks a task with news
 since you last looked (opened it, or watched its agent); select it and the detail card
 lists what happened. The header shows how long the oldest wait has been. A terminal bell rings when another task
 starts needing you (tmux flags the window; `TAM_BELL=0` turns it off). Away from the
@@ -365,7 +368,8 @@ when it ends.
   summary, so rollover works either way.
 - **rollover** (on, at 75%). Tandem's sessions report how much of Claude's context they
   use (through the status line, which still shows your own status line if you have one).
-  At 75% of the point where Claude would compact, the agent finishes its turn, updates
+  At 75% of the context window (keep it under about 90%: Claude compacts near the top), the
+  agent finishes its turn, updates
   the task's summary (your requests quoted, the latest one winning; what's in progress;
   what's done and how it was checked; what failed; the files involved), and a fresh
   session continues from it in the same spot. A running flow carries on with its next

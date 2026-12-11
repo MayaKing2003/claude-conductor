@@ -26,10 +26,10 @@ export const SkillName = z
   .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "use lowercase letters, digits and single hyphens")
   .max(64);
 
-/** Rollover starts when this share of the context (before Claude would compact) is used. */
+/** Rollover starts when this share of the context window is used (Claude compacts near the top). */
 export const DEFAULT_ROLLOVER_AT = 75;
 
-const Config = z.object({
+const Config = z.looseObject({
   disabled: z.array(z.string()).default([]),
   flows: z.record(z.string(), z.array(SkillName).min(1)).default({}),
   /** The test skill logs bigger bugs (the bug log). */
@@ -48,7 +48,8 @@ export function readConfig(): TandemConfig {
   if (!existsSync(file)) return { ...Config.parse({}), flows: { ...BUILTIN_FLOWS } };
   let raw: unknown;
   try {
-    raw = JSON.parse(readFileSync(file, "utf8"));
+    const text = readFileSync(file, "utf8");
+    raw = text.trim() ? (JSON.parse(text) ?? {}) : {};
   } catch (err) {
     throw new TamError(
       "INVALID_INPUT",

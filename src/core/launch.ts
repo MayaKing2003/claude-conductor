@@ -23,7 +23,14 @@ import { VERSION } from "./index";
 import { endSession, recordSessionStatus, setSessionPane, startSession } from "./sessions";
 import { buildPlugin } from "./skills";
 import { getTask } from "./tasks";
-import { ensureSession, newHiddenPane, setPaneRole, shQuote, workspaceName } from "./tmux";
+import {
+  ensureSession,
+  killPane,
+  newHiddenPane,
+  setPaneRole,
+  shQuote,
+  workspaceName,
+} from "./tmux";
 import type { Session, Task } from "./types";
 import { excludeTamDir } from "./worktree";
 
@@ -172,6 +179,7 @@ export function launchSession(db: Db, taskId: number, opts: LaunchOptions): Laun
     claudeSessionId: isClaude ? opts.resumeClaudeSessionId : undefined,
   });
 
+  let paneId: string | undefined;
   try {
     // skills write reports under .tam/runs/ in whatever checkout the agent works in
     excludeTamDir(opts.root);
@@ -226,7 +234,7 @@ export function launchSession(db: Db, taskId: number, opts: LaunchOptions): Laun
 
     const tmuxSession = workspaceName(opts.root);
     ensureSession(tmuxSession, opts.root);
-    const paneId = newHiddenPane({
+    paneId = newHiddenPane({
       session: tmuxSession,
       windowName: `a${task.id}`,
       cwd,
@@ -241,6 +249,13 @@ export function launchSession(db: Db, taskId: number, opts: LaunchOptions): Laun
     return { session: { ...session, tmuxPane: paneId, status }, tmuxSession, paneId, configDir };
   } catch (err) {
     endSession(db, session.id, `launch failed: ${err instanceof Error ? err.message : err}`);
+    if (paneId) {
+      try {
+        killPane(paneId); // the agent started but the session can't track it: don't leave it
+      } catch {
+        // already gone
+      }
+    }
     throw err;
   }
 }

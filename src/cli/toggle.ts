@@ -14,7 +14,7 @@ import {
   type TandemConfig,
   toggleSetting,
 } from "../core";
-import { action, MORE, TASKS } from "./output";
+import { action, MORE, parsePositive, TASKS } from "./output";
 import { colorFor, dim } from "./style";
 
 type Settings = Pick<TandemConfig, Setting>;
@@ -79,9 +79,7 @@ export function registerToggleCommands(program: Command): void {
     .action(
       action(
         (_ctx, opts: { limit: string }) =>
-          readBugs()
-            .reverse()
-            .slice(0, Number(opts.limit) || 20),
+          readBugs().reverse().slice(0, parsePositive(opts.limit, "--limit")),
         (list) => {
           if (!list.length) {
             return readSettings().bugs

@@ -8,7 +8,7 @@
 //   3-finished       everything landed and verified; history, recap and `tandem why` to show
 //   4-all-skills     3, plus one task taken through plan → write → test → deploy by a flow
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -70,7 +70,9 @@ export interface DemoProject {
 export const defaultDemoDir = () => join(homedir(), "tandem-demo");
 
 export function buildDemo(opts: DemoOptions = {}): DemoProject[] {
-  const base = opts.dir ?? defaultDemoDir();
+  // resolved, like git's paths, so the workspace name matches the one `tandem` picks there
+  mkdirSync(opts.dir ?? defaultDemoDir(), { recursive: true });
+  const base = realpathSync(opts.dir ?? defaultDemoDir());
   const stages = opts.stages ?? [1, 2, 3, 4];
   delete process.env.TAM_DB; // run from inside an agent pane, this would point at its repo
   return stages.map((stage) => {
