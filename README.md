@@ -400,5 +400,5 @@ npm run check      # Biome lint + tsc + Vitest
 npm run coverage   # src/core coverage
 ```
 
-Coverage of `src/core` at 1.1.0: 84% of statements, 76% of branches, 92% of functions
-(350 tests). CI runs the check on Ubuntu (Node 22 and 24) and macOS (Node 24).
+Coverage of `src/core` at 1.1.1: 85% of statements, 76% of branches, 92% of functions
+(356 tests). CI runs the check on Ubuntu (Node 22 and 24) and macOS (Node 24).
