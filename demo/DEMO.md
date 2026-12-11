@@ -25,7 +25,7 @@ The four projects (a small recipe CLI, "recipe-box"):
 | `1-just-started` | A goal and four tasks, no agents yet. ⏎ on a task starts a real Claude. |
 | `2-halfway` | Every state at once: an agent that needs you, agents working, a subtask ready to land, failed checks, a task waiting in a chain, a flow partway through, two subtasks taking turns on one function, a session close to rolling over, and one that already did. The agents here are scripted stand-ins, so nothing costs anything. |
 | `3-finished` | Everything landed and verified: history, recap and `baton why` have a full record to show. |
-| `4-all-skills` | One task taken through plan → write → test → deploy by a real Claude run: the plan file, the code, the test report and the pushed branch, with every step in its history. |
+| `4-all-skills` | The finished project plus one task (#8) taken through plan → write → test → deploy as a flow: the plan file, the code, the tests, its own deploy steps (`.baton/deploy.md`), the merge, the v1.1.0 tag pushed to a local origin, and every step in its history. Scripted, like the others. |
 
 ## Script
 
@@ -38,7 +38,7 @@ The four projects (a small recipe CLI, "recipe-box"):
 | 5 | | Select **#3**, press `h`; then `esc`, `tab` to the home shell and `baton show 3` | History: **session 1 rolled over** (its context was nearly full). `baton show` prints the summary it left: it keeps the person's requests in order ("match whole words (replaces earlier: match any substring)"), what was tried and failed, and the files. A fresh session continued from it. |
 | 6 | | Select **#5**, look at the card | **✗ checks fail**: the agent's checkpoint said tests pass; Baton re-ran them and they don't. The test skill's step ended blocked with the reason. |
 | 7 | | Press `,` (or click ⚙ top right) | Settings: bug log, history, rollover (←→ moves the threshold). `tab` → every command and what it does; `tab` → the files you can edit to customize Baton (your skills, style guide, this repo's deploy steps). `esc` closes. |
-| 8 | `4-all-skills` | `q`, then `cd ../4-all-skills && baton`; select #1, press `h` | The four skills in order, each with its summary and output: the plan, the commits, the test report, the pushed branch. Open `.baton/deploy.md`: this repo replaced the default GitHub deploy steps with its own. |
+| 8 | `4-all-skills` | `q`, then `cd ../4-all-skills && baton`; select **#8 Import recipes from a URL**, press `h` | One task through the whole flow: **plan** (→ `plans/import.md`), **write** ("built as planned; one change: …"), **test** (fixed 1 of 1, 13 tests pass), **deploy** (merged, tagged v1.1.0, pushed). Then `cat .baton/deploy.md`: this repo replaced the default GitHub steps with its own. |
 | 9 | `1-just-started` | `q`, `cd ../1-just-started && baton`; select #2, press `s`, pick **plan** | Step mode: Baton starts a real Claude and types `/baton:plan`. (Costs a real session; skip if recording offline.) |
 | 10 | `3-finished` | `baton recap 3`, then `baton why src/search.js` | The same record as a paste-ready summary; search across every task's decisions. |
 

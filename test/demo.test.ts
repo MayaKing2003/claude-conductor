@@ -1,4 +1,4 @@
-// `baton demo` builds three save points of a sample project.
+// `baton demo` builds four save points of a sample project.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -70,6 +70,30 @@ describe("baton demo", () => {
       /pass \d+/,
     );
   }, 60_000); // builds three git repos with real history; slow when the suite runs in parallel
+
+  it("takes one task through every skill in the all-skills project", () => {
+    const [all] = buildDemo({ dir, stages: [4], agents: false });
+    const path = all?.path as string;
+    const db = dbOf(path);
+    const steps = db
+      .prepare("SELECT skill, status, output FROM steps WHERE task_id = 8 ORDER BY id")
+      .all();
+    expect(steps).toEqual([
+      { skill: "plan", status: "done", output: "plans/import.md" },
+      { skill: "write", status: "done", output: null },
+      { skill: "test", status: "done", output: null },
+      { skill: "deploy", status: "done", output: null },
+    ]);
+    expect(db.prepare("SELECT status FROM flow_runs WHERE task_id = 8").get()).toEqual({
+      status: "done",
+    });
+    db.close();
+    const git = (...a: string[]) => execFileSync("git", a, { cwd: path, encoding: "utf8" });
+    expect(git("tag").trim()).toBe("v1.1.0");
+    expect(git("ls-remote", "--tags", "origin")).toContain("v1.1.0");
+    expect(git("ls-files")).toContain(".baton/deploy.md");
+    execFileSync("node", ["--test"], { cwd: path, stdio: "ignore" }); // the merged code passes
+  });
 
   it("the rehearsal script shows every core feature", () => {
     const [, half, done] = buildDemo({ dir });

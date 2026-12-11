@@ -1,4 +1,4 @@
-// `baton demo`: builds a sample project ("recipe-box") at three save points, so a demo can
+// `baton demo`: builds a sample project ("recipe-box") at four save points, so a demo can
 // jump between a barely started, a half-finished and a finished project without waiting
 // for agents. Everything is made through tam's own core functions; only the clock is
 // faked, so history reads like hours of work instead of the few seconds the build takes.
@@ -6,6 +6,7 @@
 //   1-just-started   a goal and four tasks, no agents yet (⏎ starts a real one)
 //   2-halfway        needs you · working · ready to land · checks fail · waiting in a chain
 //   3-finished       everything landed and verified; history, recap and `baton why` to show
+//   4-all-skills     3, plus one task taken through plan → write → test → deploy by a flow
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -46,15 +47,15 @@ import {
   workspaceName,
 } from "../core";
 
-export const STAGES = ["1-just-started", "2-halfway", "3-finished"] as const;
-export type Stage = 1 | 2 | 3;
+export const STAGES = ["1-just-started", "2-halfway", "3-finished", "4-all-skills"] as const;
+export type Stage = 1 | 2 | 3 | 4;
 const MARKER = ".tam-demo";
 const STAND_IN = join(dirname(fileURLToPath(import.meta.url)), "stand-in.mjs");
 
 export interface DemoOptions {
-  /** Folder that holds the three projects (default ~/baton-demo). */
+  /** Folder that holds the projects (default ~/baton-demo). */
   dir?: string;
-  /** Build only these stages (default all three). */
+  /** Build only these stages (default all four). */
   stages?: Stage[];
   /** Skip the scripted agent panes in 2-halfway (tests, or no tmux). */
   agents?: boolean;
@@ -70,7 +71,7 @@ export const defaultDemoDir = () => join(homedir(), "baton-demo");
 
 export function buildDemo(opts: DemoOptions = {}): DemoProject[] {
   const base = opts.dir ?? defaultDemoDir();
-  const stages = opts.stages ?? [1, 2, 3];
+  const stages = opts.stages ?? [1, 2, 3, 4];
   delete process.env.TAM_DB; // run from inside an agent pane, this would point at its repo
   return stages.map((stage) => {
     const path = join(base, STAGES[stage - 1] as string);
@@ -107,7 +108,7 @@ function resetDir(path: string): void {
 }
 
 /** Minutes of (fake) project time before "now" at which each stage's story begins. */
-const STORY_START: Record<Stage, number> = { 1: 12, 2: 185, 3: 330 };
+const STORY_START: Record<Stage, number> = { 1: 12, 2: 185, 3: 330, 4: 420 };
 
 class Project {
   readonly db: Db;
@@ -575,6 +576,80 @@ class Project {
       });
     });
     this.at(320, () => setTaskLifecycle(db, notes, "closed"));
+    if (this.stage === 4) this.allSkills(goal);
+  }
+
+  /**
+   * 4 only: one task run through the default flow, every step reporting back with its
+   * output: the plan file, the code, the tests, then this repo's own deploy steps.
+   */
+  allSkills(goal: number) {
+    const { db, root } = this;
+    this.at(321, () => {
+      this.commit(root, "Deploy steps for this repo", FILES.deployDoc);
+      this.git("init", "--quiet", "--bare", ".git/demo-origin.git");
+      this.git("remote", "add", "origin", join(root, ".git", "demo-origin.git"));
+      this.git("push", "--quiet", "origin", "main");
+    });
+    const task = this.at(
+      322,
+      () =>
+        createTask(db, {
+          goalId: goal,
+          title: "Import recipes from a URL",
+          instructions: "`recipe import <url>` reads a JSON recipe and saves it.",
+        }).id,
+    );
+    const wt = this.at(323, () => createWorktree(db, task, { parentCwd: root }).path);
+    const sid = this.session(task, wt, 324, 395);
+    const request = "import recipes from a URL";
+    this.at(324, () =>
+      queueFlow(db, task, { skills: ["plan", "write", "test", "deploy"], input: request }),
+    );
+    this.at(325, () => {
+      flowKickoff(db, getTask(db, task), "");
+      noteStepPrompt(db, task, sid, `/baton:plan mode=auto ${request}`);
+    });
+    const step = (minute: number, summary: string, output?: string) =>
+      this.at(minute, () => {
+        finishStep(db, { taskId: task, sessionId: sid, summary, outcome: "done", output });
+        const run = activeRun(db, task);
+        if (run) advanceRun(db, run, wt, "stop");
+      });
+
+    this.at(336, () => this.commit(wt, "Plan: import recipes from a URL", FILES.importPlan));
+    step(337, "Plan in plans/import.md: fetch, validate, save; 3 test cases.", "plans/import.md");
+
+    this.at(352, () => this.commit(wt, "Import a recipe from a URL", FILES.importCode));
+    this.at(358, () => this.commit(wt, "recipe import in the CLI", cliWithImport()));
+    step(
+      359,
+      "Built as planned: importRecipe in src/import.js and `recipe import <url>`. One change: fetch is a parameter, so tests need no network.",
+    );
+
+    this.at(370, () => this.commit(wt, "Tests for import", FILES.importTests));
+    this.at(372, () =>
+      this.checkpoint(task, wt, sid, {
+        completed: ["importRecipe + `recipe import`", "3 import tests, all passing"],
+        decisions: ["fetch is passed in, so tests use a fake and never touch the network"],
+        files: ["src/import.js", "src/cli.js", "test/import.test.js"],
+        ran: ["node --test"],
+      }),
+    );
+    this.at(373, () => verifyTask(db, task, { cwd: wt }));
+    step(
+      374,
+      "Fixed 1 of 1: an HTTP error said 'undefined' instead of the URL. All 13 tests pass.",
+    );
+
+    const branch = gitState(wt).branch ?? "";
+    this.at(388, () => {
+      this.git("merge", "--no-ff", "--quiet", "-m", `Merge ${branch}`, branch);
+      this.git("tag", "v1.1.0");
+      this.git("push", "--quiet", "origin", "main", "v1.1.0");
+    });
+    step(390, `Followed .baton/deploy.md: merged ${branch} into main, tagged v1.1.0, pushed both.`);
+    this.at(396, () => setTaskLifecycle(db, task, "closed"));
   }
 }
 
@@ -629,6 +704,68 @@ function shiftTimes(db: Db, realSince: string, fake: string): void {
 // ---- the sample project's files -------------------------------------------------------
 
 const FILES = {
+  deployDoc: {
+    ".baton/deploy.md": `# Deploy (recipe-box)
+
+This repo has no pull requests: one person, one main branch.
+
+1. \`npm test\` passes on the task branch.
+2. Merge the task branch into main with \`git merge --no-ff\`.
+3. Run \`npm test\` again on main.
+4. Tag the next minor version (\`git tag v1.<n>.0\`) and push main and the tag to origin.
+`,
+  },
+  importCode: {
+    "src/import.js": `import { saveRecipe } from "./store.js";
+
+/** Fetch a JSON recipe from \`url\`, check its shape, and save it. */
+export async function importRecipe(url, fetchFn = globalThis.fetch, file) {
+  let res;
+  try {
+    res = await fetchFn(url);
+  } catch (err) {
+    throw new Error(\`couldn't fetch \${url}: \${err.message}\`);
+  }
+  if (!res.ok) throw new Error(\`couldn't fetch \${url}: HTTP \${res.status}\`);
+  const recipe = await res.json();
+  if (typeof recipe.name !== "string" || !recipe.name) throw new Error("the recipe has no name");
+  if (!Array.isArray(recipe.ingredients)) throw new Error("the recipe has no ingredients list");
+  saveRecipe(recipe, file);
+  return recipe;
+}
+`,
+  },
+  importTests: {
+    "test/import.test.js": `import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { importRecipe } from "../src/import.js";
+import { loadRecipes } from "../src/store.js";
+
+const file = () => join(mkdtempSync(join(tmpdir(), "rb-")), "r.json");
+const reply = (body, status = 200) => async () => ({
+  ok: status < 400,
+  status,
+  json: async () => body,
+});
+
+test("a valid recipe is saved", async () => {
+  const f = file();
+  await importRecipe("https://x.test/p", reply({ name: "Pancakes", ingredients: ["egg"] }), f);
+  assert.deepEqual(loadRecipes(f).map((r) => r.name), ["Pancakes"]);
+});
+
+test("a missing name is rejected", async () => {
+  await assert.rejects(importRecipe("https://x.test/p", reply({ ingredients: [] }), file()), /no name/);
+});
+
+test("an HTTP error says which URL failed", async () => {
+  await assert.rejects(importRecipe("https://x.test/p", reply({}, 404), file()), /x.test.p: HTTP 404/);
+});
+`,
+  },
   importPlan: {
     "plans/import.md": `# Import recipes from a URL
 
@@ -870,3 +1007,19 @@ Recipes live in \`data/recipes.json\`. Run the tests with \`npm test\`.
 `,
   },
 };
+
+/** The finished CLI plus `recipe import <url>` (stage 4's write step). */
+function cliWithImport(): Record<string, string> {
+  const cli = FILES.cli["src/cli.js"]
+    .replace(
+      'import { toMarkdown } from "./export.js";',
+      'import { toMarkdown } from "./export.js";\nimport { importRecipe } from "./import.js";',
+    )
+    .replace(
+      '} else if (cmd === "export") {',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: source text for the sample CLI
+      '} else if (cmd === "import") {\n  const r = await importRecipe(args[0]);\n  console.log(`Imported ${r.name}`);\n} else if (cmd === "export") {',
+    )
+    .replace("add|list|search|export", "add|list|search|import|export");
+  return { "src/cli.js": cli };
+}
