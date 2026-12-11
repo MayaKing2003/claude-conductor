@@ -1,6 +1,6 @@
 // Phone pings: when an agent starts needing you or a subtask hands back, POST a short
 // message to a URL you chose (an ntfy.sh topic, or any webhook). Off until you run
-// `tam notify <url>`. Sending happens in a detached process, so a slow or unreachable
+// `tandem notify <url>`. Sending happens in a detached process, so a slow or unreachable
 // server never holds up the agent's hook.
 import { spawn } from "node:child_process";
 import type { Db } from "./db";
@@ -34,7 +34,11 @@ export function setNotifyUrl(db: Db, url: string | null): void {
     try {
       u = new URL(url);
     } catch {
-      throw new TamError("INVALID_INPUT", `not a URL: ${url}`, "e.g. https://ntfy.sh/my-tam-topic");
+      throw new TamError(
+        "INVALID_INPUT",
+        `not a URL: ${url}`,
+        "e.g. https://ntfy.sh/my-tandem-topic",
+      );
     }
     if (u.protocol !== "https:" && u.protocol !== "http:") {
       throw new TamError("INVALID_INPUT", "the URL must start with https:// or http://");
@@ -43,7 +47,7 @@ export function setNotifyUrl(db: Db, url: string | null): void {
   setSetting(db, URL_KEY, url);
 }
 
-export type PingKind = "needs-you" | "handoff" | "test";
+export type PingKind = "needs-you" | "handoff" | "flow" | "test";
 
 export interface Ping {
   kind: PingKind;
@@ -57,7 +61,7 @@ export function pingRequest(
   url: string,
   p: Ping,
 ): { headers: Record<string, string>; body: string } {
-  const head = `tam #${p.taskId}: ${p.title}`;
+  const head = `tandem #${p.taskId}: ${p.title}`;
   if (/(^|\.)ntfy\.sh$/.test(new URL(url).hostname) || url.includes("/ntfy/")) {
     return {
       headers: {
@@ -65,12 +69,12 @@ export function pingRequest(
         Tags: p.kind === "needs-you" ? "warning" : "white_check_mark",
         Priority: p.kind === "needs-you" ? "high" : "default",
       },
-      body: `${p.message}\nOpen it: tam open ${p.taskId}`,
+      body: `${p.message}\nOpen it: tandem open ${p.taskId}`,
     };
   }
   return {
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...p, text: `${head}: ${p.message}`, open: `tam open ${p.taskId}` }),
+    body: JSON.stringify({ ...p, text: `${head}: ${p.message}`, open: `tandem open ${p.taskId}` }),
   };
 }
 

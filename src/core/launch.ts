@@ -2,31 +2,37 @@
 //
 // Every launch is configured on the command line, so nothing is installed globally:
 //   claude --session-id <id>            (or --resume <id>)  — we know the id up front
-//          --settings <file>             hooks that report status back via `tam hook`
+//          --settings <file>             hooks that report status back via `tandem hook`
 //          --mcp-config <file>           the tam MCP server (agent-facing tools)
-//          --allowedTools mcp__tam       so those tools never prompt
+//          --plugin-dir <dir>            Tandem's skills, typed as /tandem:<skill>
+//          --allowedTools mcp__tandem     so those tools never prompt
 //          --append-system-prompt <...>  tells the agent which task it's on
 // The agent's environment carries TAM_TASK_ID / TAM_SESSION_ID / TAM_DB, which hooks and
 // the MCP server (child processes of the agent) inherit.
+
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AGENT_COMMAND, otherAgentLaunch } from "./agents";
 import { getTaskContext } from "./brief";
+import { readSettings } from "./config";
 import type { Db } from "./db";
 import { TamError } from "./errors";
+import { VERSION } from "./index";
 import { endSession, recordSessionStatus, setSessionPane, startSession } from "./sessions";
+import { buildPlugin } from "./skills";
 import { getTask } from "./tasks";
 import { ensureSession, newHiddenPane, setPaneRole, shQuote, workspaceName } from "./tmux";
 import type { Session, Task } from "./types";
+import { excludeTamDir } from "./worktree";
 
-/** Absolute path to the `tam` entry point, for hook and MCP commands. */
+/** Absolute path to the `tandem` entry point, for hook and MCP commands. */
 export const TAM_BIN = fileURLToPath(new URL("../../bin/tam.mjs", import.meta.url));
 const tamCommand = (...args: string[]) =>
   [process.execPath, TAM_BIN, ...args].map(shQuote).join(" ");
 
-/** Hook events we subscribe to; each runs `tam hook <Event>`. */
+/** Hook events we subscribe to; each runs `tandem hook <Event>`. */
 export const HOOK_EVENTS = [
   "SessionStart",
   "UserPromptSubmit",
@@ -36,6 +42,7 @@ export const HOOK_EVENTS = [
   "Notification",
   "Stop",
   "SessionEnd",
+  "PreCompact",
 ] as const;
 
 /** Root of the main checkout (not a linked worktree), so all worktrees share one workspace. */
@@ -87,26 +94,47 @@ export function pruneLaunchConfigs(db: Db, dbPath: string): number {
   return removed;
 }
 
+/**
+ * Settings the agent's hooks and MCP server must share with Tandem: which tmux server
+ * (a landing started from an agent's tools kills and types into panes) and whether
+ * finished subtasks land by themselves. MCP servers get only the env in their config.
+ */
+const PASS_THROUGH = ["TAM_TMUX_SOCKET", "TAM_TMUX_BIN", "TAM_AUTO_LAND", "TAM_CONFIG_DIR"];
+function passThroughEnv(): Record<string, string> {
+  return Object.fromEntries(
+    PASS_THROUGH.flatMap((k) => (process.env[k] ? [[k, process.env[k] as string]] : [])),
+  );
+}
+
+/**
+ * Hooks for every event, and a status line that reports context use (for rollover) and
+ * then shows the person's own status line.
+ */
 export function hookSettings(): object {
   const hooks: Record<string, unknown> = {};
   for (const event of HOOK_EVENTS) {
     hooks[event] = [{ hooks: [{ type: "command", command: tamCommand("hook", event) }] }];
   }
-  return { hooks };
+  return { hooks, statusLine: { type: "command", command: tamCommand("statusline") } };
 }
 
 export function mcpConfig(env: Record<string, string>): object {
   return {
-    mcpServers: { tam: { type: "stdio", command: process.execPath, args: [TAM_BIN, "mcp"], env } },
+    mcpServers: {
+      tandem: { type: "stdio", command: process.execPath, args: [TAM_BIN, "mcp"], env },
+    },
   };
 }
 
 export function systemPrompt(task: Task): string {
   return [
-    `You are working on tam task #${task.id}: "${task.title}".`,
-    "tam keeps this task's saved context across sessions. Use the tam MCP tools:",
-    "get_task_context to recover instructions and progress, save_checkpoint to record",
-    "progress before stopping, and delegate_task to hand a well-scoped subtask to a child agent.",
+    `You are working on tandem task #${task.id}: "${task.title}".`,
+    "Tandem keeps this task's saved context across sessions. Use the tandem MCP tools:",
+    "get_task_context to recover instructions and progress,",
+    readSettings().history
+      ? "save_checkpoint to record progress before stopping,"
+      : "save_checkpoint when Tandem asks for one,",
+    "and delegate_task to hand a well-scoped subtask to a child agent.",
   ].join(" ");
 }
 
@@ -145,10 +173,13 @@ export function launchSession(db: Db, taskId: number, opts: LaunchOptions): Laun
   });
 
   try {
+    // skills write reports under .tam/runs/ in whatever checkout the agent works in
+    excludeTamDir(opts.root);
     const env = {
       TAM_DB: opts.dbPath,
       TAM_TASK_ID: String(task.id),
       TAM_SESSION_ID: session.id,
+      ...passThroughEnv(),
     };
     const configDir = launchConfigDir(opts.dbPath, session.id);
     mkdirSync(configDir, { recursive: true });
@@ -175,12 +206,14 @@ export function launchSession(db: Db, taskId: number, opts: LaunchOptions): Laun
       settingsPath,
       "--mcp-config",
       mcpPath,
+      "--plugin-dir",
+      buildPlugin(opts.dbPath, VERSION),
       "--allowedTools",
-      "mcp__tam",
+      "mcp__tandem",
       "--append-system-prompt",
       systemPrompt(task),
       "-n",
-      `tam #${task.id} ${task.title}`,
+      `tandem #${task.id} ${task.title}`,
       ...(opts.initialPrompt ? ["--", opts.initialPrompt] : []),
     ];
     const agentArgs = other ? other.args : claudeArgs;

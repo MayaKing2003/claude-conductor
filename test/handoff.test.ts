@@ -36,6 +36,25 @@ afterEach(() => {
   repo.cleanup();
 });
 
+describe("list_handoffs tool", () => {
+  it("lists unread results for the parent without marking them delivered", async () => {
+    await call(await memoryClient(childCtx), "submit_handoff", {
+      outcome: "blocked",
+      summary: "needs a decision on the API",
+    });
+    const ps = startSession(db, { taskId: 1, cwd: repo.dir });
+    const parent = await memoryClient({ ...childCtx, taskId: 1, sessionId: ps.id });
+    const r = await call(parent, "list_handoffs");
+    expect(r.isError).toBe(false);
+    expect(r.data).toHaveLength(1);
+    expect(r.data[0]).toMatchObject({ childTaskId: 2, childTitle: "tests", outcome: "blocked" });
+    expect(listHandoffs(db, 1)).toHaveLength(1); // still undelivered
+    db.prepare("UPDATE handoffs SET delivered_at = datetime('now')").run();
+    expect((await call(parent, "list_handoffs")).data).toHaveLength(0);
+    expect((await call(parent, "list_handoffs", { unreadOnly: false })).data).toHaveLength(1);
+  });
+});
+
 describe("submit_handoff tool", () => {
   it("records the outcome with the child's branch and commit, plus an optional checkpoint", async () => {
     writeFileSync(join(wt, "callback.test.ts"), "test");
@@ -52,7 +71,7 @@ describe("submit_handoff tool", () => {
     });
     expect(r.isError).toBe(false);
     expect(r.data).toMatchObject({
-      branch: "tam/2-tests",
+      branch: "tandem/2-tests",
       commit: git(wt, "rev-parse", "HEAD"),
       warnings: [],
     });

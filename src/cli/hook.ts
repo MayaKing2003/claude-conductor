@@ -1,4 +1,4 @@
-// `tam hook <Event>`: entry point for Claude Code hooks. Always exits 0.
+// `tandem hook <Event>`: entry point for Claude Code hooks. Always exits 0.
 import type { Command } from "commander";
 import { openDb } from "../core";
 import { type HookInput, handleHook, isHookEvent, logHookError } from "../hooks";
@@ -25,7 +25,8 @@ export function registerHookCommand(program: Command): void {
         const db = openDb(dbPath);
         try {
           const out = handleHook(db, sessionId, event, input);
-          if (out) process.stdout.write(JSON.stringify(out));
+          if (out?.text !== undefined) process.stdout.write(out.text);
+          else if (out) process.stdout.write(JSON.stringify(out));
         } finally {
           db.close();
         }

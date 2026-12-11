@@ -102,7 +102,7 @@ export function postRecap(db: Db, taskId: number, cwd: string): { url: string; c
     throw new TamError(
       "NOT_FOUND",
       `task #${taskId} isn't linked to an issue`,
-      "tasks from `tam import gh` are",
+      "tasks from `tandem import gh` are",
     );
   }
   const comment = gh(["issue", "comment", issue, "--body-file", "-"], {
@@ -120,14 +120,14 @@ export interface PrPlan {
   cwd: string;
 }
 
-/** What `tam pr` would push and open: the task's branch, its recap as the body. */
+/** What `tandem pr` would push and open: the task's branch, its recap as the body. */
 export function planPr(db: Db, taskId: number, opts: { base?: string } = {}): PrPlan {
   const task = getTask(db, taskId);
   if (!task.branch || !task.worktreePath) {
     throw new TamError(
       "INVALID_INPUT",
       `task #${taskId} has no branch of its own`,
-      "tam pr works on subtasks with worktrees; for other work use gh pr create",
+      "tandem pr works on subtasks with worktrees; for other work use gh pr create",
     );
   }
   const parent = task.parentTaskId === null ? undefined : getTask(db, task.parentTaskId);

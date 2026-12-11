@@ -69,17 +69,17 @@ describe("handleHook", () => {
       event === "SessionStart" ? `brief for ${sess.taskId}` : undefined,
     );
     const out = handleHook(db, s.id, "SessionStart", {});
-    expect(out?.hookSpecificOutput.hookEventName).toBe("SessionStart");
-    expect(out?.hookSpecificOutput.additionalContext).toMatch(/brief for 1$/);
+    expect(out?.hookSpecificOutput?.hookEventName).toBe("SessionStart");
+    expect(out?.hookSpecificOutput?.additionalContext).toMatch(/brief for 1$/);
     expect(handleHook(db, s.id, "Stop", {})).toBeUndefined();
   });
 
   it("injects the task brief at SessionStart, not on other events", () => {
     saveCheckpoint(db, { taskId: s.taskId, nextSteps: ["wire the callback route"] });
     const ctx = handleHook(db, s.id, "SessionStart", { source: "startup" })?.hookSpecificOutput
-      .additionalContext;
-    expect(ctx).toContain("[tam] Saved context");
-    expect(ctx).toContain("# tam task #1: t");
+      ?.additionalContext;
+    expect(ctx).toContain("[tandem] Saved context");
+    expect(ctx).toContain("# tandem task #1: t");
     expect(ctx).toContain("1. wire the callback route");
     expect(handleHook(db, s.id, "PostToolUse", {})).toBeUndefined();
   });
@@ -90,14 +90,14 @@ describe("handleHook", () => {
       childTaskId: child.id,
       outcome: "completed",
       summary: "12 tests added, all passing",
-      git: { branch: "tam/2-write-tests", commit: "abcdef123" },
+      git: { branch: "tandem/2-write-tests", commit: "abcdef123" },
     });
     expect(handleHook(db, s.id, "Stop", {})).toBeUndefined(); // not mid-turn
     const ctx = handleHook(db, s.id, "UserPromptSubmit", { prompt: "status?" })?.hookSpecificOutput
-      .additionalContext;
+      ?.additionalContext;
     expect(ctx).toContain("A delegated child task has reported back");
-    expect(ctx).toContain('Child #2 "Write tests" — completed (tam/2-write-tests @ abcdef1)');
-    expect(ctx).toContain("`tam/2-write-tests`, not merged");
+    expect(ctx).toContain('Child #2 "Write tests" — completed (tandem/2-write-tests @ abcdef1)');
+    expect(ctx).toContain("`tandem/2-write-tests`, not merged");
     expect(listHandoffs(db, s.taskId)).toEqual([]);
     expect(handleHook(db, s.id, "UserPromptSubmit", { prompt: "again" })).toBeUndefined();
   });

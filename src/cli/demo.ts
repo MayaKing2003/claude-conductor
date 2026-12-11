@@ -1,4 +1,4 @@
-// `tam demo`: build the sample project at three save points for a quick demo.
+// `tandem demo`: build the sample project at four save points for a quick demo.
 import type { Command } from "commander";
 import { buildDemo, defaultDemoDir, STAGES, type Stage } from "../demo/build";
 import { action, MORE } from "./output";
@@ -9,17 +9,17 @@ export function registerDemoCommand(program: Command): void {
     .command("demo")
     .helpGroup(MORE)
     .description(
-      "Build a sample project at three save points (just started, halfway, finished) to demo tam",
+      "Build a sample project at four save points (just started, halfway, finished, all four skills run) to demo Tandem",
     )
     .option("-d, --dir <path>", "where to build them", defaultDemoDir())
-    .option("-s, --stage <n>", "rebuild only this stage (1, 2 or 3)")
+    .option("-s, --stage <n>", "rebuild only this stage (1-4)")
     .option("--no-agents", "skip the scripted agent panes in the halfway project")
     .action(function (this: Command, opts: { dir: string; stage?: string; agents: boolean }) {
       return action(
         () => {
           const stage = opts.stage === undefined ? undefined : Number(opts.stage);
-          if (stage !== undefined && ![1, 2, 3].includes(stage)) {
-            throw new Error(`--stage must be 1, 2 or 3, not ${opts.stage}`);
+          if (stage !== undefined && ![1, 2, 3, 4].includes(stage)) {
+            throw new Error(`--stage must be 1-4, not ${opts.stage}`);
           }
           return buildDemo({
             dir: opts.dir,
@@ -32,12 +32,12 @@ export function registerDemoCommand(program: Command): void {
             bold("Demo projects ready:"),
             ...projects.map((p) => `  ${p.stage}. ${STAGES[p.stage - 1]}  ${dim(p.path)}`),
             "",
-            `Open one:  ${bold(`cd ${projects[0]?.path} && tam`)}`,
+            `Open one:  ${bold(`cd ${projects[0]?.path} && tandem`)}`,
             dim(
-              "Switch: q leaves the sidebar, then cd to another and run tam (or run tam from any pane).",
+              "Switch: q leaves the sidebar, then cd to another and run tandem (or run tandem from any pane).",
             ),
             dim(
-              "Rebuild any time: tam demo (or tam demo --stage 2) resets them to their save points.",
+              "Rebuild any time: tandem demo (or tandem demo --stage 2) resets them to their save points.",
             ),
           ].join("\n"),
         { db: false },

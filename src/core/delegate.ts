@@ -2,8 +2,10 @@
 import { addDependency, startReadyTasks } from "./chains";
 import type { Db } from "./db";
 import { TamError } from "./errors";
+import { flowKickoff, queueFlow, resolveFlow, undoKickoff } from "./flows";
 import { launchSession, mainRepoRoot } from "./launch";
 import { createTask, getTask } from "./tasks";
+import type { Session } from "./types";
 import { createWorktree } from "./worktree";
 
 export interface DelegateInput {
@@ -17,6 +19,8 @@ export interface DelegateInput {
   dbPath: string;
   /** Sibling subtasks to wait for: the child starts when they all complete. */
   after?: number[];
+  /** Run this flow (e.g. "default": plan, write, test, deploy) as the child's work. */
+  flow?: string;
 }
 
 export interface DelegateResult {
@@ -32,13 +36,31 @@ export interface DelegateResult {
 }
 
 export const childKickoff = (title: string) =>
-  `Start on your delegated tam task "${title}". Your instructions are in the tam task brief above; work in this worktree, commit as you go, and call submit_handoff when done or blocked.`;
+  `Start on your delegated tandem task "${title}". Your instructions are in the tandem task brief above; work in this worktree, commit as you go, and call submit_handoff when done or blocked.`;
+
+/** Most child agents one parent can have running at once (waiting ones don't count). */
+export const MAX_LIVE_CHILDREN = 4;
 
 /** Create a child task + worktree and launch its agent in a hidden pane. */
 export function delegateTask(db: Db, input: DelegateInput): DelegateResult {
   const parent = getTask(db, input.parentTaskId);
   if (parent.lifecycle !== "open") {
     throw new TamError("NOT_OPEN", `parent task #${parent.id} is ${parent.lifecycle}`);
+  }
+  const live = (
+    db
+      .prepare(
+        `SELECT count(*) AS n FROM tasks t JOIN sessions s ON s.task_id = t.id
+         WHERE t.parent_task_id = ? AND s.status != 'stopped'`,
+      )
+      .get(parent.id) as { n: number }
+  ).n;
+  if (live >= MAX_LIVE_CHILDREN && !input.after?.length) {
+    throw new TamError(
+      "LIMIT",
+      `#${parent.id} already has ${live} subtasks running (the limit is ${MAX_LIVE_CHILDREN})`,
+      "wait for one to hand back, or pass `after` so this one starts when an earlier one finishes",
+    );
   }
   const files = input.relevantFiles?.filter(Boolean) ?? [];
   const instructions = [
@@ -55,12 +77,19 @@ export function delegateTask(db: Db, input: DelegateInput): DelegateResult {
       );
     }
   }
+  if (input.flow) resolveFlow(input.flow); // fail before creating anything
   const child = createTask(db, {
     goalId: parent.goalId,
     parentTaskId: parent.id,
     title: input.title,
     instructions,
   });
+  if (input.flow) {
+    queueFlow(db, child.id, {
+      name: input.flow,
+      input: `the delegated task "${child.title}" (instructions in your tandem task brief; work in this worktree and commit as you go)`,
+    });
+  }
   if (after.length) {
     // wait for those siblings; the worktree and agent come when they finish (chains.ts)
     for (const id of after) addDependency(db, child.id, id, { worktree: true });
@@ -86,11 +115,18 @@ export function delegateTask(db: Db, input: DelegateInput): DelegateResult {
     };
   }
   const wt = createWorktree(db, child.id, { parentCwd: input.parentCwd, baseRef: input.baseRef });
-  const { session } = launchSession(db, child.id, {
-    root: mainRepoRoot(input.parentCwd),
-    dbPath: input.dbPath,
-    initialPrompt: childKickoff(child.title),
-  });
+  const initialPrompt = flowKickoff(db, child, childKickoff(child.title));
+  let session: Session;
+  try {
+    ({ session } = launchSession(db, child.id, {
+      root: mainRepoRoot(input.parentCwd),
+      dbPath: input.dbPath,
+      initialPrompt,
+    }));
+  } catch (err) {
+    undoKickoff(db, child.id); // \`tandem open\` later starts the flow from its first step
+    throw err;
+  }
   return {
     childTaskId: child.id,
     sessionId: session.id,

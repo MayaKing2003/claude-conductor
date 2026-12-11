@@ -120,19 +120,19 @@ describe("tracker bridge", () => {
 
     const dry = runTam(repo.dir, ["pr", String(child), "--dry-run"], env);
     expect(dry.stdout).toMatch(
-      /^Cookie fix {2}tam\/3-cookie-fix → default branch\n\n## Cookie fix/,
+      /^Cookie fix {2}tandem\/3-cookie-fix → default branch\n\n## Cookie fix/,
     );
 
     const r = runTam(repo.dir, ["pr", String(child)], env);
     expect(r.code).toBe(0);
     expect(r.stdout).toBe("Opened https://github.com/o/r/pull/9\n");
-    expect(git(origin, "rev-parse", "tam/3-cookie-fix")).toBe(git(wt, "rev-parse", "HEAD"));
+    expect(git(origin, "rev-parse", "tandem/3-cookie-fix")).toBe(git(wt, "rev-parse", "HEAD"));
     const pr = calls().at(-1);
     expect(pr?.args.slice(0, 6)).toEqual([
       "pr",
       "create",
       "--head",
-      "tam/3-cookie-fix",
+      "tandem/3-cookie-fix",
       "--title",
       "Cookie fix",
     ]);

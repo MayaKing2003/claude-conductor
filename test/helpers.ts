@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -48,4 +48,18 @@ export function runTam(
 export function tamJson<T = any>(cwd: string, args: string[]): { code: number; data: T } {
   const r = runTam(cwd, ["--json", ...args]);
   return { code: r.code, data: JSON.parse(r.stdout) as T };
+}
+
+/** JSON lines another process may still be appending to: skips a half-written last line. */
+export function readJsonLines<T = Record<string, unknown>>(file: string): T[] {
+  if (!existsSync(file)) return [];
+  return readFileSync(file, "utf8")
+    .split("\n")
+    .flatMap((l) => {
+      try {
+        return l.trim() ? [JSON.parse(l) as T] : [];
+      } catch {
+        return [];
+      }
+    });
 }

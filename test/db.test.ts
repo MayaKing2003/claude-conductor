@@ -60,7 +60,7 @@ describe("openDb", () => {
 
   it("refuses a DB from a newer schema", () => {
     db.pragma(`user_version = ${MIGRATIONS.length + 1}`);
-    expect(() => migrate(db)).toThrow(/newer than this tam/);
+    expect(() => migrate(db)).toThrow(/newer than this Tandem/);
   });
 });
 

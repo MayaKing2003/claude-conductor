@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { render } from "ink-testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { shQuote, workspaceName } from "../src/core";
+import { BACK_COMMAND, focusSidebar, shQuote, workspaceName } from "../src/core";
 import { App, editText, moveBy } from "../src/sidebar/App";
 import type { Row } from "../src/sidebar/model";
 import { runTam, tamJson, tempRepo } from "./helpers";
@@ -27,7 +27,6 @@ const task = (id: number, status: "working" | null): Row => ({
   depth: 0,
   status,
   sessionId: status ? `s${id}` : null,
-  // biome-ignore lint/suspicious/noExplicitAny: a partial task is enough for the UI
   task: { id, title: `task ${id}`, lifecycle: "open", branch: null } as any,
   guide: "",
   nextStep: null,
@@ -70,6 +69,114 @@ describe("sidebar keys", () => {
     const r = render(<App title="t" load={() => rows} open={() => {}} {...props} />);
     return { ...r, ...props };
   };
+
+  it("s picks a skill and runs it on the selected task", async () => {
+    const runStep = vi.fn();
+    const skills = () => [
+      { name: "plan", summary: "Plan a change." },
+      { name: "write", summary: "Write it." },
+    ];
+    const { stdin, lastFrame } = app({ runStep, skills });
+    await tick();
+    expect(lastFrame()).toContain("skill");
+    stdin.write("s");
+    await tick();
+    expect(lastFrame()).toContain("Run a skill on #1");
+    expect(lastFrame()).toContain("2 write");
+    stdin.write(KEY.esc);
+    await tick();
+    expect(lastFrame()).not.toContain("Run a skill");
+    stdin.write("j");
+    await tick();
+    stdin.write("s");
+    await tick();
+    stdin.write("2");
+    await tick();
+    expect(runStep).toHaveBeenCalledWith(2, "write");
+    expect(lastFrame()).toContain("sending write to #2");
+  });
+
+  it("s says how many skills didn't fit on the number keys", async () => {
+    const skills = () =>
+      Array.from({ length: 12 }, (_, i) => ({ name: `skill${i + 1}`, summary: "" }));
+    const { stdin, lastFrame } = app({ runStep: vi.fn(), skills });
+    await tick();
+    stdin.write("s");
+    await tick();
+    expect(lastFrame()).toContain("9 skill9");
+    expect(lastFrame()).not.toContain("skill10");
+    expect(lastFrame()).toContain("+3 more: tandem step 1 <skill>");
+  });
+
+  it("s shows why a step can't run", async () => {
+    const runStep = vi.fn(() => {
+      throw new Error("task #1's agent is busy");
+    });
+    const { stdin, lastFrame } = app({ runStep, skills: () => [{ name: "plan", summary: "" }] });
+    await tick();
+    stdin.write("s");
+    await tick();
+    stdin.write("1");
+    await tick();
+    expect(lastFrame()).toContain("busy");
+  });
+
+  it("the detail card shows the task's latest step", async () => {
+    const withStep = rows.map((r) =>
+      r.kind === "task" && r.task.id === 1
+        ? {
+            ...r,
+            step: {
+              skill: "plan",
+              status: "done",
+              mode: "step",
+              summary: "wrote plans/3-login.md",
+              input: "",
+            } as never,
+          }
+        : r,
+    );
+    const r = render(<App title="t" load={() => withStep} open={() => {}} />);
+    await tick();
+    expect(r.lastFrame()).toContain("▸ plan done · wrote plans/3-login.md");
+  });
+
+  it("f asks before starting the flow, and resumes a paused one", async () => {
+    const flow = { skills: () => ["plan", "write"], start: vi.fn(), resume: vi.fn() };
+    const paused = rows.map((r) =>
+      r.kind === "task" && r.task.id === 3
+        ? {
+            ...r,
+            flow: {
+              name: "default",
+              line: "plan ✓ write ‖",
+              status: "paused" as const,
+              reason: "you typed a message",
+            },
+          }
+        : r,
+    );
+    const r = render(<App title="t" load={() => paused} open={() => {}} flow={flow} />);
+    await tick();
+    r.stdin.write("f");
+    await tick();
+    expect(r.lastFrame()).toContain("Run the flow on #1?");
+    expect(r.lastFrame()).toContain("plan → write");
+    r.stdin.write("n");
+    await tick();
+    expect(flow.start).not.toHaveBeenCalled();
+    r.stdin.write("f");
+    await tick();
+    r.stdin.write("y");
+    await tick();
+    expect(flow.start).toHaveBeenCalledWith(1);
+    r.stdin.write("G"); // → #3, paused
+    await tick();
+    expect(r.lastFrame()).toContain("» plan ✓ write ‖ · you typed a message");
+    r.stdin.write("f");
+    await tick();
+    expect(flow.resume).toHaveBeenCalledWith(3);
+  });
 
   it("x asks before stopping the selected task's agent", async () => {
     const { stdin, lastFrame, stop } = app();
@@ -225,6 +332,25 @@ describe("workspace keys and stopping agents (real tmux)", () => {
     );
   });
 
+  it("ctrl+q's command parses and moves focus to the sidebar", () => {
+    runTam(repo.dir, ["ui", "--no-attach"], env);
+    const name = workspaceName(repo.dir);
+    tmux("select-pane", "-t", `=${name}:main.{right}`);
+    // run it the way the binding does (if-shell parses the string when the key is pressed)
+    tmux("if-shell", "-F", "-t", `=${name}:main.{right}`, "#{@tam_workspace}", BACK_COMMAND, "");
+    const active = tmux("list-panes", "-t", `=${name}:main`, "-F", "#{pane_active} #{pane_left}");
+    expect(active.split("\n")).toContain("1 0");
+  });
+
+  it("repairs an older tam ctrl+q binding", () => {
+    tmux("new-session", "-d", "-s", "old");
+    tmux("bind-key", "-n", "C-q", "if-shell", "-F", "#{@tam_workspace}", "broken", "send-keys C-q");
+    runTam(repo.dir, ["ui", "--no-attach"], env);
+    const lines = ctrlQ();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("select-pane");
+  });
+
   it("leaves a ctrl+q binding of your own alone", () => {
     tmux("new-session", "-d", "-s", "mine");
     tmux("bind-key", "-n", "C-q", "display-message", "mine");
@@ -234,7 +360,7 @@ describe("workspace keys and stopping agents (real tmux)", () => {
     expect(lines[0]).toContain("display-message");
   });
 
-  it("tam stop kills the agent's pane and keeps the task open", () => {
+  it("tandem stop kills the agent's pane and keeps the task open", () => {
     runTam(repo.dir, ["goal", "add", "g"]);
     runTam(repo.dir, ["task", "add", "t"]);
     expect(runTam(repo.dir, ["start", "1"], env).code).toBe(0);
@@ -250,7 +376,25 @@ describe("workspace keys and stopping agents (real tmux)", () => {
     expect(runTam(repo.dir, ["stop", "1"], env).stdout).toContain("no running agent");
   });
 
-  it("tam done --force closes the agent's pane too", () => {
+  it("opening the workspace puts focus back on the sidebar", () => {
+    runTam(repo.dir, ["ui", "--no-attach"], env);
+    const name = workspaceName(repo.dir);
+    tmux("select-pane", "-t", `=${name}:main.{right}`); // e.g. left on the agent last time
+    const active = () =>
+      tmux("list-panes", "-t", `=${name}:main`, "-F", "#{pane_active} #{pane_left}")
+        .split("\n")
+        .find((l) => l.startsWith("1 "));
+    expect(active()).not.toBe("1 0");
+    vi.stubEnv("TAM_TMUX_SOCKET", socket);
+    try {
+      focusSidebar(name);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(active()).toBe("1 0");
+  });
+
+  it("tandem done --force closes the agent's pane too", () => {
     runTam(repo.dir, ["goal", "add", "g"]);
     runTam(repo.dir, ["task", "add", "t"]);
     runTam(repo.dir, ["start", "1"], env);

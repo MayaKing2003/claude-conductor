@@ -4,6 +4,7 @@
 // from the finished sibling's commit, so the work builds on it.
 import type { Db } from "./db";
 import { TamError } from "./errors";
+import { flowKickoff, undoKickoff } from "./flows";
 import { listHandoffsFrom } from "./handoffs";
 import { launchSession, mainRepoRoot } from "./launch";
 import { NOW } from "./sql";
@@ -127,8 +128,12 @@ export const chainKickoff = (task: Task, deps: Dependency[]) => {
     task.parentTaskId === null
       ? "save a checkpoint as you go."
       : "commit as you go, and call submit_handoff when done or blocked.";
-  return `${after} finished, so your tam task "${task.title}" can start now. What they produced is in the tam task brief above (Started after); build on it. Your instructions are there too; ${finish}`;
+  return `${after} finished, so your tandem task "${task.title}" can start now. What they produced is in the tandem task brief above (Started after); build on it. Your instructions are there too; ${finish}`;
 };
+
+/** The part of the kickoff a flow's first step needs (its own steps say when to hand off). */
+export const chainContext = (deps: Dependency[]) =>
+  `${deps.map((d) => `#${d.task.id} "${d.task.title}"`).join(", ")} finished; what they produced is in the brief (Started after). Build on it.`;
 
 export interface ChainStart {
   taskId: number;
@@ -146,7 +151,7 @@ export interface StartReadyOptions {
 /**
  * Start every task whose wait is over. Safe to call from several processes at once: a
  * task is claimed (fired_at) before it starts, so it starts once. A failure to start is
- * reported, not thrown; the task stays open for `tam open`.
+ * reported, not thrown; the task stays open for `tandem open`.
  */
 export function startReadyTasks(db: Db, opts: StartReadyOptions): ChainStart[] {
   const started: ChainStart[] = [];
@@ -175,11 +180,21 @@ export function startReadyTasks(db: Db, opts: StartReadyOptions): ChainStart[] {
         });
         task = getTask(db, taskId);
       }
-      const prompt = chainKickoff(task, deps);
-      const sessionId = opts.launch
-        ? opts.launch(taskId, prompt)
-        : launchSession(db, taskId, { root: opts.root, dbPath: opts.dbPath, initialPrompt: prompt })
-            .session.id;
+      const kickoff = chainKickoff(task, deps);
+      const prompt = flowKickoff(db, task, kickoff, chainContext(deps));
+      let sessionId: string;
+      try {
+        sessionId = opts.launch
+          ? opts.launch(taskId, prompt)
+          : launchSession(db, taskId, {
+              root: opts.root,
+              dbPath: opts.dbPath,
+              initialPrompt: prompt,
+            }).session.id;
+      } catch (err) {
+        undoKickoff(db, taskId);
+        throw err;
+      }
       started.push({ taskId, sessionId });
     } catch (err) {
       started.push({ taskId, error: err instanceof Error ? err.message : String(err) });

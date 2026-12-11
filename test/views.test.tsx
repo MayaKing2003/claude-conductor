@@ -72,7 +72,10 @@ describe("since you last looked", () => {
     old.pragma("foreign_keys = ON");
     migrate(old, MIGRATIONS.slice(0, 5));
     const t = createTask(old, { goalId: createGoal(old, { title: "g" }).id, title: "t" });
-    saveCheckpoint(old, { taskId: t.id, completed: ["x"] });
+    // the columns of that schema version, not today's saveCheckpoint
+    old
+      .prepare("INSERT INTO checkpoints (task_id, completed) VALUES (?, ?)")
+      .run(t.id, JSON.stringify(["x"]));
     migrate(old);
     expect(lastViewed(old, t.id)).toEqual(expect.any(String));
     expect(unseenCounts(old).size).toBe(0);
@@ -111,7 +114,7 @@ describe("since you last looked", () => {
     expect(formatInbox([])).toBe("Nothing needs you. Inbox zero.");
   });
 
-  it("formats the catch-up for tam open", () => {
+  it("formats the catch-up for tandem open", () => {
     const now = "2026-12-09T12:00:00.000Z";
     const text = formatCatchUp(
       {
@@ -209,7 +212,7 @@ describe("<App> news", () => {
   });
 });
 
-describe("tam inbox", () => {
+describe("tandem inbox", () => {
   let repo: ReturnType<typeof tempRepo>;
   beforeEach(() => {
     repo = tempRepo();
@@ -225,6 +228,6 @@ describe("tam inbox", () => {
     db.close();
     const r = runTam(repo.dir, ["inbox"], { NO_COLOR: "1" });
     expect(r.code).toBe(0);
-    expect(r.stdout).toBe("• #1 Parser  1 new  tam open 1\n    latest: checkpoint: tokenizer\n");
+    expect(r.stdout).toBe("• #1 Parser  1 new  tandem open 1\n    latest: checkpoint: tokenizer\n");
   });
 });

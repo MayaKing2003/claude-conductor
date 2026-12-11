@@ -1,5 +1,5 @@
 // The sidebar UI. All I/O is injected so it can be tested without a DB or tmux.
-import { Box, type DOMElement, measureElement, Text, useInput } from "ink";
+import { Box, type DOMElement, measureElement, Text, useInput, useStdout } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   formatDuration,
@@ -7,7 +7,9 @@ import {
   type HistoryEntry,
   type HistoryKind,
 } from "../core/history";
+import type { Step } from "../core/steps";
 import { badge, type GoalRow, inboxQueue, type Row, type RowFilter, type TaskRow } from "./model";
+import { SettingsPanel, type SettingsProps } from "./Settings";
 
 export interface SidebarProps {
   title: string;
@@ -36,9 +38,31 @@ export interface SidebarProps {
   stop?: (taskId: number) => void;
   /** `q` / ctrl+c: leave the workspace; the agents keep running. */
   detach?: () => void;
+  /** Skills that can run as a step (enabled ones), for the `s` picker. */
+  skills?: () => SkillChoice[];
+  /** `s`: run a skill on the task (step mode). Throws if it can't run now. */
+  runStep?: (taskId: number, skill: string) => void;
+  /** `f`: start the default flow on a task (after a y/n), or resume a paused one. */
+  flow?: {
+    skills: () => string[];
+    start: (taskId: number) => void;
+    resume: (taskId: number) => void;
+  };
+  /** `,` or a click on ⚙: the settings panel. */
+  settings?: Omit<SettingsProps, "close" | "height">;
+  /** Subscribe to mouse clicks (column, row, 1-based); returns an unsubscribe. */
+  clicks?: (onClick: (col: number, row: number) => void) => () => void;
 }
 
-type View = { kind: "list" } | { kind: "history"; taskId: number; offset: number };
+export interface SkillChoice {
+  name: string;
+  summary: string;
+}
+
+type View =
+  | { kind: "list" }
+  | { kind: "history"; taskId: number; offset: number }
+  | { kind: "settings" };
 
 const isTask = (r: Row): r is TaskRow => r.kind === "task";
 
@@ -92,6 +116,8 @@ export const KEYMAP: { keys: string; footer?: string; help: string }[] = [
   { keys: "/", footer: "find", help: "filter by title or #id" },
   { keys: "c", footer: "new", help: "new task (same goal)" },
   { keys: "C", help: "new subtask of selected" },
+  { keys: "s", footer: "skill", help: "run a skill (step mode)" },
+  { keys: "f", help: "run the flow / resume it" },
   { keys: "x", help: "stop its agent" },
   { keys: "h", help: "history" },
   { keys: "a", help: "show done/archived too" },
@@ -101,6 +127,7 @@ export const KEYMAP: { keys: string; footer?: string; help: string }[] = [
   { keys: "g G", help: "first / last (home end)" },
   { keys: "esc", help: "cancel · clear · back" },
   { keys: "q", help: "leave (agents keep going)" },
+  { keys: ",", help: "⚙ settings and commands" },
   { keys: "?", footer: "keys", help: "this help" },
 ];
 
@@ -110,7 +137,10 @@ function keyEnabled(keys: string, p: Partial<SidebarProps>): boolean {
   if (keys === "c" || keys === "C") return Boolean(p.create);
   if (keys === "tab →" || keys === "^q") return Boolean(p.focusAgent);
   if (keys === "x") return Boolean(p.stop);
+  if (keys === "s") return Boolean(p.runStep && p.skills);
+  if (keys === "f") return Boolean(p.flow);
   if (keys === "q") return Boolean(p.detach);
+  if (keys === ",") return Boolean(p.settings);
   return true;
 }
 
@@ -159,7 +189,9 @@ type Mode =
   | { kind: "normal" }
   | { kind: "filter" }
   | { kind: "create"; parentTaskId?: number }
-  | { kind: "confirm-stop"; taskId: number };
+  | { kind: "confirm-stop"; taskId: number }
+  | { kind: "pick-skill"; taskId: number; skills: SkillChoice[]; more: number }
+  | { kind: "confirm-flow"; taskId: number; skills: string[] };
 
 export function App({
   title,
@@ -173,6 +205,11 @@ export function App({
   focusAgent,
   stop,
   detach,
+  skills,
+  runStep,
+  flow,
+  settings,
+  clicks,
   intervalMs = 500,
   height,
 }: SidebarProps) {
@@ -200,6 +237,24 @@ export function App({
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState("");
   const [showHelp, setShowHelp] = useState(false);
+  const { stdout } = useStdout();
+  // A click on ⚙ (the header's top-right corner) closes settings, or opens it from the
+  // plain list; not over help, history, a prompt, or a half-typed title. Read through a
+  // ref so the click handler stays subscribed (no gap where a click is lost).
+  const gearRef = useRef({ open: false, canOpen: true });
+  gearRef.current = {
+    open: view.kind === "settings",
+    canOpen: mode.kind === "normal" && view.kind === "list" && !showHelp,
+  };
+  useEffect(() => {
+    if (!clicks || !settings) return;
+    return clicks((col, row) => {
+      if (row > 3 || col < ((stdout as { columns?: number }).columns || 38) - 3) return;
+      const { open, canOpen } = gearRef.current;
+      if (open) setView({ kind: "list" });
+      else if (canOpen) setView({ kind: "settings" });
+    });
+  }, [clicks, settings, stdout]);
   // The list scrolls: measure the space it gets, and draw from `topRef` down.
   const listRef = useRef<DOMElement>(null);
   const [listSpace, setListSpace] = useState(Number.POSITIVE_INFINITY);
@@ -289,7 +344,7 @@ export function App({
     const sel = rows.find((r): r is TaskRow => isTask(r) && r.task.id === selectedRef.current);
     const goalId = sel?.task.goalId ?? rows.find((r) => r.kind === "goal")?.goalId;
     if (goalId === undefined) {
-      setMessage('no goal yet: run tam goal new "…"');
+      setMessage('no goal yet: run tandem goal new "…"');
       return;
     }
     try {
@@ -304,6 +359,36 @@ export function App({
   };
 
   useInput((input, key) => {
+    if (view.kind === "settings") return; // the panel handles its own keys
+    if (mode.kind === "pick-skill") {
+      const n = Number(input);
+      const choice = Number.isInteger(n) && n >= 1 ? mode.skills[n - 1] : undefined;
+      if (!choice) {
+        if (key.escape || input === "q" || (key.ctrl && input === "c")) setMode({ kind: "normal" });
+        return;
+      }
+      setMode({ kind: "normal" });
+      try {
+        runStep?.(mode.taskId, choice.name);
+        setMessage(`sending ${choice.name} to #${mode.taskId}…`);
+        refresh();
+      } catch (err) {
+        setMessage(errText(err));
+      }
+      return;
+    }
+    if (mode.kind === "confirm-flow") {
+      setMode({ kind: "normal" });
+      if (input !== "y" && input !== "Y") return;
+      try {
+        flow?.start(mode.taskId);
+        setMessage(`starting the flow on #${mode.taskId}…`);
+        refresh();
+      } catch (err) {
+        setMessage(errText(err));
+      }
+      return;
+    }
     if (mode.kind === "confirm-stop") {
       setMode({ kind: "normal" });
       if (input !== "y" && input !== "Y") {
@@ -356,7 +441,14 @@ export function App({
     const first = input === "g" || key.home;
     const last = input === "G" || key.end;
     if (view.kind === "history") {
-      if (input === "h" || input === "q" || key.escape || key.leftArrow) setView({ kind: "list" });
+      if (
+        input === "h" ||
+        input === "q" ||
+        key.escape ||
+        key.leftArrow ||
+        (key.ctrl && input === "c")
+      )
+        setView({ kind: "list" });
       else if (step !== 0 || first || last) {
         // functional updates: several keys can be handled before React re-renders
         const end = Math.max(0, entries.length - 1);
@@ -386,6 +478,36 @@ export function App({
       } catch (err) {
         setMessage(errText(err));
       }
+    } else if (input === "s" && runStep && skills && selectedRef.current !== undefined) {
+      try {
+        const all = skills();
+        if (all.length === 0) setMessage("no skills turned on: tandem skills");
+        else
+          setMode({
+            kind: "pick-skill",
+            taskId: selectedRef.current,
+            skills: all.slice(0, 9), // one key each
+            more: Math.max(0, all.length - 9),
+          });
+      } catch (err) {
+        setMessage(errText(err));
+      }
+    } else if (input === "f" && flow && selectedRef.current !== undefined) {
+      const id = selectedRef.current;
+      const row = rows.find((r): r is TaskRow => isTask(r) && r.task.id === id);
+      const st = row?.flow?.status;
+      try {
+        if (st === "paused" || st === "blocked") {
+          flow.resume(id);
+          setMessage(`resuming #${id}'s flow…`);
+        } else if (st === "running" || st === "queued") {
+          setMessage(`#${id}'s flow is running · tandem flow stop ${id}`);
+        } else {
+          setMode({ kind: "confirm-flow", taskId: id, skills: flow.skills() });
+        }
+      } catch (err) {
+        setMessage(errText(err));
+      }
     } else if (input === "x" && stop && selectedRef.current !== undefined) {
       const id = selectedRef.current;
       const row = rows.find((r): r is TaskRow => isTask(r) && r.task.id === id);
@@ -411,6 +533,8 @@ export function App({
       setMode({ kind: "create", parentTaskId: input === "C" ? selectedRef.current : undefined });
     } else if (input === "?") {
       setShowHelp(true);
+    } else if (input === "," && settings) {
+      setView({ kind: "settings" });
     } else if (key.escape && query) {
       setQuery("");
     } else if (input === "a") {
@@ -441,7 +565,17 @@ export function App({
             Keys
           </Text>
           {KEYMAP.filter((k) =>
-            keyEnabled(k.keys, { history, create, focusAgent, stop, detach }),
+            keyEnabled(k.keys, {
+              history,
+              create,
+              focusAgent,
+              stop,
+              detach,
+              skills,
+              runStep,
+              flow,
+              settings,
+            }),
           ).map((k) => (
             <Box key={k.keys}>
               <Box width={8} flexShrink={0}>
@@ -455,6 +589,12 @@ export function App({
         </Card>
         <Text dimColor> any key to close</Text>
       </Box>
+    );
+  }
+
+  if (view.kind === "settings" && settings) {
+    return (
+      <SettingsPanel {...settings} height={height ?? 30} close={() => setView({ kind: "list" })} />
     );
   }
 
@@ -492,7 +632,15 @@ export function App({
   topRef.current = top;
   const inbox = inboxQueue(rows).length;
   const footer = KEYMAP.filter((k) => k.footer)
-    .filter((k) => (k.keys === "n" ? inbox > 0 : k.keys === "c" ? Boolean(create) : true))
+    .filter((k) =>
+      k.keys === "n"
+        ? inbox > 0
+        : k.keys === "c"
+          ? Boolean(create)
+          : k.keys === "s"
+            ? Boolean(runStep && skills)
+            : true,
+    )
     .map((k): [string, string] => [k.keys, k.footer as string]);
 
   return (
@@ -504,6 +652,7 @@ export function App({
         oldestWait={oldest ? ago(oldest) : null}
         working={count("working") + count("starting")}
         idle={count("idle")}
+        gear={Boolean(settings)}
       />
       {(mode.kind === "filter" || query) && (
         <Box paddingX={1} flexShrink={0}>
@@ -517,8 +666,8 @@ export function App({
         {rows.length === 0 && (
           <Box flexDirection="column" paddingX={1}>
             <Text dimColor>No goals yet. In a shell:</Text>
-            <Text color="cyan">tam goal new "…"</Text>
-            <Text color="cyan">tam new "…"</Text>
+            <Text color="cyan">tandem goal new "…"</Text>
+            <Text color="cyan">tandem new "…"</Text>
           </Box>
         )}
         {rows.length > 0 && visible.length === 0 && (
@@ -556,6 +705,42 @@ export function App({
             stop · any other key keeps it
           </Text>
         </Card>
+      ) : mode.kind === "confirm-flow" ? (
+        <Card accent="blue">
+          <Text bold color="blue" wrap="truncate">
+            Run the flow on #{mode.taskId}?
+          </Text>
+          <Text wrap="wrap">{mode.skills.join(" → ")}</Text>
+          <Text dimColor wrap="wrap">
+            Each step starts when the last one is done; typing to the agent pauses it.
+          </Text>
+          <Text>
+            <Text color="blue" bold>
+              y
+            </Text>{" "}
+            run · any other key cancels
+          </Text>
+        </Card>
+      ) : mode.kind === "pick-skill" ? (
+        <Card accent="blue">
+          <Text bold color="blue" wrap="truncate">
+            Run a skill on #{mode.taskId}
+          </Text>
+          {mode.skills.map((sk, i) => (
+            <Text key={sk.name} wrap="truncate">
+              <Text color="blue" bold>
+                {i + 1}
+              </Text>{" "}
+              {sk.name} <Text dimColor>{sk.summary}</Text>
+            </Text>
+          ))}
+          {mode.more > 0 ? (
+            <Text dimColor wrap="truncate">
+              +{mode.more} more: tandem step {mode.taskId} {"<skill>"}
+            </Text>
+          ) : null}
+          <Text dimColor>number to run · esc cancel</Text>
+        </Card>
       ) : mode.kind === "create" ? (
         <Card accent="green">
           <Text bold color="green" wrap="truncate">
@@ -568,7 +753,13 @@ export function App({
           <Text dimColor>⏎ create · esc cancel</Text>
         </Card>
       ) : (
-        current && <Detail row={current} news={news} />
+        current && (
+          <Detail
+            row={current}
+            news={news}
+            newsLines={height !== undefined && height < 30 ? 1 : NEWS_LINES}
+          />
+        )
       )}
       <KeyBar keys={footer} />
       {message && (
@@ -602,6 +793,8 @@ function Header(props: {
   oldestWait: string | null;
   working: number;
   idle: number;
+  /** Show ⚙ in the top-right corner (opens settings). */
+  gear?: boolean;
 }) {
   const { waiting, working, idle } = props;
   const none = waiting + working + idle === 0;
@@ -611,24 +804,28 @@ function Header(props: {
         <Text bold wrap="truncate">
           {props.title}
         </Text>
-        <Text dimColor>{props.filter}</Text>
+        <Box flexShrink={0} marginLeft={1}>
+          <Text dimColor>{props.filter}</Text>
+          {props.gear && (
+            <Text color="cyan" bold>
+              {" "}
+              ⚙
+            </Text>
+          )}
+        </Box>
       </Box>
-      <Box>
+      {/* one line that truncates: pieces in separate boxes would wrap in a narrow sidebar */}
+      <Text wrap="truncate">
         {none && <Text dimColor>no agents running</Text>}
         {waiting > 0 && (
           <Text color="red" bold>
             !{waiting} need{waiting === 1 ? "s" : ""} you
-            {props.oldestWait ? ` ${props.oldestWait}` : ""}
-            {"  "}
+            {props.oldestWait ? ` ${props.oldestWait}` : ""}{" "}
           </Text>
         )}
-        {working > 0 && (
-          <Text color="green">
-            ●{working} working{"  "}
-          </Text>
-        )}
+        {working > 0 && <Text color="green">●{working} working </Text>}
         {idle > 0 && <Text color="yellow">○{idle} idle</Text>}
-      </Box>
+      </Text>
     </Card>
   );
 }
@@ -657,6 +854,9 @@ function rowBadge(row: TaskRow) {
     };
   }
   if (!row.status && row.readyToLand) return { text: "⇡ ready to land", color: "green" as const };
+  // told to wait its turn for a file (or, a parent, for its subtasks' work to land)
+  if (row.status === "idle" && row.writeWait)
+    return { text: "⧗ waiting", color: "yellow" as const };
   return badge(row.status, row.task.lifecycle);
 }
 
@@ -666,7 +866,7 @@ function TaskLine({ row, selected, inView }: { row: TaskRow; selected: boolean; 
   const fg = selected ? "whiteBright" : undefined;
   return (
     <Box flexDirection="column" flexShrink={0}>
-      <Box backgroundColor={selected ? "blue" : undefined}>
+      <Box backgroundColor={selected ? "gray" : undefined}>
         <Text color={inView ? "cyan" : fg}>{inView ? "▶" : " "}</Text>
         <Box flexGrow={1} flexShrink={1} overflow="hidden">
           <Text
@@ -711,8 +911,66 @@ const NEWS_LINES = 3;
 
 const ago = (iso: string) => formatDuration(iso, new Date().toISOString());
 
+const FLOW_COLOR: Record<string, string> = {
+  queued: "gray",
+  running: "blue",
+  paused: "yellow",
+  done: "green",
+  blocked: "red",
+  stopped: "gray",
+};
+
+const STEP_LOOK: Record<Step["status"], { color: string; word: string }> = {
+  sent: { color: "gray", word: "sending" },
+  running: { color: "blue", word: "running" },
+  done: { color: "green", word: "done" },
+  blocked: { color: "red", word: "blocked" },
+  abandoned: { color: "gray", word: "dropped" },
+};
+
+function StepLine({ step }: { step: Step }) {
+  const look = STEP_LOOK[step.status];
+  const tail = step.summary ?? (step.input ? step.input : "");
+  return (
+    <Text wrap="truncate">
+      <Text color={look.color}>
+        ▸ {step.skill} {look.word}
+        {step.mode === "auto" ? " (auto)" : ""}
+      </Text>
+      {tail ? <Text dimColor> · {tail}</Text> : null}
+    </Text>
+  );
+}
+
 /** Facts about the selected task. */
-function Detail({ row, news }: { row: TaskRow; news: HistoryEntry[] }) {
+/** "context 62% · rolls over at 75%", or what the rollover is doing now. */
+function ContextLine({ pct, rollover, at }: NonNullable<TaskRow["context"]>) {
+  const doing =
+    rollover === "due" || rollover === "asked"
+      ? "rolling over: writing its summary"
+      : rollover === "rolling"
+        ? "rolling over: starting a fresh session"
+        : at === false
+          ? "rollover off"
+          : `rolls over at ${at}%`;
+  const near = at !== false && pct >= at - 10;
+  return (
+    <Text color={near ? "yellow" : undefined} dimColor={!near} wrap="truncate">
+      context {Math.round(pct)}% · {doing}
+    </Text>
+  );
+}
+
+/** The selected task's card. A short terminal gets one news line, so the list keeps room. */
+function Detail({
+  row,
+  news,
+  newsLines,
+}: {
+  row: TaskRow;
+  news: HistoryEntry[];
+  newsLines: number;
+}) {
   const b = badge(row.status, row.task.lifecycle);
   const state = row.status
     ? `${b.text}${row.statusSince ? ` for ${ago(row.statusSince)}` : ""}${row.since ? ` · up ${ago(row.since)}` : ""}`
@@ -750,6 +1008,19 @@ function Detail({ row, news }: { row: TaskRow; news: HistoryEntry[] }) {
           ⎇ {row.task.branch}
         </Text>
       )}
+      {row.flow && (
+        <Text wrap="truncate">
+          <Text color={FLOW_COLOR[row.flow.status]}>» {row.flow.line}</Text>
+          {row.flow.reason ? <Text dimColor> · {row.flow.reason}</Text> : null}
+        </Text>
+      )}
+      {row.step && !(row.flow && row.step.runId) && <StepLine step={row.step} />}
+      {row.writeWait && (
+        <Text color="yellow" wrap="truncate">
+          ⧗ {row.writeWait}
+        </Text>
+      )}
+      {row.context && <ContextLine {...row.context} />}
       {row.unreadHandoffs > 0 && (
         <Text color="yellow" wrap="truncate">
           ↩ {row.unreadHandoffs} subtask result{row.unreadHandoffs === 1 ? "" : "s"} waiting
@@ -757,7 +1028,7 @@ function Detail({ row, news }: { row: TaskRow; news: HistoryEntry[] }) {
       )}
       {row.readyToLand && (
         <Text color="green" wrap="truncate">
-          ⇡ ready to land: tam land {row.task.id}
+          ⇡ ready to land: tandem land {row.task.id}
         </Text>
       )}
       {row.unseen > 0 && (
@@ -765,7 +1036,7 @@ function Detail({ row, news }: { row: TaskRow; news: HistoryEntry[] }) {
           • {row.unseen} new since you looked
         </Text>
       )}
-      {news.slice(-NEWS_LINES).map((e) => (
+      {news.slice(-newsLines).map((e) => (
         <Text key={`${e.at}${e.kind}${e.taskId}${e.text}`} wrap="truncate">
           <Text color={KIND_COLOR[e.kind]}>{HISTORY_SYMBOL[e.kind]}</Text>
           {e.depth ? <Text dimColor> #{e.taskId}</Text> : null} {e.text}
@@ -801,6 +1072,8 @@ const KIND_COLOR: Record<HistoryKind, string> = {
   checkpoint: "magenta",
   verify: "blue",
   handoff: "yellow",
+  step: "blue",
+  flow: "cyan",
 };
 
 const day = (iso: string) => {

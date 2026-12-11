@@ -68,7 +68,7 @@ export function driftNudge(d: Drift, now = new Date().toISOString()): string | u
   const since = d.latest
     ? `since the last checkpoint (${formatDuration(d.latest.createdAt, now)} ago)`
     : "and no checkpoint yet";
-  return `[tam] This task has ${what} ${since}. When you reach a stopping point, call save_checkpoint so the next session can pick up from here.`;
+  return `[tandem] This task has ${what} ${since}. When you reach a stopping point, call save_checkpoint so the next session can pick up from here.`;
 }
 
 /** Nudge text for this session's next prompt, at most once per NUDGE_EVERY_MS. */
@@ -111,8 +111,14 @@ export function snapshotOnEnd(db: Db, sessionId: string): Checkpoint | undefined
     taskId: session.taskId,
     sessionId: session.id,
     kind: "auto",
-    completed: [...d.commits].reverse().map((c) => `commit: ${c}`),
+    // carry the last summary forward: the brief reads only the latest checkpoint
+    requests: prev?.requests ?? [],
+    current: prev?.current ?? undefined,
+    completed: [...(prev?.completed ?? []), ...[...d.commits].reverse().map((c) => `commit: ${c}`)],
     decisions: prev?.decisions ?? [],
+    tried: prev?.tried ?? [],
+    files: prev?.files ?? [],
+    verification: prev?.verification ?? [],
     blockers: prev?.blockers ?? [],
     nextSteps: prev?.nextSteps ?? [],
     notes: [

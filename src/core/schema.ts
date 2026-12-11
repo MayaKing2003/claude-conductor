@@ -18,7 +18,7 @@ export const CHECKPOINT_KINDS = ["manual", "auto"] as const;
 const list = (values: readonly string[]) => values.map((v) => `'${v}'`).join(", ");
 
 // Every checkpoint item and handoff summary is a row in record_fts (section says which),
-// kept in step by triggers so `tam why` never sees a stale index.
+// kept in step by triggers so `tandem why` never sees a stale index.
 const CHECKPOINT_SECTIONS: [string, string][] = [
   ["completed", "completed"],
   ["decision", "decisions"],
@@ -221,5 +221,86 @@ export const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (task_id, kind),
     UNIQUE (kind, url)
   );
+  `,
+  // 11: skill steps: each run of a skill on a task (typed by the user or sent by Tandem)
+  `
+  CREATE TABLE steps (
+    id          INTEGER PRIMARY KEY,
+    task_id     INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    session_id  TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+    run_id      INTEGER,
+    skill       TEXT NOT NULL,
+    input       TEXT NOT NULL DEFAULT '',
+    mode        TEXT NOT NULL CHECK (mode IN ('step', 'auto')),
+    status      TEXT NOT NULL CHECK (status IN ('sent', 'running', 'done', 'blocked', 'abandoned')),
+    output      TEXT,
+    summary     TEXT,
+    created_at  TEXT NOT NULL DEFAULT ${now},
+    started_at  TEXT,
+    finished_at TEXT
+  );
+  CREATE INDEX steps_task ON steps(task_id, id);
+  `,
+  // 12: flow runs: skills run in order, each step starting when the last one finished
+  `
+  CREATE TABLE flow_runs (
+    id             INTEGER PRIMARY KEY,
+    task_id        INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    name           TEXT NOT NULL,
+    skills         TEXT NOT NULL,
+    input          TEXT NOT NULL DEFAULT '',
+    position       INTEGER NOT NULL DEFAULT 0,
+    status         TEXT NOT NULL
+                   CHECK (status IN ('queued', 'running', 'paused', 'done', 'blocked', 'stopped')),
+    reason         TEXT,
+    nudged_step_id INTEGER,
+    created_at     TEXT NOT NULL DEFAULT ${now},
+    updated_at     TEXT NOT NULL DEFAULT ${now}
+  );
+  CREATE INDEX flow_runs_task ON flow_runs(task_id, id);
+  `,
+  // 13: write leases: a subtask's claim on a file until its work lands (first come, first
+  // served), and who was told to wait, so they can be woken when the way is clear
+  `
+  CREATE TABLE leases (
+    id           INTEGER PRIMARY KEY,
+    task_id      INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    path         TEXT NOT NULL,
+    requested_at TEXT NOT NULL DEFAULT ${now},
+    granted_at   TEXT,
+    released_at  TEXT
+  );
+  CREATE UNIQUE INDEX leases_active ON leases(task_id, path) WHERE released_at IS NULL;
+  CREATE INDEX leases_path ON leases(path, released_at, id);
+  CREATE TABLE write_waits (
+    task_id INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+    label   TEXT NOT NULL,
+    since   TEXT NOT NULL DEFAULT ${now}
+  );
+  `,
+  // 14: chunk leases: a lease covers one top-level block of a file (`decl:<name>`,
+  // `imports`) or the whole file (`*`), so subtasks can edit different parts at once
+  `
+  ALTER TABLE leases ADD COLUMN chunk TEXT NOT NULL DEFAULT '*';
+  DROP INDEX leases_active;
+  CREATE UNIQUE INDEX leases_active ON leases(task_id, path, chunk) WHERE released_at IS NULL;
+  `,
+  // 15: what a continuing session needs most (the person's requests, the work in progress,
+  // what failed, the files), each session's context use, and its rollover state
+  `
+  ALTER TABLE checkpoints ADD COLUMN requests TEXT NOT NULL DEFAULT '[]' CHECK (json_type(requests) = 'array');
+  ALTER TABLE checkpoints ADD COLUMN current TEXT;
+  ALTER TABLE checkpoints ADD COLUMN tried TEXT NOT NULL DEFAULT '[]' CHECK (json_type(tried) = 'array');
+  ALTER TABLE checkpoints ADD COLUMN files TEXT NOT NULL DEFAULT '[]' CHECK (json_type(files) = 'array');
+  ALTER TABLE sessions ADD COLUMN context_pct REAL;
+  ALTER TABLE sessions ADD COLUMN context_tokens INTEGER;
+  ALTER TABLE sessions ADD COLUMN context_size INTEGER;
+  ALTER TABLE sessions ADD COLUMN rollover TEXT CHECK (rollover IN ('due', 'asked', 'rolling', 'done'));
+  ALTER TABLE sessions ADD COLUMN rollover_at TEXT;
+  `,
+  // 16: what the old session would have been told next (a flow's handoff, a write
+  // wake-up), held back during the summary turn and given to the fresh session instead
+  `
+  ALTER TABLE sessions ADD COLUMN rollover_next TEXT;
   `,
 ];

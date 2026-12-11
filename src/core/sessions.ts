@@ -21,6 +21,7 @@ interface SessionRow {
   started_at: string;
   updated_at: string;
   ended_at: string | null;
+  rollover?: string | null;
 }
 
 const toSession = (r: SessionRow): Session => ({
@@ -59,7 +60,7 @@ export function startSession(db: Db, input: StartSessionInput): Session {
       throw new TamError(
         "NOT_OPEN",
         `task ${task.id} is ${task.lifecycle}`,
-        `reopen it with \`tam task reopen ${task.id}\``,
+        `reopen it with \`tandem task reopen ${task.id}\``,
       );
     }
     try {
@@ -182,12 +183,19 @@ export function setTranscriptPath(db: Db, id: string, path: string): void {
   ).run(path, id, path);
 }
 
-/** Claude session id of the task's latest conversation that still exists on disk. */
+/**
+ * Claude session id of the task's latest conversation that still exists on disk. Never one
+ * from before a finished rollover: that session's summary is where the task continues.
+ */
 export function findResumableConversation(db: Db, taskId: number): string | undefined {
   const rows = db
     .prepare(
-      "SELECT * FROM sessions WHERE task_id = ? AND transcript_path IS NOT NULL ORDER BY started_at DESC, rowid DESC",
+      "SELECT * FROM sessions WHERE task_id = ? AND (transcript_path IS NOT NULL OR rollover = 'done') ORDER BY started_at DESC, rowid DESC",
     )
     .all(taskId) as SessionRow[];
-  return rows.find((r) => r.transcript_path && existsSync(r.transcript_path))?.claude_session_id;
+  for (const r of rows) {
+    if (r.rollover === "done") return undefined;
+    if (r.transcript_path && existsSync(r.transcript_path)) return r.claude_session_id;
+  }
+  return undefined;
 }

@@ -8,8 +8,11 @@ import {
   createTask,
   type Db,
   endSession,
+  type FlowRun,
+  latestRuns,
   openDb,
   recordSessionStatus,
+  runLine,
   saveCheckpoint,
   setTaskLifecycle,
   shQuote,
@@ -37,6 +40,49 @@ describe("loadRows", () => {
     saveCheckpoint(db, { taskId: t.id, nextSteps: ["write docs", "ship"] });
     const row = loadRows(db).find((r) => r.kind === "task");
     expect(row).toMatchObject({ nextStep: "write docs" });
+  });
+
+  it("runs the same number of queries however many tasks have flows, with runLine's lines", () => {
+    const g = createGoal(db, { title: "g" }).id;
+    const addRun = (status: string, position: number, last?: string) => {
+      const t = createTask(db, { goalId: g, title: `t${status}` }).id;
+      const run = db
+        .prepare(
+          "INSERT INTO flow_runs (task_id, name, skills, status, position) VALUES (?, 'default', ?, ?, ?) RETURNING id",
+        )
+        .get(t, JSON.stringify(["plan", "write", "test"]), status, position) as { id: number };
+      if (last) {
+        db.prepare(
+          "INSERT INTO steps (task_id, run_id, skill, mode, status) VALUES (?, ?, 'plan', 'auto', ?)",
+        ).run(t, run.id, last);
+      }
+    };
+    const countQueries = () => {
+      const prepare = db.prepare.bind(db);
+      let n = 0;
+      const spy = vi.spyOn(db, "prepare").mockImplementation((sql: string) => {
+        n++;
+        return prepare(sql);
+      });
+      loadRows(db);
+      spy.mockRestore();
+      return n;
+    };
+    addRun("running", 1, "running");
+    const one = countQueries();
+    addRun("running", 1, "done");
+    addRun("blocked", 0, "blocked");
+    addRun("paused", 2);
+    addRun("done", 2, "done");
+    expect(countQueries()).toBe(one);
+    const runs = latestRuns(db);
+    const lines = loadRows(db).flatMap((r) =>
+      r.kind === "task" && r.flow
+        ? [[r.flow.line, runLine(db, runs.get(r.task.id) as FlowRun)]]
+        : [],
+    );
+    expect(lines).toHaveLength(5);
+    for (const [mine, core] of lines) expect(mine).toBe(core);
   });
 
   it("nests open tasks under goals and parents, with live status", () => {
@@ -122,7 +168,7 @@ describe("<App>", () => {
     const f = lastFrame() ?? "";
     expect(f).toMatch(/╭─+╮/); // header card
     expect(f).toMatch(/tam · repo +active/);
-    expect(f).toContain("!1 needs you  ●1 working");
+    expect(f).toContain("!1 needs you ●1 working");
     expect(f).toMatch(/Ship OAuth +1\/4/); // goal progress
     expect(f).toMatch(/└─ #2 task 2/); // subtask guide
     expect(f).toMatch(/#1 task 1.*● working/);
@@ -223,7 +269,7 @@ describe("<App>", () => {
   it("shows a detail card for the selected task", async () => {
     const r = {
       ...task(1, "idle"),
-      task: { id: 1, title: "task 1", lifecycle: "open", branch: "tam/1-x" } as any,
+      task: { id: 1, title: "task 1", lifecycle: "open", branch: "tandem/1-x" } as any,
       sessionCount: 3,
       since: new Date(Date.now() - 12 * 60_000).toISOString(),
       statusSince: new Date(Date.now() - 3 * 60_000).toISOString(),
@@ -233,7 +279,7 @@ describe("<App>", () => {
     const f = render(<App title="t" load={() => [r]} open={() => {}} />).lastFrame() ?? "";
     expect(f).toContain("○ idle for 3m · up 12m");
     expect(f).toContain("3 sessions · saved 5m ago");
-    expect(f).toContain("⎇ tam/1-x");
+    expect(f).toContain("⎇ tandem/1-x");
     expect(f).toContain("↩ 2 subtask results waiting");
     expect(f).toMatch(/⏎ open +\/ find +\? keys *$/m);
   });
@@ -255,7 +301,7 @@ describe("<App>", () => {
   });
 });
 
-describe("tam sidebar in tmux (end to end)", () => {
+describe("tandem sidebar in tmux (end to end)", () => {
   const FAKE = join(import.meta.dirname, "fixtures", "fake-agent.mjs");
   let repo: ReturnType<typeof tempRepo>;
   let socket: string;
@@ -284,6 +330,7 @@ describe("tam sidebar in tmux (end to end)", () => {
       "TAM_AGENT_CMD",
       `FAKE_OUT=/dev/null ${shQuote(process.execPath)} ${shQuote(FAKE)}`,
     );
+    tmux("set-option", "-g", "remain-on-exit", "on"); // keep a crashed sidebar's output
     expect(runTam(repo.dir, ["ui", "--no-attach"], env).code).toBe(0);
     const name = workspaceName(repo.dir);
     const sidebar = tmux(
@@ -298,7 +345,15 @@ describe("tam sidebar in tmux (end to end)", () => {
     const screen = () => tmux("capture-pane", "-p", "-t", sidebar);
     const until = async (pred: () => boolean, what: string) => {
       for (let i = 0; i < 100 && !pred(); i++) await new Promise((r) => setTimeout(r, 100));
-      if (!pred()) throw new Error(`timed out waiting for ${what}:\n${screen()}`);
+      if (!pred()) {
+        const panes = tmux(
+          "list-panes",
+          "-a",
+          "-F",
+          "#{pane_id} dead=#{pane_dead} status=#{pane_dead_status} cmd=#{pane_current_command} #{pane_width}x#{pane_height}",
+        );
+        throw new Error(`timed out waiting for ${what}:\n${screen()}\n--- panes\n${panes}`);
+      }
     };
 
     await until(() => screen().includes("#1 Login page"), "task row");

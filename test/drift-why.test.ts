@@ -64,7 +64,7 @@ describe("checkpoint drift", () => {
     const base = { dirty: false, head: "x", latest };
     expect(driftNudge({ ...base, commits: ["a", "b"] }, at(60_000))).toBeUndefined();
     expect(driftNudge({ ...base, commits: ["a", "b", "c"] }, at(60_000))).toMatch(
-      /^\[tam\] This task has 3 commits since the last checkpoint \(.+ ago\)\. .*save_checkpoint/,
+      /^\[tandem\] This task has 3 commits since the last checkpoint \(.+ ago\)\. .*save_checkpoint/,
     );
     expect(driftNudge({ ...base, commits: [] }, at(NUDGE_AGE_MS + 1))).toBeUndefined();
     expect(driftNudge({ ...base, commits: [], dirty: true }, at(NUDGE_AGE_MS + 1))).toContain(
@@ -95,6 +95,30 @@ describe("checkpoint drift", () => {
       nextSteps: ["write tests"],
     });
     expect(snapshotOnEnd(db, s.id)).toBeUndefined(); // nothing new since
+  });
+
+  it("an automatic snapshot carries the last summary forward", () => {
+    saveCheckpoint(db, {
+      taskId: s.taskId,
+      sessionId: s.id,
+      requests: ['"keep the API stable"'],
+      current: "rewriting parse()",
+      tried: ["regex parser: too slow"],
+      files: ["src/parse.ts"],
+      verification: [{ command: "npm test", result: "passed" }],
+      nextSteps: ["error cases"],
+      git: gitState(repo.dir),
+    });
+    commit(repo.dir, "parser");
+    expect(snapshotOnEnd(db, s.id)).toMatchObject({
+      kind: "auto",
+      requests: ['"keep the API stable"'],
+      current: "rewriting parse()",
+      tried: ["regex parser: too slow"],
+      files: ["src/parse.ts"],
+      nextSteps: ["error cases"],
+      completed: ["commit: parser"],
+    });
   });
 
   it("snapshots uncommitted changes, but not the same ones twice", () => {
@@ -156,7 +180,10 @@ describe("searchRecord", () => {
     migrate(old, MIGRATIONS.slice(0, 3));
     const g = createGoal(old, { title: "g" }).id;
     const t = createTask(old, { goalId: g, title: "Old" });
-    saveCheckpoint(old, { taskId: t.id, blockers: ["waiting on the vendor API key"] });
+    // the columns of that schema version, not today's saveCheckpoint
+    old
+      .prepare("INSERT INTO checkpoints (task_id, blockers) VALUES (?, ?)")
+      .run(t.id, JSON.stringify(["waiting on the vendor API key"]));
     migrate(old);
     expect(searchRecord(old, ["vendor"])).toMatchObject([{ taskId: t.id, section: "blocker" }]);
     old.close();
@@ -168,7 +195,7 @@ describe("searchRecord", () => {
   });
 });
 
-describe("tam why", () => {
+describe("tandem why", () => {
   let repo: ReturnType<typeof tempRepo>;
   beforeEach(() => {
     repo = tempRepo();

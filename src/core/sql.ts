@@ -11,7 +11,7 @@ export function sqliteCode(err: unknown): string | undefined {
 }
 
 export function notFound(what: string, id: number | string): TamError {
-  return new TamError("NOT_FOUND", `${what} ${id} not found`, `run \`tam list\` to see ids`);
+  return new TamError("NOT_FOUND", `${what} ${id} not found`, `run \`tandem list\` to see ids`);
 }
 
 export const parseJsonArray = <T = string>(text: string): T[] => JSON.parse(text) as T[];

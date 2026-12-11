@@ -53,10 +53,13 @@ function sidebarCommand(): string {
  * right. Idempotent; also repairs the layout after the pane in view has exited.
  * Returns the tmux session name.
  */
-export function ensureWorkspace(root: string, opts: { sidebar?: boolean } = {}): string {
+export function ensureWorkspace(
+  root: string,
+  opts: { sidebar?: boolean; keys?: boolean } = {},
+): string {
   const name = workspaceName(root);
   ensureSession(name, root, MAIN_WINDOW);
-  // A session created by `tam open --background` has a plain "main" window; adopt its pane as home.
+  // A session created by `tandem open --background` has a plain "main" window; adopt its pane as home.
   let panes = mainPanes(name);
   if (panes.length === 0) {
     tmux("new-window", "-d", "-t", `=${name}:`, "-n", MAIN_WINDOW, "-c", root);
@@ -67,7 +70,9 @@ export function ensureWorkspace(root: string, opts: { sidebar?: boolean } = {}):
 
   const wantSidebar = opts.sidebar ?? true;
   let sidebar = panes.find((p) => p.role === "sidebar");
+  let laidOut = false; // panes made now: set the sidebar's width (later, the person's drag wins)
   if (!sidebar && wantSidebar) {
+    laidOut = true;
     const anchor = panes[0] as PaneInfo;
     const id = tmux(
       "split-window",
@@ -105,14 +110,18 @@ export function ensureWorkspace(root: string, opts: { sidebar?: boolean } = {}):
       root,
     ).trim();
     setPaneRole(id, "home");
+    laidOut = true;
   }
-  if (sidebar) tmux("resize-pane", "-t", sidebar.id, "-x", String(SIDEBAR_WIDTH));
-  installKeyBindings(name);
+  if (sidebar && laidOut) tmux("resize-pane", "-t", sidebar.id, "-x", String(SIDEBAR_WIDTH));
+  // the sidebar's frequent layout repair skips this (a dozen tmux calls) unless it rebuilt panes
+  if (opts.keys !== false || laidOut) installKeyBindings(name);
   return name;
 }
 
 /** The key that jumps from any pane in a workspace back to the sidebar. */
 export const BACK_KEY = "C-q";
+/** What it runs. Quote the {left} target: bare braces start a tmux command block. */
+export const BACK_COMMAND = `select-window -t :${MAIN_WINDOW} ; select-pane -t ':${MAIN_WINDOW}.{left}'`;
 
 /**
  * Ctrl+Q returns to the sidebar from an agent pane, so you can always get out of an agent
@@ -123,15 +132,18 @@ export const BACK_KEY = "C-q";
 export function installKeyBindings(name: string): void {
   try {
     tmux("set-option", "-t", `=${name}:`, "@tam_workspace", "1");
+    // clicks: the sidebar's ⚙, and moving between panes. This session only; TAM_MOUSE=0 skips.
+    if (process.env.TAM_MOUSE !== "0") tmux("set-option", "-t", `=${name}:`, "mouse", "on");
     if (process.env.TAM_KEYS === "0") return;
-    // already ours, or a binding of your own: either way, leave it
+    // a binding of your own: leave it (ours is rebound, which also repairs an older one)
     let root = "";
     try {
       root = tmux("list-keys", "-T", "root");
     } catch {
       // no root table yet
     }
-    if (/\sC-q\s/.test(root)) return;
+    const mine = root.split("\n").find((l) => /\sC-q\s/.test(l));
+    if (mine && !mine.includes("@tam_workspace")) return;
     tmux(
       "bind-key",
       "-n",
@@ -139,7 +151,7 @@ export function installKeyBindings(name: string): void {
       "if-shell",
       "-F",
       "#{@tam_workspace}",
-      `select-window -t :${MAIN_WINDOW} ; select-pane -t :${MAIN_WINDOW}.{left}`,
+      BACK_COMMAND,
       `send-keys ${BACK_KEY}`,
     );
   } catch {
@@ -155,7 +167,15 @@ export function focusPaneInView(name: string): boolean {
   return true;
 }
 
-/** Detach the terminal from the workspace (it keeps running; `tam` reattaches). */
+/** Move keyboard focus to the sidebar, so opening the workspace always lands on the task list. */
+export function focusSidebar(name: string): void {
+  const sidebar = mainPanes(name).find((p) => p.role === "sidebar");
+  if (!sidebar) return;
+  tmux("select-window", "-t", `=${name}:${MAIN_WINDOW}`);
+  tmux("select-pane", "-t", sidebar.id);
+}
+
+/** Detach the terminal from the workspace (it keeps running; `tandem` reattaches). */
 export function detachWorkspace(name: string): void {
   tmux("detach-client", "-s", `=${name}`);
 }
@@ -191,8 +211,7 @@ export function showPane(
     tmux("swap-pane", "-d", "-s", paneId, "-t", inView.id);
     tmux("rename-window", "-t", inView.id, hiddenName(inView));
   }
-  const sidebar = mainPanes(name).find((p) => p.role === "sidebar");
-  if (sidebar) tmux("resize-pane", "-t", sidebar.id, "-x", String(SIDEBAR_WIDTH));
+  // no resize: swapping keeps pane sizes, so a sidebar the person dragged wider stays so
   tmux("select-window", "-t", `=${name}:${MAIN_WINDOW}`);
   tmux("select-pane", "-t", paneId);
 }

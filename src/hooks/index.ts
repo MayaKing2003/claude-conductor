@@ -1,4 +1,4 @@
-// Claude Code hook handlers. Each managed session's hooks run `tam hook <Event>` with the
+// Claude Code hook handlers. Each managed session's hooks run `tandem hook <Event>` with the
 // event JSON on stdin and TAM_SESSION_ID / TAM_DB in the environment.
 //
 // Rules: never block or break the agent. Unmanaged sessions (no TAM_SESSION_ID) are
@@ -8,20 +8,28 @@
 // "waiting" comes from PermissionRequest, which fires as the permission dialog opens
 // (~100ms). The Notification event also reports it, but only after several seconds.
 // TAM_HOOK_TRACE=<file> appends "<epoch ms> <event>" per hook, for latency measurements.
-import { appendFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { appendFileSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import {
+  checkWrite,
+  chunkOf,
   type Db,
   endSession,
   findSession,
   findTask,
+  flowOnPrompt,
+  flowOnStop,
   formatHandoff,
   getTask,
   getTaskContext,
   HOOK_EVENTS,
+  noteStepPrompt,
+  readSettings,
   recordSessionStatus,
+  rolloverOnStop,
   type Session,
   type SessionStatus,
+  SUMMARY_GUIDE,
   sendPing,
   setClaudeSessionId,
   setTranscriptPath,
@@ -29,6 +37,8 @@ import {
   takeDriftNudge,
   takeUndeliveredHandoffs,
   toTamError,
+  wakeOnStop,
+  writeTarget,
 } from "../core";
 
 export type HookEvent = (typeof HOOK_EVENTS)[number];
@@ -45,7 +55,18 @@ export interface HookInput {
 }
 
 export interface HookOutput {
-  hookSpecificOutput: { hookEventName: HookEvent; additionalContext: string };
+  hookSpecificOutput?: {
+    hookEventName: HookEvent;
+    additionalContext?: string;
+    /** PreToolUse: "deny" blocks the tool call; the reason is shown to the agent. */
+    permissionDecision?: "deny";
+    permissionDecisionReason?: string;
+  };
+  /** Stop: "block" keeps the agent working, with `reason` as its next instruction. */
+  decision?: "block";
+  reason?: string;
+  /** PreCompact: plain text Claude Code uses as instructions for the compaction summary. */
+  text?: string;
 }
 
 /**
@@ -71,12 +92,13 @@ export const briefProvider: ContextProvider = (db, session, event) => {
   if (event !== "SessionStart") return undefined;
   const { brief } = getTaskContext(db, session.taskId);
   return [
-    "[tam] Saved context for the task this session is working on:",
+    "[tandem] Saved context for the task this session is working on:",
     "",
     brief,
     "",
-    "Continue from the next steps above unless the user says otherwise. Save a checkpoint",
-    "(save_checkpoint) after meaningful progress and before stopping.",
+    readSettings().history
+      ? "Continue from the next steps above unless the user says otherwise. Save a checkpoint (save_checkpoint) after meaningful progress and before stopping."
+      : "Continue from the next steps above unless the user says otherwise. Tandem asks for a checkpoint when it needs one.",
   ].join("\n");
 };
 registerContextProvider(briefProvider);
@@ -92,7 +114,7 @@ export const handoffProvider: ContextProvider = (db, session, event) => {
   const lines = handoffs.map((h) => formatHandoff(h, findTask(db, h.childTaskId)?.title));
   const branches = [...new Set(handoffs.map((h) => h.gitBranch).filter(Boolean))];
   return [
-    `[tam] ${handoffs.length === 1 ? "A delegated child task has" : `${handoffs.length} delegated child tasks have`} reported back:`,
+    `[tandem] ${handoffs.length === 1 ? "A delegated child task has" : `${handoffs.length} delegated child tasks have`} reported back:`,
     ...lines,
     branches.length
       ? `Their work is on ${branches.map((b) => `\`${b}\``).join(", ")}, not merged. Review it, and merge only if the user agrees.`
@@ -110,7 +132,7 @@ registerContextProvider(handoffProvider);
  * Best effort: git trouble never blocks the prompt.
  */
 export const driftProvider: ContextProvider = (db, session, event) => {
-  if (event !== "UserPromptSubmit") return undefined;
+  if (event !== "UserPromptSubmit" || !readSettings().history) return undefined;
   try {
     return takeDriftNudge(db, session);
   } catch {
@@ -146,6 +168,8 @@ function statusFor(event: HookEvent, input: HookInput): SessionStatus | undefine
       return notificationStatus(input);
     case "SessionEnd":
       return "stopped";
+    case "PreCompact":
+      return undefined;
   }
 }
 
@@ -182,6 +206,59 @@ export function handleHook(
   }
   const status = statusFor(event, input);
   if (status) recordSessionStatus(db, session.id, status);
+  if (event === "UserPromptSubmit" && typeof input.prompt === "string") {
+    try {
+      const step = noteStepPrompt(db, session.taskId, session.id, input.prompt); // /tandem:<skill>
+      flowOnPrompt(db, session.taskId, step, input.prompt); // anything else the user types pauses a flow
+    } catch (err) {
+      logHookError(process.env.TAM_DB, event, err);
+    }
+  }
+  if (event === "PreToolUse") {
+    // writes: subtasks take turns per chunk of a file; a parent waits for its subtasks' work to land
+    const path = writeTarget(
+      typeof input.tool_name === "string" ? input.tool_name : undefined,
+      input.tool_input,
+      session.cwd,
+    );
+    if (path) {
+      const tool = input.tool_name as string;
+      let text: string | undefined;
+      try {
+        text = readFileSync(resolve(session.cwd, path), "utf8");
+      } catch {
+        text = undefined; // a new file
+      }
+      // null: the edit's text isn't in the file, so it fails by itself and needs no lease
+      const chunk = chunkOf(tool, input.tool_input, text);
+      const d = chunk === null ? undefined : checkWrite(db, session.taskId, path, chunk);
+      if (d && !d.allow) {
+        return {
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            permissionDecision: "deny",
+            permissionDecisionReason: d.reason,
+          },
+        };
+      }
+    }
+  }
+  if (event === "PreCompact") return { text: SUMMARY_GUIDE };
+  if (event === "Stop") {
+    try {
+      // a rollover goes first: the summary is written before a flow's next step starts,
+      // and that step starts in the fresh session
+      const roll = rolloverOnStop(db, session);
+      if (roll === "rolling") return undefined;
+      const next = roll ?? flowOnStop(db, session) ?? wakeOnStop(db, session.taskId);
+      if (next) {
+        recordSessionStatus(db, session.id, "working");
+        return { decision: "block", reason: next };
+      }
+    } catch (err) {
+      logHookError(process.env.TAM_DB, event, err);
+    }
+  }
   if (status === "waiting" && session.status !== "waiting") {
     try {
       const task = getTask(db, session.taskId);

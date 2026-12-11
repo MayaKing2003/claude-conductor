@@ -2,17 +2,24 @@
 import {
   type Badge,
   type Db,
+  latestRuns,
+  latestSteps,
   listGoals,
   listSessions,
   listTasks,
+  type RunStatus,
   type SessionStatus,
   statusBadge,
   type Task,
   type TaskLifecycle,
   unmetDependencies,
   unseenCounts,
+  writeWaits,
 } from "../core";
+import { readSettings } from "../core/config";
+import { type FlowRun, formatRunLine } from "../core/flows";
 import { parseJsonArray } from "../core/sql";
+import type { Step, StepStatus } from "../core/steps";
 import type { Verdict } from "../core/verify";
 
 export interface GoalRow {
@@ -52,6 +59,14 @@ export interface TaskRow {
   waitsFor: number[];
   /** A subtask whose latest handoff is a completed result, with no agent running: land it. */
   readyToLand: boolean;
+  /** The task's latest skill step (running, or how the last one ended). */
+  step?: Step | null;
+  /** The task's latest flow run: `plan ✓ write ● test · deploy`, its status and why. */
+  flow?: { name: string; line: string; status: RunStatus; reason: string | null } | null;
+  /** Why its agent can't write right now ("waiting for src/x.ts (#7)"), if it was told. */
+  writeWait?: string | null;
+  /** The live session's context use (percent before Claude would compact) and rollover state. */
+  context?: { pct: number; rollover: string | null; at: number | false } | null;
 }
 export type Row = GoalRow | TaskRow;
 
@@ -63,6 +78,30 @@ export interface RowFilter {
 interface TaskStats {
   sessions: number;
   lastEnded: string | null;
+}
+
+/** The status of each flow run's latest step, keyed by run id, in one query. */
+function lastRunSteps(db: Db): Map<number, StepStatus> {
+  const rows = db
+    .prepare(
+      `SELECT run_id, status FROM steps
+       WHERE id IN (SELECT max(id) FROM steps WHERE run_id IS NOT NULL GROUP BY run_id)`,
+    )
+    .all() as { run_id: number; status: StepStatus }[];
+  return new Map(rows.map((r) => [r.run_id, r.status]));
+}
+
+/** `runLine` from core/flows, from an already-loaded last step instead of a query per run. */
+export const flowLine = formatRunLine;
+
+function flowOf(run: FlowRun | undefined, last: Map<number, StepStatus>): TaskRow["flow"] {
+  if (!run || run.status === "stopped") return null;
+  return {
+    name: run.name,
+    line: flowLine(run, last.get(run.id)),
+    status: run.status,
+    reason: run.reason,
+  };
 }
 
 /**
@@ -121,6 +160,20 @@ export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
   }
 
   const unseen = unseenCounts(db);
+  const steps = latestSteps(db);
+  const runs = latestRuns(db);
+  const runSteps = lastRunSteps(db);
+  const writeBlocks = writeWaits(db);
+  const rolloverAt = readSettings().rollover;
+  const context = new Map(
+    (
+      db
+        .prepare(
+          "SELECT id, context_pct, rollover FROM sessions WHERE status <> 'stopped' AND context_pct IS NOT NULL",
+        )
+        .all() as { id: string; context_pct: number; rollover: string | null }[]
+    ).map((r) => [r.id, { pct: r.context_pct, rollover: r.rollover, at: rolloverAt }]),
+  );
   const waits = unmetDependencies(db);
   const landable = new Set(
     (
@@ -157,6 +210,12 @@ export function loadRows(db: Db, filter: RowFilter = {}): Row[] {
       unseen: unseen.get(t.id) ?? 0,
       waitsFor: waits.get(t.id) ?? [],
       readyToLand: landable.has(t.id) && !s && t.lifecycle === "open" && t.branch !== null,
+      step: steps.get(t.id) ?? null,
+      flow: flowOf(runs.get(t.id), runSteps),
+      writeWait: writeBlocks.get(t.id)?.startsWith("ready:")
+        ? null
+        : (writeBlocks.get(t.id) ?? null),
+      context: s ? (context.get(s.id) ?? null) : null,
     });
     const kids = children.get(t.id) ?? [];
     const childLead = depth === 0 ? "" : `${lead}${last ? "   " : "│  "}`;

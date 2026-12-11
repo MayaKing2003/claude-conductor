@@ -74,8 +74,8 @@ describe("phone pings", () => {
     expect(JSON.parse(first?.body ?? "")).toMatchObject({
       kind: "needs-you",
       taskId: t.id,
-      text: "tam #1: Login: The agent wants permission to use Bash.",
-      open: "tam open 1",
+      text: "tandem #1: Login: The agent wants permission to use Bash.",
+      open: "tandem open 1",
     });
   });
 
@@ -87,15 +87,15 @@ describe("phone pings", () => {
       message: "The agent is waiting for you.",
     });
     expect(r.headers).toMatchObject({
-      Title: "tam #3: Caf? menu",
+      Title: "tandem #3: Caf? menu",
       Priority: "high",
       Tags: "warning",
     });
-    expect(r.body).toBe("The agent is waiting for you.\nOpen it: tam open 3");
+    expect(r.body).toBe("The agent is waiting for you.\nOpen it: tandem open 3");
   });
 });
 
-describe("tam notify", () => {
+describe("tandem notify", () => {
   let repo: ReturnType<typeof tempRepo>;
   beforeEach(() => {
     repo = tempRepo();

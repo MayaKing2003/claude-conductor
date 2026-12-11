@@ -1,7 +1,9 @@
-// `tam new / list / show / recap / done`, `tam goal ...`, and `tam task ...`.
-import { type Command, InvalidArgumentError } from "commander";
+// `tandem new / list / show / recap / done`, `tandem goal ...`, and `tandem task ...`.
+import { type Command, InvalidArgumentError, Option } from "commander";
 import {
+  activeLeases,
   addDependency,
+  autoLand,
   buildRecap,
   type ChainStart,
   createGoal,
@@ -11,27 +13,35 @@ import {
   dependenciesOf,
   type Goal,
   getActiveSession,
+  getLatestCheckpoint,
   getTask,
   importIssues,
   type LandingPreview,
   landTask,
   listGoals,
+  listHandoffs,
+  listHandoffsFrom,
   listTasks,
+  mainRepoRoot,
   openPr,
   planPr,
   postRecap,
   previewLanding,
+  releaseLeases,
   removeDependencies,
+  removeWorktree,
   resolveDbPath,
   type Session,
   setTaskAgent,
   setTaskLifecycle,
+  shortTime,
   startReadyTasksFrom,
   statusBadge,
   stopTask,
   TamError,
   type Task,
   type TaskLifecycle,
+  writeWaits,
 } from "../core";
 import { action, EVERYDAY, MORE, parseId, TASKS } from "./output";
 import { blue, bold, colorFor, dim } from "./style";
@@ -52,8 +62,8 @@ export function startedText(started: ChainStart[]): string {
   return started
     .map((s) =>
       s.error
-        ? `Couldn't start waiting task #${s.taskId}: ${s.error} (tam open ${s.taskId})`
-        : `Started waiting task #${s.taskId} (tam open ${s.taskId} to watch)`,
+        ? `Couldn't start waiting task #${s.taskId}: ${s.error} (tandem open ${s.taskId})`
+        : `Started waiting task #${s.taskId} (tandem open ${s.taskId} to watch)`,
     )
     .join("\n");
 }
@@ -67,28 +77,42 @@ const idArg = (v: string) => {
 };
 
 /** `--goal` if given; otherwise the only goal, if there is exactly one. */
-function resolveGoalId(db: Db, goal: number | undefined): number {
+export function resolveGoalId(db: Db, goal: number | undefined): number {
   if (goal !== undefined) return goal;
   const goals = listGoals(db);
   if (goals.length === 1) return (goals[0] as Goal).id;
   throw new TamError(
     "INVALID_INPUT",
     goals.length === 0 ? "no goals yet" : `${goals.length} goals exist; say which one`,
-    goals.length === 0 ? 'create one with `tam goal new "<title>"`' : "pass --goal <id>",
+    goals.length === 0 ? 'create one with `tandem goal new "<title>"`' : "pass --goal <id>",
   );
 }
 
 export interface TaskView extends Task {
   session: Pick<Session, "id" | "status" | "tmuxPane"> | null;
+  /** A subtask whose agent finished and handed back a completed result: `tandem land` it. */
+  readyToLand: boolean;
 }
 
 function withSession(db: Db, task: Task): TaskView {
   const s = getActiveSession(db, task.id);
-  return { ...task, session: s ? { id: s.id, status: s.status, tmuxPane: s.tmuxPane } : null };
+  const readyToLand =
+    !s &&
+    task.lifecycle === "open" &&
+    task.parentTaskId !== null &&
+    task.branch !== null &&
+    listHandoffsFrom(db, task.id).at(-1)?.outcome === "completed";
+  return {
+    ...task,
+    session: s ? { id: s.id, status: s.status, tmuxPane: s.tmuxPane } : null,
+    readyToLand,
+  };
 }
 
 const taskLine = (t: TaskView, lead = "") => {
-  const b = statusBadge(t.session?.status ?? null, t.lifecycle);
+  const b = t.readyToLand
+    ? { text: "⇡ ready to land", color: "green" as const }
+    : statusBadge(t.session?.status ?? null, t.lifecycle);
   const title = t.lifecycle === "open" ? t.title : dim(t.title);
   return `${dim(lead)}${dim(`#${t.id}`)}  ${title}  ${colorFor[b.color](b.text)}`;
 };
@@ -97,7 +121,7 @@ type Progress = Record<number, { done: number; total: number }>;
 
 /** Tasks grouped by goal, subtasks under their parent with tree guides. */
 function formatTree(goals: Goal[], tasks: TaskView[], progress: Progress): string {
-  if (goals.length === 0) return 'No goals yet. Create one with `tam goal new "<title>"`.';
+  if (goals.length === 0) return 'No goals yet. Create one with `tandem goal new "<title>"`.';
   const lines: string[] = [];
   const childrenOf = (id: number | null) => tasks.filter((t) => t.parentTaskId === id);
   const walk = (t: TaskView, lead: string, guide: string) => {
@@ -146,7 +170,7 @@ export function registerTaskCommands(program: Command): void {
   const goal = program
     .command("goal")
     .helpGroup(TASKS)
-    .description("Goals group tasks: tam goal new <title>, tam goal list");
+    .description("Goals group tasks: tandem goal new <title>, tandem goal list");
   goal
     .command("new <title>")
     .alias("add")
@@ -218,7 +242,7 @@ export function registerTaskCommands(program: Command): void {
             [
               t.after.length && !t.started.some((s) => s.taskId === t.id)
                 ? `Created task #${t.id}: ${t.title}  (starts by itself after ${t.after.map((id) => `#${id}`).join(", ")})`
-                : `Created task #${t.id}: ${t.title}${t.after.length ? "" : `  (start it: tam open ${t.id})`}`,
+                : `Created task #${t.id}: ${t.title}${t.after.length ? "" : `  (start it: tandem open ${t.id})`}`,
               startedText(t.started),
             ]
               .filter(Boolean)
@@ -226,7 +250,9 @@ export function registerTaskCommands(program: Command): void {
         ).call(this);
       });
   newTask(program.command("new <title>").helpGroup(EVERYDAY).description("Create a task"));
-  newTask(task.command("add <title>").alias("new").description("Create a task (same as tam new)"));
+  newTask(
+    task.command("add <title>").alias("new").description("Create a task (same as tandem new)"),
+  );
   task
     .command("list")
     .description("List tasks grouped by goal")
@@ -238,21 +264,66 @@ export function registerTaskCommands(program: Command): void {
   const showTask = (cmd: Command) =>
     cmd.action(
       action(
-        ({ db }, id: string) => withSession(db, getTask(db, parseId(id))),
-        (t) =>
-          [
+        ({ db }, id: string) => {
+          const t = withSession(db, getTask(db, parseId(id)));
+          const checkpoint = getLatestCheckpoint(db, t.id) ?? null;
+          const results = listHandoffs(db, t.id, { unreadOnly: true });
+          const wait = writeWaits(db).get(t.id);
+          return {
+            ...t,
+            checkpoint,
+            waitingResults: results,
+            files: activeLeases(db, { taskId: t.id }).map((l) => ({
+              path: l.path,
+              granted: l.grantedAt !== null,
+            })),
+            writeWait: wait?.startsWith("ready:") ? null : (wait ?? null),
+          };
+        },
+        (t) => {
+          const cp = t.checkpoint;
+          const list = (label: string, items: string[]) =>
+            items.length ? `    ${dim(label)} ${items.join("; ")}` : "";
+          return [
             taskLine(t),
             `  ${dim("goal")} ${t.goalId}${t.parentTaskId ? `  ${dim("parent")} #${t.parentTaskId}` : ""}`,
             t.instructions ? `  ${dim("instructions")} ${t.instructions}` : "",
-            t.branch ? `  ${dim("branch")} ${t.branch}  ${dim("worktree")} ${t.worktreePath}` : "",
+            t.branch
+              ? `  ${dim("branch")} ${t.branch}  ${dim("worktree")} ${t.worktreePath ?? "removed"}`
+              : "",
             t.agent !== "claude" ? `  ${dim("agent")} ${t.agent}` : "",
+            t.files.length
+              ? `  ${dim("files")} ${t.files.map((f) => (f.granted ? f.path : `${f.path} ${dim("(in line)")}`)).join(", ")}`
+              : "",
+            t.writeWait ? `  ${colorFor.yellow(`⧗ ${t.writeWait}`)}` : "",
+            cp
+              ? `  ${dim(cp.kind === "manual" ? "checkpoint" : "auto snapshot")} ${dim(shortTime(cp.createdAt))}`
+              : `  ${dim("no checkpoint yet")}`,
+            cp ? list("asked", cp.requests) : "",
+            cp?.current ? `    ${dim("now")} ${cp.current}` : "",
+            cp ? list("done", cp.completed) : "",
+            cp ? list("decided", cp.decisions) : "",
+            cp ? list("tried", cp.tried) : "",
+            cp ? list("touched", cp.files) : "",
+            cp
+              ? list(
+                  "checked",
+                  cp.verification.map((v) => `${v.command} ${v.result}`),
+                )
+              : "",
+            cp ? list("blocked", cp.blockers) : "",
+            cp ? list("next", cp.nextSteps) : "",
+            ...t.waitingResults.map(
+              (h) => `  ${dim("↩ result from")} #${h.childTaskId} (${h.outcome}): ${h.summary}`,
+            ),
           ]
             .filter(Boolean)
-            .join("\n"),
+            .join("\n");
+        },
       ),
     );
   showTask(program.command("show <task>").helpGroup(EVERYDAY).description("Show one task"));
-  showTask(task.command("show <id>").description("Show one task (same as tam show)"));
+  showTask(task.command("show <id>").description("Show one task (same as tandem show)"));
 
   program
     .command("recap <task>")
@@ -280,7 +351,7 @@ export function registerTaskCommands(program: Command): void {
   program
     .command("import <source>")
     .helpGroup(TASKS)
-    .description("Turn open GitHub issues into tasks: tam import gh (each issue once)")
+    .description("Turn open GitHub issues into tasks: tandem import gh (each issue once)")
     .option("-g, --goal <id>", "goal for the new tasks (default: the only goal)", idArg)
     .option("-l, --label <label>", "only issues with this label")
     .option("-s, --search <query>", "only issues matching this GitHub search")
@@ -293,7 +364,7 @@ export function registerTaskCommands(program: Command): void {
       return action(
         ({ db }) => {
           if (source !== "gh" && source !== "github") {
-            throw new TamError("INVALID_INPUT", `unknown source: ${source}`, "tam import gh");
+            throw new TamError("INVALID_INPUT", `unknown source: ${source}`, "tandem import gh");
           }
           const goalId =
             opts.goal ??
@@ -378,7 +449,7 @@ export function registerTaskCommands(program: Command): void {
   program
     .command("stop <task>")
     .helpGroup(TASKS)
-    .description("Stop a task's running agent; the task stays open and ⏎ / tam open restarts it")
+    .description("Stop a task's running agent; the task stays open and ⏎ / tandem open restarts it")
     .action(function (this: Command, id: string) {
       return action(
         ({ db }) => ({ id: parseId(id), session: stopTask(db, parseId(id)) ?? null }),
@@ -386,10 +457,22 @@ export function registerTaskCommands(program: Command): void {
       ).call(this);
     });
   program
+    .command("clean <task>")
+    .helpGroup(TASKS)
+    .description(
+      "Remove a finished subtask's worktree (its branch and commits are kept); refuses if it has unsaved changes",
+    )
+    .action(function (this: Command, id: string) {
+      return action(
+        ({ db }) => removeWorktree(db, parseId(id), mainRepoRoot(process.cwd())),
+        (r) => `Removed ${r.path}${r.branch ? ` (branch ${r.branch} kept)` : ""}`,
+      ).call(this);
+    });
+  program
     .command("chain <task>")
     .helpGroup(TASKS)
     .description(
-      "Make a task wait for others and start by itself when they finish: tam chain 7 --after 5",
+      "Make a task wait for others and start by itself when they finish: tandem chain 7 --after 5",
     )
     .option("-a, --after <ids>", "tasks to wait for (comma-separated)", idList)
     .option("--clear", "stop waiting")
@@ -420,24 +503,59 @@ export function registerTaskCommands(program: Command): void {
       "Preview merging a subtask's branch into its parent (commits, files, conflicts); --merge to merge it and mark it done",
     )
     .option("-m, --merge", "merge it (no fast-forward) and close the subtask")
-    .action(function (this: Command, id: string, opts: { merge?: boolean }) {
+    .addOption(
+      new Option(
+        "--auto",
+        "land as soon as its agent ends its turn, if clean (run by Tandem)",
+      ).hideHelp(),
+    )
+    .action(function (this: Command, id: string, opts: { merge?: boolean; auto?: boolean }) {
       return action(
         ({ db }) => {
           const taskId = parseId(id);
+          const where = { cwd: process.cwd(), dbPath: resolveDbPath() };
+          if (opts.auto) {
+            const r = autoLand(db, taskId, where);
+            if (!r.result)
+              return {
+                notLanded: r.sentBack ? [...r.blockers, "sent back to resolve"] : r.blockers,
+              };
+            return r.result;
+          }
           if (!opts.merge) return { preview: previewLanding(db, taskId, process.cwd()) };
-          return landTask(db, taskId, { cwd: process.cwd(), dbPath: resolveDbPath() });
+          return landTask(db, taskId, where);
         },
         (r) =>
           "commit" in r
             ? [
                 `Landed #${r.preview.child.id} into ${r.preview.into.branch} (${r.commit.slice(0, 7)}); #${r.preview.child.id} is done`,
                 startedText(r.started),
+                ...r.warnings.map((w) => colorFor.yellow(w)),
+                r.woke.length
+                  ? `Told ${r.woke.map((w) => `#${w.taskId}`).join(", ")} they can write again`
+                  : "",
               ]
                 .filter(Boolean)
                 .join("\n")
-            : formatLanding(r.preview),
+            : "notLanded" in r && r.notLanded
+              ? `Not landed: ${r.notLanded.join("; ")}`
+              : formatLanding(r.preview as LandingPreview),
       ).call(this);
     });
+
+  program
+    .command("unlock <task>")
+    .helpGroup(MORE)
+    .description("Release a subtask's claims on files (if it's stuck), so others waiting can write")
+    .action(
+      action(
+        ({ db }, id: string) => releaseLeases(db, parseId(id)),
+        (r) =>
+          r.freed.length
+            ? `Released ${r.freed.join(", ")}${r.woke.length ? `; told ${r.woke.map((w) => `#${w.taskId}`).join(", ")} to go on` : ""}`
+            : "It held no files.",
+      ),
+    );
   lifecycle("archive", "archived", "archive");
   lifecycle("reopen", "open", "reopen");
 
@@ -474,7 +592,7 @@ export function formatLanding(p: LandingPreview): string {
   if (p.handoff) lines.push(`  ${dim("result")} ${p.handoff.outcome}: ${p.handoff.summary}`);
   if (p.verdict) {
     lines.push(
-      `  ${dim("checks")} ${p.verdict === "verified" ? colorFor.green("✓ verified") : colorFor.red("✗ contradicted (tam verify)")}`,
+      `  ${dim("checks")} ${p.verdict === "verified" ? colorFor.green("✓ verified") : colorFor.red("✗ contradicted (tandem verify)")}`,
     );
   }
   if (p.commits.length) {
@@ -487,7 +605,7 @@ export function formatLanding(p: LandingPreview): string {
   lines.push(
     p.blockers.length
       ? colorFor.yellow(`Not ready: ${p.blockers.join("; ")}`)
-      : colorFor.green(`Ready to land: tam land ${p.child.id} --merge`),
+      : colorFor.green(`Ready to land: tandem land ${p.child.id} --merge`),
   );
   return lines.join("\n");
 }

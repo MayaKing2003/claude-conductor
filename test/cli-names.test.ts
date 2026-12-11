@@ -16,7 +16,7 @@ describe("everyday command names", () => {
     expect(runTam(repo.dir, ["goal", "new", "Ship it"]).stdout).toContain("Created goal 1");
     expect(runTam(repo.dir, ["goal", "add", "Docs"]).code).toBe(0); // old name
     const created = runTam(repo.dir, ["new", "Login page", "-g", "1", "-i", "build it"]);
-    expect(created.stdout).toContain("Created task #1: Login page  (start it: tam open 1)");
+    expect(created.stdout).toContain("Created task #1: Login page  (start it: tandem open 1)");
     expect(runTam(repo.dir, ["task", "add", "Old way", "-g", "2"]).code).toBe(0);
     expect(runTam(repo.dir, ["new", "Sub", "-p", "1"]).code).toBe(0); // goal from parent
 
@@ -30,7 +30,7 @@ describe("everyday command names", () => {
     expect(runTam(repo.dir, ["list"]).stdout).toMatch(/#1 {2}Login page {2}· no agent/);
   });
 
-  it("tam sessions is session list", () => {
+  it("tandem sessions is session list", () => {
     runTam(repo.dir, ["goal", "new", "g"]);
     expect(tamJson(repo.dir, ["sessions", "--all"]).data).toEqual([]);
     expect(tamJson(repo.dir, ["session", "list", "--all"]).data).toEqual([]);
@@ -53,7 +53,7 @@ describe("everyday command names", () => {
   });
 });
 
-describe("tam open", () => {
+describe("tandem open", () => {
   const FAKE = join(import.meta.dirname, "fixtures", "fake-agent.mjs");
   let socket: string;
   let out: string;

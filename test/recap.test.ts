@@ -46,7 +46,7 @@ describe("buildRecap", () => {
       childTaskId: done.id,
       outcome: "completed",
       summary: "8 tests, all pass",
-      git: { branch: "tam/2-tests", commit: "1234567890" },
+      git: { branch: "tandem/2-tests", commit: "1234567890" },
     });
 
     const md = buildRecap(db, t.id);
@@ -63,10 +63,25 @@ describe("buildRecap", () => {
     expect(md).toContain("### Verification\n- `node --test`: passed (8 tests)\n");
     expect(md).not.toContain("node -e");
     expect(md).toContain(
-      "### Subtasks\n- #2 Tests — **completed** (`tam/2-tests` @ 1234567): 8 tests, all pass\n- #3 Docs — no agent, hasn't reported back yet",
+      "### Subtasks\n- #2 Tests — **completed** (`tandem/2-tests` @ 1234567): 8 tests, all pass\n- #3 Docs — no agent, hasn't reported back yet",
     );
     expect(md).toContain("### Blockers\n- need a decision on BigInt");
     expect(md.endsWith("### Next steps\n1. write README\n2. open PR")).toBe(true);
+  });
+
+  it("includes the summary's requests, work in progress and failed approaches", () => {
+    const g = createGoal(db, { title: "g" }).id;
+    const t = createTask(db, { goalId: g, title: "parser" });
+    saveCheckpoint(db, {
+      taskId: t.id,
+      requests: ['"tabs" (replaces earlier: "2 spaces")'],
+      current: "rewriting parse()",
+      tried: ["regex parser: too slow"],
+    });
+    const md = buildRecap(db, t.id);
+    expect(md).toContain('### Requests\n- "tabs" (replaces earlier: "2 spaces")');
+    expect(md).toContain("**In progress:** rewriting parse()");
+    expect(md).toContain("### Tried and failed\n- regex parser: too slow");
   });
 
   it("says so when there's nothing saved yet", () => {
@@ -79,7 +94,7 @@ describe("buildRecap", () => {
   });
 });
 
-describe("tam recap", () => {
+describe("tandem recap", () => {
   it("prints markdown, or {markdown} with --json", () => {
     const repo = tempRepo();
     try {

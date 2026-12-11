@@ -5,12 +5,16 @@ import { defineTool } from "./server";
 export const saveCheckpointTool = defineTool({
   name: "save_checkpoint",
   description: [
-    "Save a checkpoint of progress on your current tam task, so any later session (or the",
-    "user) can resume from it. Be concise: short bullet-style strings.",
-    "completed: what is done. decisions: choices made and why. verification: commands run",
-    "and whether they passed/failed/not_run. blockers: what stops progress. nextSteps: what",
-    "to do next, in order. Git branch/commit/dirty state is added automatically.",
-    "Save one before stopping, and after finishing a meaningful piece of work.",
+    "Save a checkpoint of your current tandem task: the summary the next session starts",
+    "from (it can't see this conversation). Short strings; omit empty fields.",
+    "requests: the person's instructions, quoted, latest last; a changed one as",
+    "'X (replaces earlier: Y)', an unclear conflict as 'UNRESOLVED: X vs Y'.",
+    "current: what is in progress and the very next action. completed: what is done and",
+    "how it was checked. decisions: choices and why. tried: failed approaches, exact",
+    "errors, corrections. files: exact paths touched or essential to read, a few words",
+    "each. verification: commands run and passed/failed/not_run. blockers. nextSteps: in",
+    "order. Update the last checkpoint rather than starting over. Git state is added",
+    "automatically.",
   ].join(" "),
   input: CheckpointContent.shape,
   run: (ctx, content) => {

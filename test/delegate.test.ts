@@ -64,7 +64,7 @@ describe("delegate_task tool", () => {
     expect(r.isError).toBe(false);
     expect(r.data).toMatchObject({
       childTaskId: 2,
-      branch: "tam/2-write-callback-tests",
+      branch: "tandem/2-write-callback-tests",
       baseRef: git(repo.dir, "rev-parse", "HEAD"),
     });
     expect(r.data.warnings[0]).toMatch(/uncommitted/);
@@ -81,7 +81,9 @@ describe("delegate_task tool", () => {
     expect(fake.cwd).toBe(r.data.worktreePath);
     expect(fake.env.TAM_TASK_ID).toBe(String(child.id));
     expect(fake.argv.at(-2)).toBe("--");
-    expect(fake.argv.at(-1)).toContain('Start on your delegated tam task "Write callback tests"');
+    expect(fake.argv.at(-1)).toContain(
+      'Start on your delegated tandem task "Write callback tests"',
+    );
 
     // the child's brief tells it about the parent and how to hand off
     const brief = getTaskContext(db, child.id).brief;
@@ -89,6 +91,28 @@ describe("delegate_task tool", () => {
     expect(brief).toContain("call submit_handoff");
     // the parent sees its child
     expect(getTaskContext(db, 1).brief).toContain("## Child tasks\n- #2 Write callback tests");
+  });
+
+  it("allows at most four running subtasks per parent", async () => {
+    const client = await memoryClient(ctx);
+    for (let i = 1; i <= 4; i++) {
+      const r = await call(client, "delegate_task", { title: `part ${i}`, instructions: "do it" });
+      expect(r.isError).toBe(false);
+    }
+    const fifth = await call(client, "delegate_task", { title: "part 5", instructions: "do it" });
+    expect(fifth.isError).toBe(true);
+    expect(fifth.data.error.code).toBe("LIMIT");
+    // one that waits for an earlier subtask doesn't start yet, so it's allowed
+    const queued = await call(client, "delegate_task", {
+      title: "part 5",
+      instructions: "do it",
+      after: [2],
+    });
+    expect(queued.isError).toBe(false);
+    // when one stops, there's room again
+    db.prepare("UPDATE sessions SET status = 'stopped' WHERE task_id = 2").run();
+    const r = await call(client, "delegate_task", { title: "part 6", instructions: "do it" });
+    expect(r.isError).toBe(false);
   });
 
   it("rejects missing instructions and closed parents", async () => {

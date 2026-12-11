@@ -38,11 +38,15 @@ export type VerificationItem = z.infer<typeof VerificationItem>;
 
 /** What an agent supplies when saving a checkpoint (the agent-facing part). */
 export const CheckpointContent = z.object({
+  requests: items,
+  current: z.string().optional(),
   completed: items,
   decisions: items,
   verification: z.array(VerificationItem).default([]),
   blockers: items,
   nextSteps: items,
+  tried: items,
+  files: items,
   notes: z.string().optional(),
 });
 export type CheckpointContent = z.input<typeof CheckpointContent>;
@@ -89,7 +93,7 @@ export interface Task {
   branch: string | null;
   worktreePath: string | null;
   baseRef: string | null;
-  /** The coding agent `tam open` starts for it. */
+  /** The coding agent `tandem open` starts for it. */
   agent: AgentName;
   createdAt: string;
   updatedAt: string;
@@ -120,11 +124,19 @@ export interface Checkpoint {
   taskId: number;
   sessionId: string | null;
   kind: CheckpointKind;
+  /** The person's instructions, quoted, latest last. */
+  requests: string[];
+  /** What was in progress and the very next action. */
+  current: string | null;
   completed: string[];
   decisions: string[];
   verification: VerificationItem[];
   blockers: string[];
   nextSteps: string[];
+  /** Failed approaches, exact errors, the person's corrections. */
+  tried: string[];
+  /** Exact paths touched or essential to read, a few words each. */
+  files: string[];
   notes: string | null;
   git: GitState;
   createdAt: string;

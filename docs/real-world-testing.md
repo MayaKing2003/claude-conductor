@@ -19,7 +19,7 @@ sandbox blocked downloading them), ntfy, and the commands that write to GitHub
 ## 0. One-time setup (5 min)
 
 ```sh
-cd ~/code/school/fall26/claude-conductor
+cd <your tandem clone>
 git checkout 8.8-tracker-bridge     # has every feature
 npm install
 npm link                            # puts `tam` on your PATH

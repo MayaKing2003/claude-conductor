@@ -1,4 +1,4 @@
-// `tam why`: search every task's record (decisions, blockers, notes, completed work,
+// `tandem why`: search every task's record (decisions, blockers, notes, completed work,
 // next steps, subtask handoffs) for words or a file path.
 import type { Db } from "./db";
 import { TamError } from "./errors";
@@ -20,7 +20,7 @@ export function ftsQuery(terms: string[]): string {
     .filter(Boolean)
     .map((t) => `"${t.replace(/"/g, '""')}"`);
   if (phrases.length === 0) {
-    throw new TamError("INVALID_INPUT", "nothing to search for", "e.g. tam why src/auth.ts");
+    throw new TamError("INVALID_INPUT", "nothing to search for", "e.g. tandem why src/auth.ts");
   }
   return phrases.join(" AND ");
 }

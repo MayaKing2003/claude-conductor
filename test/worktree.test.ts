@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -13,7 +13,7 @@ import {
   slugify,
   TamError,
 } from "../src/core";
-import { git, tempRepo } from "./helpers";
+import { git, runTam, tamJson, tempRepo } from "./helpers";
 
 const commit = (dir: string, msg: string) =>
   git(dir, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", msg);
@@ -41,14 +41,14 @@ describe("worktrees", () => {
   it("names branches and paths from the task", () => {
     expect(slugify("Write tests: OAuth callback!")).toBe("write-tests-oauth-callback");
     expect(slugify("???")).toBe("task");
-    expect(branchFor({ id: 7, title: "Fix  the BUG" })).toBe("tam/7-fix-the-bug");
+    expect(branchFor({ id: 7, title: "Fix  the BUG" })).toBe("tandem/7-fix-the-bug");
   });
 
   it("creates the child worktree at the parent's HEAD and records it", () => {
     const head = git(repo.dir, "rev-parse", "HEAD");
     const r = createWorktree(db, child, { parentCwd: repo.dir });
     expect(r).toMatchObject({
-      branch: "tam/2-write-tests-oauth-callback",
+      branch: "tandem/2-write-tests-oauth-callback",
       path: join(repo.dir, ".tam", "worktrees", "2-write-tests-oauth-callback"),
       baseRef: head,
       warnings: [],
@@ -98,5 +98,36 @@ describe("worktrees", () => {
     const r = createWorktree(db, grandchild, { parentCwd: parentWt.path });
     expect(r.path.startsWith(join(repo.dir, ".tam", "worktrees"))).toBe(true);
     expect(r.baseRef).toBe(git(parentWt.path, "rev-parse", "HEAD"));
+  });
+});
+
+describe("tandem clean (worktree cleanup)", () => {
+  it("removes a finished subtask's worktree, keeps its branch, and refuses unsaved work", () => {
+    const r = tempRepo();
+    try {
+      runTam(r.dir, ["goal", "add", "g"]);
+      runTam(r.dir, ["task", "add", "parent"]);
+      runTam(r.dir, ["task", "add", "child", "--parent", "1"]);
+      const db = openDb(resolveDbPath(r.dir));
+      const wt = createWorktree(db, 2, { parentCwd: r.dir });
+      db.close();
+
+      expect(runTam(r.dir, ["clean", "2"]).stderr).toMatch(/still open/);
+      runTam(r.dir, ["done", "2"]);
+      writeFileSync(join(wt.path, "unsaved.txt"), "x");
+      expect(runTam(r.dir, ["clean", "2"]).stderr).toMatch(/uncommitted/);
+      expect(existsSync(wt.path)).toBe(true);
+
+      rmSync(join(wt.path, "unsaved.txt"));
+      const ok = runTam(r.dir, ["clean", "2"]);
+      expect(ok.code).toBe(0);
+      expect(ok.stdout).toContain(`branch ${wt.branch} kept`);
+      expect(existsSync(wt.path)).toBe(false);
+      expect(git(r.dir, "branch", "--list", wt.branch)).toContain(wt.branch);
+      expect(tamJson(r.dir, ["task", "show", "2"]).data.worktreePath).toBeNull();
+      expect(runTam(r.dir, ["clean", "2"]).stderr).toMatch(/no worktree/);
+    } finally {
+      r.cleanup();
+    }
   });
 });

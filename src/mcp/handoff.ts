@@ -1,15 +1,20 @@
 // submit_handoff: a child task reports its result to the parent.
+import { spawn } from "node:child_process";
 import { z } from "zod";
 import {
   CheckpointContent,
+  findTask,
   getSession,
   getTask,
   gitState,
   HANDOFF_OUTCOMES,
+  listHandoffs,
+  releaseLeases,
   saveCheckpoint,
   sendPing,
   startReadyTasksFrom,
   submitHandoff,
+  TAM_BIN,
 } from "../core";
 import { defineTool } from "./server";
 
@@ -69,9 +74,43 @@ export const submitHandoffTool = defineTool({
     } catch {
       // best effort
     }
+    if (outcome === "completed") {
+      // land it once this turn ends (its own process: landing stops this agent)
+      if (process.env.TAM_AUTO_LAND !== "0") {
+        spawn(process.execPath, [TAM_BIN, "land", String(ctx.taskId), "--auto"], {
+          cwd: session.cwd,
+          detached: true,
+          stdio: "ignore",
+        }).unref();
+      }
+    } else {
+      // it won't land, so its claims on files end here
+      try {
+        releaseLeases(ctx.db, ctx.taskId); // and wakes whoever waited
+      } catch {
+        // best effort
+      }
+    }
     // a completed result may be what a waiting sibling or other task needs to start
     const started =
       outcome === "completed" ? startReadyTasksFrom(ctx.db, session.cwd, ctx.dbPath) : [];
     return started.length ? { ...result, started } : result;
   },
+});
+
+export const listHandoffsTool = defineTool({
+  name: "list_handoffs",
+  description: [
+    "List results your delegated subtasks handed back. unreadOnly (default true) returns",
+    "only results not yet delivered to you; false returns all of them. Reading does not",
+    "mark them delivered: they still arrive on your next prompt.",
+  ].join(" "),
+  input: {
+    unreadOnly: z.boolean().optional().describe("Only results not yet delivered (default true)"),
+  },
+  run: (ctx, { unreadOnly }) =>
+    listHandoffs(ctx.db, ctx.taskId, { unreadOnly: unreadOnly ?? true }).map((h) => ({
+      ...h,
+      childTitle: findTask(ctx.db, h.childTaskId)?.title ?? null,
+    })),
 });
